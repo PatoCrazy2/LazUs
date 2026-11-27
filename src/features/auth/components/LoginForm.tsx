@@ -64,10 +64,10 @@ export function LoginForm() {
   }
 
   return (
-    <div className="w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between py-2">
+    <div className="font-ui-soft w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between py-2">
       {/* Encabezado Liquid Chrome */}
       <section className="space-y-4">
-        <div className="text-center pt-8 pb-3 space-y-2.5">
+        <div className="text-center pt-8 pb-3 space-y-2">
           <h1 className="sr-only">LazUs</h1>
           <img
             src={lazusWordmark}
@@ -75,7 +75,7 @@ export function LoginForm() {
             decoding="async"
             className="h-[64px] w-auto mx-auto object-contain drop-shadow-[0_10px_18px_rgba(24,24,27,0.18)] select-none pointer-events-none"
           />
-          <p className="text-[15px] font-medium text-[#27272A]/90 tracking-normal">
+          <p className="font-brand-tagline text-[15.5px] font-medium leading-snug text-[#1F0F1E]/90 tracking-[-0.01em]">
             El espacio compartido para los dos.
           </p>
         </div>
@@ -90,9 +90,9 @@ export function LoginForm() {
           {/* Separador "o" */}
           <div className="relative py-0.5 flex items-center justify-center">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-white/55" />
+              <div className="w-full border-t border-white/60" />
             </div>
-            <span className="relative bg-white/85 backdrop-blur-sm px-2.5 py-0.5 rounded-md text-[12px] text-[#71717A] font-mono shadow-xs">
+            <span className="relative bg-white/85 backdrop-blur-sm px-2.5 py-0.5 rounded-md text-[12px] text-[#5C3D58] font-medium shadow-xs">
               o
             </span>
           </div>
@@ -197,7 +197,7 @@ export function LoginForm() {
             <div className="flex justify-end pt-0.5">
               <Link
                 to="/forgot-password"
-                className="text-[12.5px] font-medium text-[#3F3F46] hover:text-[#18181B] transition-colors"
+                className="text-[12.5px] font-medium text-[#2A1829]/80 hover:text-[#2A1829] transition-colors"
               >
                 ¿Olvidaste tu contraseña?
               </Link>
@@ -240,19 +240,19 @@ export function LoginForm() {
 
       {/* Footer */}
       <footer className="pt-2 pb-1 space-y-1.5 text-center">
-        <p className="text-[13.5px] text-[#27272A]/85">
+        <p className="text-[13.5px] text-[#2A1829]/80">
           ¿Aún no tienen su espacio?
           <Link
             to="/register"
             search={redirectTarget ? { redirect: redirectTarget } : undefined}
-            className="font-semibold text-[#18181B] hover:underline underline-offset-2 ml-1"
+            className="font-semibold text-[#1F0F1E] hover:underline underline-offset-2 ml-1"
           >
             Crear cuenta
           </Link>
         </p>
-        <p className="text-[11.5px] text-[#3F3F46]/90">
+        <p className="text-[11.5px] text-[#2A1829]/70">
           Al continuar aceptas los{' '}
-          <span className="underline underline-offset-2 hover:text-[#18181B] cursor-pointer">
+          <span className="underline underline-offset-2 hover:text-[#1F0F1E] cursor-pointer">
             Términos y Condiciones
           </span>
         </p>

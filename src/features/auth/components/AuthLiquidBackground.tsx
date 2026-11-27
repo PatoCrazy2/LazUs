@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useRef, useState } from 'react'
-import authLiquidBg from '../../../assets/auth-liquid-bg.webp'
+import authLiquidBgDesktop from '../../../assets/auth-liquid-bg-desktop.webp'
+import authLiquidBgMobile from '../../../assets/auth-liquid-bg.webp'
 
 interface AuthLiquidBackgroundProps {
   pulseActive?: boolean
@@ -78,9 +79,15 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   return shader
 }
 
+function getOrientationAsset(): string {
+  if (typeof window === 'undefined') return authLiquidBgMobile
+  return window.innerWidth > window.innerHeight ? authLiquidBgDesktop : authLiquidBgMobile
+}
+
 /**
  * Full-saturation WebGL liquid silk wave background exclusively for Auth surfaces
- * (AuthLayout & AuthSplash). Unmounts and releases GPU resources immediately upon login.
+ * (AuthLayout & AuthSplash). Automatically selects portrait (mobile) or landscape (desktop)
+ * textures and releases GPU resources immediately upon login.
  */
 export const AuthLiquidBackground: React.FC<AuthLiquidBackgroundProps> = memo(
   function AuthLiquidBackground({ pulseActive = false }) {
@@ -156,9 +163,9 @@ export const AuthLiquidBackground: React.FC<AuthLiquidBackgroundProps> = memo(
       let rafId = 0
       let isDisposed = false
       let isPaused = document.hidden
+      let hasStartedLoop = false
+      let currentSrc = ''
       let startTime = performance.now()
-      let imgWidth = 576
-      let imgHeight = 1024
 
       const resize = () => {
         if (!canvas || isDisposed) return
@@ -182,9 +189,41 @@ export const AuthLiquidBackground: React.FC<AuthLiquidBackgroundProps> = memo(
         rafId = window.requestAnimationFrame(renderFrame)
       }
 
+      const loadTextureForCurrentOrientation = () => {
+        const targetSrc = getOrientationAsset()
+        if (targetSrc === currentSrc) return
+        currentSrc = targetSrc
+
+        const image = new Image()
+        image.decoding = 'async'
+        image.onload = () => {
+          if (isDisposed || currentSrc !== targetSrc) return
+          const imgWidth = image.naturalWidth || 941
+          const imgHeight = image.naturalHeight || 1672
+          gl.bindTexture(gl.TEXTURE_2D, texture)
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+          gl.uniform2f(uImgSize, imgWidth, imgHeight)
+          resize()
+
+          if (!hasStartedLoop) {
+            hasStartedLoop = true
+            setIsWebGLReady(true)
+            if (!isPaused) {
+              rafId = window.requestAnimationFrame(renderFrame)
+            }
+          }
+        }
+        image.src = targetSrc
+      }
+
+      const handleResize = () => {
+        resize()
+        loadTextureForCurrentOrientation()
+      }
+
       const handleVisibilityChange = () => {
         isPaused = document.hidden
-        if (!isPaused && !isDisposed) {
+        if (!isPaused && !isDisposed && hasStartedLoop) {
           startTime = performance.now()
           rafId = window.requestAnimationFrame(renderFrame)
         } else if (rafId) {
@@ -193,30 +232,15 @@ export const AuthLiquidBackground: React.FC<AuthLiquidBackgroundProps> = memo(
         }
       }
 
-      const image = new Image()
-      image.decoding = 'async'
-      image.onload = () => {
-        if (isDisposed) return
-        imgWidth = image.naturalWidth || 576
-        imgHeight = image.naturalHeight || 1024
-        gl.bindTexture(gl.TEXTURE_2D, texture)
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
-        gl.uniform2f(uImgSize, imgWidth, imgHeight)
-        resize()
-        setIsWebGLReady(true)
-        if (!isPaused) {
-          rafId = window.requestAnimationFrame(renderFrame)
-        }
-      }
-      image.src = authLiquidBg
+      loadTextureForCurrentOrientation()
 
-      window.addEventListener('resize', resize, { passive: true })
+      window.addEventListener('resize', handleResize, { passive: true })
       document.addEventListener('visibilitychange', handleVisibilityChange)
 
       return () => {
         isDisposed = true
         if (rafId) window.cancelAnimationFrame(rafId)
-        window.removeEventListener('resize', resize)
+        window.removeEventListener('resize', handleResize)
         document.removeEventListener('visibilitychange', handleVisibilityChange)
         gl.deleteTexture(texture)
         gl.deleteBuffer(positionBuffer)
@@ -231,13 +255,16 @@ export const AuthLiquidBackground: React.FC<AuthLiquidBackgroundProps> = memo(
         aria-hidden="true"
         className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden bg-[#FF9ED2]"
       >
-        {/* Instant frame-0 & reduced-motion fallback at 100% original saturation */}
-        <img
-          src={authLiquidBg}
-          alt=""
-          decoding="async"
-          className="absolute inset-0 w-full h-full object-cover object-center"
-        />
+        {/* Instant frame-0 & reduced-motion responsive fallback */}
+        <picture>
+          <source media="(orientation: landscape)" srcSet={authLiquidBgDesktop} />
+          <img
+            src={authLiquidBgMobile}
+            alt=""
+            decoding="async"
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+        </picture>
 
         {/* Real-time GPU liquid silk wave shader */}
         <canvas
