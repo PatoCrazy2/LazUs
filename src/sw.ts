@@ -33,8 +33,8 @@ self.addEventListener('push', (event: PushEvent) => {
 
     const options: NotificationOptions & { renotify?: boolean } = {
       body: payload.body,
-      icon: '/favicon.svg',
-      badge: '/favicon.svg',
+      icon: '/pwa-192x192.png',
+      badge: '/badge-96x96.png',
       tag: payload.tag,
       renotify: payload.renotify,
       data: { url: payload.url },
