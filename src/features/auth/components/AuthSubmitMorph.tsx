@@ -11,7 +11,7 @@ export type AuthSubmitPhase = 'idle' | 'loading' | 'success'
  * Minimum time (ms) the splash loader inside the button remains visible before
  * melting into the liquid-chrome droplet, so fast responses still feel fluid.
  */
-export const AUTH_MIN_SPLASH_MS = 320
+export const AUTH_MIN_SPLASH_MS = 400
 
 function computeAnchorFromButton(buttonEl: HTMLButtonElement | null): LiquidChromeAnchor {
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 390
@@ -62,7 +62,7 @@ function AuthBurstOverlay({
 
   useEffect(() => {
     if (!useStaticFallback) return
-    const timer = setTimeout(completeOnce, 340)
+    const timer = setTimeout(completeOnce, 380)
     return () => clearTimeout(timer)
   }, [useStaticFallback, completeOnce])
 
@@ -82,7 +82,7 @@ function AuthBurstOverlay({
           <motion.div
             initial={{ opacity: 0, scale: 0.88 }}
             animate={{ opacity: [0, 1, 0], scale: [0.88, 1.02, 1.08] }}
-            transition={{ duration: 0.34, ease: 'easeOut' }}
+            transition={{ duration: 0.38, ease: 'easeOut' }}
             className="w-20 h-20 rounded-full bg-gradient-to-br from-slate-200 via-slate-800 to-slate-950 border border-white/60 shadow-[0_14px_30px_rgba(24,24,27,0.3)] flex items-center justify-center"
           >
             <Check className="w-9 h-9 text-white" strokeWidth={2.6} />
@@ -110,12 +110,13 @@ export interface AuthSubmitMorphProps {
 }
 
 /**
- * Liquid-Chrome Auth Submit Button & Post-Auth Real-Time WebGL Choreography:
+ * Liquid-Chrome Auth Submit Button & Post-Auth Real-Time 3D Sculpted WebGL Choreography:
  * 1. `idle`: 3D liquid-chrome capsule button (`lazus-chrome-button.webp`).
  * 2. `loading`: Liquid splash sweep + luminous brand progress bar inside the capsule.
- * 3. `success`: Fullscreen WebGL SDF + Metaballs liquid-chrome shader where the exact button
- *    pill melts into a droplet, glides to viewport center, embosses a 3D checkmark, pops with
- *    a light-refraction shockwave, and drips 20 mercury droplets off the bottom of the screen.
+ * 3. `success`: Fullscreen WebGL 3D sculpted heightfield + real studio chrome MatCap where
+ *    the exact button capsule slowly melts in place (1.05s) into a living molten droplet,
+ *    glides to viewport center, sculpts a 3D embossed liquid-chrome checkmark from center
+ *    outward, and pops cleanly like a delicate soap bubble over `AuthLiquidBackground`.
  */
 export function AuthSubmitMorph({
   phase,
@@ -156,7 +157,7 @@ export function AuthSubmitMorph({
         aria-busy={isLoading}
         className={`relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
           isSuccess
-            ? 'opacity-0 pointer-events-none'
+            ? 'opacity-0 pointer-events-none duration-0'
             : isLoading
               ? 'scale-[0.99] opacity-95'
               : 'active:scale-[0.985] disabled:opacity-60'
@@ -178,13 +179,13 @@ export function AuthSubmitMorph({
               className="absolute inset-y-0 w-1/2 pointer-events-none"
               style={{
                 background:
-                  'linear-gradient(105deg, transparent 15%, rgba(255,255,255,0.42) 50%, rgba(255,98,176,0.24) 68%, transparent 88%)',
+                  'linear-gradient(105deg, transparent 12%, rgba(255,255,255,0.46) 48%, rgba(255,112,184,0.28) 68%, transparent 88%)',
               }}
               initial={{ x: '-140%' }}
               animate={{ x: '280%' }}
               transition={{
                 repeat: Infinity,
-                duration: 1.05,
+                duration: 1.0,
                 ease: 'easeInOut',
               }}
             />
@@ -199,7 +200,7 @@ export function AuthSubmitMorph({
                 animate={{ x: '170%' }}
                 transition={{
                   repeat: Infinity,
-                  duration: 1.0,
+                  duration: 0.95,
                   ease: 'easeInOut',
                 }}
               />
@@ -211,7 +212,7 @@ export function AuthSubmitMorph({
           {isLoading ? (
             <motion.span
               animate={{ opacity: [0.82, 1, 0.82] }}
-              transition={{ repeat: Infinity, duration: 1.1, ease: 'easeInOut' }}
+              transition={{ repeat: Infinity, duration: 1.05, ease: 'easeInOut' }}
             >
               {loadingLabel}
             </motion.span>
