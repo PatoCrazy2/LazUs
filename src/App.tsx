@@ -232,7 +232,7 @@ export function AppRouter() {
   // Invariant 1.1: Reactively re-evaluate route guards when auth resolves or flips
   useEffect(() => {
     void router.invalidate()
-  }, [auth.isAuthenticated, auth.hasResolvedInitialAuth])
+  }, [auth.isAuthenticated, auth.hasResolvedInitialAuth, auth.isAuthTransitioning])
 
   return <RouterProvider router={router} context={{ auth }} />
 }

@@ -2,7 +2,7 @@
 
 > **Hoja de Ruta Oficial y Criterios de Aceptación por Hitos**  
 > Workspace: `LazUs`  
-> Última actualización: Septiembre 2026
+> Última actualización: Noviembre 2026
 
 ---
 
@@ -29,6 +29,7 @@
 [x] Hito 5: Rutas NFC y Toque de Afecto Háptico (feature/nfc)
 [x] Hito 6: Almacenamiento en R2 y Collage Semanal (feature/media)
 [x] Hito 7: Notificaciones Web Push (feature/notifications)
+[ ] Hito 8: Onboarding Post-Auth y Ritual NFC (feature/auth + feature/couple)
 ```
 
 ---
@@ -193,3 +194,51 @@
 - [x] **Disparadores de Push (Zero-Leak Estricto):**
   - Notificación inmediata al recibir un toque de afecto (*"❤️ [Nombre] te envió un toque"*), protegida contra replays de idempotencia.
   - Notificación de dinamización diaria (*"✨ [Nombre] ya respondió al reto de hoy. ¡Descubre qué dijo!"* al responder primero y *"🎉 ¡Ambos respondieron hoy! Toca para revelar"* al completarse), validada por contrato `SafePushPayloadSchema.strict()` sin filtrar respuestas ni medios.
+
+---
+
+### [⏳] Hito 8: Onboarding Post-Auth, Transiciones Líquidas y Ritual NFC (`feature/auth` + `feature/couple`)
+
+**Objetivo:** Crear una experiencia post-autenticación continua, inmersiva y emocional sobre el fondo líquido (`AuthLiquidBackground`), guiando desde la animación de éxito del botón de acceso hasta la vinculación física de la pulsera propia y la unión con la pareja con la nueva identidad visual de LazUs.
+
+#### Reglas de Negocio y Flujo Acordadas
+- **Animación de acceso universal:** Al iniciar sesión o crear cuenta (`LoginForm` / `RegisterForm`), el botón muestra estado de carga tipo splash líquido y, al autenticar con éxito, se transforma en una burbuja circular con palomita (`Check`), sube al centro de la pantalla y explota sobre el mismo `AuthLiquidBackground`.
+- **Activación condicional del Onboarding:**
+  - Si el usuario **ya tiene pareja vinculada** (`Boolean(partner)`): tras la explosión de la burbuja entra directo al Dashboard compartido (`/`).
+  - Si el usuario **aún no tiene pareja** (`!partner`, incluyendo retorno desde **Google OAuth**): aterriza sin cortes de fondo en **Bienvenida + Deslizar para comenzar**.
+  - Si el usuario ya registró su pulsera previamente (`myTags.length > 0` y `!partner`), al deslizar salta directo a **"Vincula con tu pareja"**.
+- **Compatibilidad NFC iOS/Android + Respaldo Discreto:** Cero dependencia de Web NFC API (`GEMINI.md` #7); la animación tipo *Mercado Libre Tap-to-Pay* guía al usuario a acercar el teléfono a la pulsera para que el SO abra `/tap/:tagId` o `/link/:identifier`, manteniendo debajo un enlace secundario discreto (*"Usar código digital / Hacerlo después"*) para parejas a distancia o pruebas sin NFC físico.
+
+#### ✅ Fase 1: Animación del Botón de Auth (Splash en botón $\rightarrow$ Burbuja con Check $\rightarrow$ Centro $\rightarrow$ Explosión) (COMPLETADA)
+- [x] **Coordinación de Transición Auth/Router (`authTransition.ts`, `useAuth.ts`, `router.tsx`, `App.tsx`):** Bloqueo compartido vía `useSyncExternalStore` con failsafe de 6s que evita que `guestLayoutRoute.beforeLoad` corte la animación tras `200 OK`, manteniendo persistencia inmediata en Dexie (`authStore.saveProfile`) y redirecciones `?redirect=`.
+- [x] **Coreografía del Botón (`AuthSubmitMorph.tsx`, `LoginForm.tsx`, `RegisterForm.tsx`):**
+  - Asset 3D optimizado (`src/assets/lazus-chrome-checkmark.webp`, 28 KB WebP con canal alfa y precarga en memoria).
+  - Estado de carga estilo splash fluido + barra líquida dentro de la cápsula `lazus-chrome-button.webp` (con visibilidad mínima de 320 ms).
+  - Al completar login/registro: desvanecimiento suave del formulario, portal `createPortal` desde las coordenadas exactas del botón, contracción a burbuja 3D con palomita, ascenso al centro del viewport y explosión radial con anillos especulares y 12 gotas cromadas/magenta sobre el mismo `AuthLiquidBackground` (con soporte `prefers-reduced-motion`).
+- [x] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` (37/37 suites, 174 tests) en verde.
+- *Commit sugerido:* `feat(auth): add liquid button morph, rising check bubble, and burst transition`
+
+#### ⏳ Fase 2: Bienvenida + "Deslizar a la derecha para comenzar" e Integración Google OAuth
+- [ ] **Orquestador de Onboarding (`PostAuthOnboarding` en `src/features/couple/components/`):** Montado en `/` sobre `AuthLiquidBackground` cuando el usuario autenticado no tiene pareja (`!partner`) y no ha pospuesto el onboarding en la sesión actual (cubriendo tanto Email/Password como el retorno de **Google OAuth**).
+- [ ] **Pantalla de Bienvenida + Swipe-to-Start:**
+  - Saludo cálido personalizado con tipografía `.font-brand-tagline` (`Outfit`) y `DM Sans` sobre el fondo líquido continuo.
+  - Control interactivo **"Desliza para comenzar"** (`drag="x"` con Framer Motion, umbral de confirmación, rebote elástico y soporte accesible por teclado/click).
+  - Salto inteligente: hacia Paso 1 (*"Vincula tu pulsera"*) si `myTags.length === 0`, o directo a Paso 2 (*"Vincula con tu pareja"*) si `myTags.length > 0`.
+- [ ] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` en verde.
+- *Commit sugerido:* `feat(couple): add post-auth welcome screen with swipe-to-start onboarding`
+
+#### ⏳ Fase 3: Paso 1 ("Vincula tu pulsera" + Animación Tap-to-Pay) y Refinamiento de `AutoClaimSuccess`
+- [ ] **Pantalla "Vincula tu pulsera":** Instrucción clara sobre el mismo `AuthLiquidBackground`, botón protagonista **"Vincular pulsera"** y enlace secundario discreto (*"Usar código digital / Hacerlo después"*).
+- [ ] **Animación NFC estilo Mercado Libre Tap-to-Pay:** Al presionar *"Vincular pulsera"*, el botón sale con transición fluida y despliega el radar visual de lectura sin contacto (silueta del móvil + ondas concéntricas rosa/magenta + pulsera aproximándose a la zona superior del teléfono) esperando la apertura nativa del enlace NFC.
+- [ ] **Refinamiento de `AutoClaimSuccess.tsx` y `LinkResolverPage.tsx`:** Conservar la animación de celebración actual al enlazar la pulsera, elevándola a la identidad visual vigente (`AuthLiquidBackground`, superficies `.glass-panel`, paleta `--brand-pink` / `--brand-magenta`, tipografía `Outfit`) y conectando su CTA directamente al Paso 2 (*"Vincula con tu pareja"*).
+- [ ] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` en verde.
+- *Commit sugerido:* `feat(couple): add tap-to-pay bracelet linking animation and refine AutoClaimSuccess`
+
+#### ⏳ Fase 4: Paso 2 ("Vincula con tu pareja") y Rediseño del Modal / Pantallas de Éxito
+- [ ] **Pantalla "Vincula con tu pareja":** Instrucción visual animada para acercar el teléfono a la pulsera de tu pareja (con escucha activa en tiempo real vía `useCoupleRealtime` por si la pareja escanea primero) + enlace secundario discreto (*"Usar código digital / Hacerlo después"*).
+- [ ] **Rediseño con Identidad Visual Actual (`lazus-logo.png`, liquid glass, cromado y paleta rosa/magenta):**
+  - `CouplePairedCelebrationOverlay.tsx` (modal/overlay de éxito en tiempo real al vincularse).
+  - `PairingRitualScreen.tsx` (pantalla de confirmación del ritual y estado de éxito post-unión).
+  - `PairingSettingsModal.tsx` (modal de generación y canje de código digital `LZ-XXXX` armonizado con liquid glass).
+- [ ] **Pruebas y Verificación Final:** Cobertura de tests unitarios/frontend para el flujo de onboarding y validación completa con `pnpm run build`, `pnpm run lint` y `pnpm test`.
+- *Commit sugerido:* `feat(couple): add partner tap step and redesign pairing success modals`

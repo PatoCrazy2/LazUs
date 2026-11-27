@@ -48,6 +48,8 @@ const guestLayoutRoute = createRoute({
   beforeLoad: ({ context, search }) => {
     // Invariant 1.1: Do not prematurely redirect during initial hydration
     if (!context.auth.hasResolvedInitialAuth) return
+    // Hold redirect while login/register liquid morph -> rising check bubble -> burst runs
+    if (context.auth.isAuthTransitioning) return
     if (context.auth.isAuthenticated) {
       const destination = (search as { redirect?: string })?.redirect
       if (destination && destination.startsWith('/')) {

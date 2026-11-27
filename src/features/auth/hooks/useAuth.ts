@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { LoginInput, RegisterInput } from '../../../../shared'
 import { authApi } from '../api/auth.api'
 import { authStore } from '../store/auth.store'
+import { authTransitionStore } from '../store/authTransition'
 
 export const AUTH_QUERY_KEY = ['auth', 'me'] as const
 
@@ -10,6 +11,19 @@ export function useAuth() {
   const queryClient = useQueryClient()
   const [hasResolvedInitialAuth, setHasResolvedInitialAuth] = useState(false)
   const [isDexieResolved, setIsDexieResolved] = useState(false)
+  const isAuthTransitioning = useSyncExternalStore(
+    authTransitionStore.subscribe,
+    authTransitionStore.getSnapshot,
+    () => false
+  )
+
+  const beginAuthTransition = useCallback(() => {
+    authTransitionStore.begin()
+  }, [])
+
+  const finishAuthTransition = useCallback(() => {
+    authTransitionStore.finish()
+  }, [])
 
   // Consulta de perfil en servidor con sincronización local en Dexie
   const meQuery = useQuery({
@@ -128,6 +142,9 @@ export function useAuth() {
     hasResolvedInitialAuth,
     isLoading: !hasResolvedInitialAuth,
     isAuthenticated: Boolean(data),
+    isAuthTransitioning,
+    beginAuthTransition,
+    finishAuthTransition,
     isSyncingInBackground: meQuery.isFetching,
     isError: meQuery.isError,
     error: meQuery.error,
