@@ -3,6 +3,14 @@
 @layer base {
   :root {
     color-scheme: light;
+    --brand-pink: #ff62b0;
+    --brand-magenta: #ff2e93;
+    --brand-blush: #ffe4f2;
+    --brand-ink: #18181b;
+    --brand-muted: #71717a;
+    --glass-surface: rgba(255, 255, 255, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.85);
+    --glass-shadow: 0 12px 34px -12px rgba(255, 46, 147, 0.12), 0 6px 18px -8px rgba(24, 24, 27, 0.06);
   }
   body {
     background-color: #FFFFFF;
@@ -34,11 +42,11 @@
 
 /* Glassmorphism & Translucent Surface Styles (with WebKit fallback for iOS Safari) */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.7);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(234, 234, 234, 0.8);
-  box-shadow: 0 10px 30px -10px rgba(24, 24, 27, 0.05);
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
 }
 
 .glass-input {
@@ -78,7 +86,7 @@
   transform: scale(0.985);
 }
 
-/* Ambient Ribbons and Glow Keyframes (Stitch design) */
+/* Ambient Ribbons and Glow Keyframes (Dashboard background) */
 @keyframes ribbonFloatTop {
   0%, 100% {
     transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
@@ -114,5 +122,13 @@
 
 .mesh-glow {
   animation: pulseGlow 10s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-flow-top,
+  .ambient-flow-bottom,
+  .mesh-glow {
+    animation: none;
+  }
 }
 

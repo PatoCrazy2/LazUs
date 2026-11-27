@@ -1,5 +1,6 @@
 export { AmbientRibbons } from './AmbientRibbons'
 export { AuthLayout } from './AuthLayout'
+export { AuthLiquidBackground } from './AuthLiquidBackground'
 export { AuthSplash } from './AuthSplash'
 export { ForgotPasswordModal } from './ForgotPasswordModal'
 export { GoogleAuthButton } from './GoogleAuthButton'

@@ -1,7 +1,7 @@
 import { Outlet } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import React, { memo } from 'react'
-import { AmbientRibbons } from './AmbientRibbons'
+import { AuthLiquidBackground } from './AuthLiquidBackground'
 
 interface AuthLayoutProps {
   children?: React.ReactNode
@@ -9,14 +9,14 @@ interface AuthLayoutProps {
 
 /**
  * Visual shell for all authentication surfaces (Login, Register, Forgot Password, Reset Password, Verify Email).
- * Bundles ambient glowing ribbons, fluid AnimatePresence transitions,
- * native safe-area insets (pt-safe, pb-safe), and an A11y polite announcer region on a pure white Stitch canvas.
+ * Bundles the full-saturation WebGL liquid silk background, fluid AnimatePresence transitions,
+ * native safe-area insets (pt-safe, pb-safe), and an A11y polite announcer region.
  */
 export const AuthLayout = memo(function AuthLayout({ children }: AuthLayoutProps) {
   return (
-    <div className="relative min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-white text-[#18181B] select-none pt-safe pb-safe">
-      {/* Generative ambient ribbons background */}
-      <AmbientRibbons />
+    <div className="relative min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FF9ED2] text-[#18181B] select-none pt-safe pb-safe">
+      {/* Full-saturation WebGL liquid silk background (isolated to Auth surfaces) */}
+      <AuthLiquidBackground />
 
       {/* Accessibility live region for screen readers announcing view updates */}
       <div aria-live="polite" className="sr-only" role="status" />

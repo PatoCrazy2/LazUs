@@ -76,6 +76,7 @@ Verify:
 - PWA static assets and Hono API run together on `http://localhost:5173`.
 - `/api/health` returns `200 OK` reading `.dev.vars` inside `workerd`.
 - Deep links (e.g. `/tap/test-tag`) route to the PWA shell without returning a 404 from the Worker.
+- **OpenGraph Production URL (`index.html`):** Once the production domain is live, replace relative `/og-image.jpg` in `og:image` and `twitter:image` (and add `og:url`) with the absolute HTTPS URL (`https://<production-domain>/og-image.jpg`) so WhatsApp, iMessage, and X/Twitter always render the link preview.
 
 Optionally, to simulate the compiled production build artifact before cloud deployment:
 ```powershell
