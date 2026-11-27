@@ -1,6 +1,8 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
 import React, { useState } from 'react'
+import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
+import lazusWordmark from '../../../assets/lazus-wordmark.webp'
 import { LoginInputSchema } from '../../../../shared'
 import { AuthApiError } from '../api/auth.api'
 import { useAuth } from '../hooks/useAuth'
@@ -63,13 +65,17 @@ export function LoginForm() {
 
   return (
     <div className="w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between py-2">
-      {/* Encabezado Stitch */}
+      {/* Encabezado Liquid Chrome */}
       <section className="space-y-4">
-        <div className="text-center pt-8 pb-3 space-y-1.5">
-          <h1 className="text-[34px] leading-tight font-bold tracking-tight text-[#18181B]">
-            LazUs
-          </h1>
-          <p className="text-[15px] font-normal text-[#71717A] tracking-normal">
+        <div className="text-center pt-8 pb-3 space-y-2.5">
+          <h1 className="sr-only">LazUs</h1>
+          <img
+            src={lazusWordmark}
+            alt="LazUs"
+            decoding="async"
+            className="h-[64px] w-auto mx-auto object-contain drop-shadow-[0_10px_18px_rgba(24,24,27,0.18)] select-none pointer-events-none"
+          />
+          <p className="text-[15px] font-medium text-[#27272A]/90 tracking-normal">
             El espacio compartido para los dos.
           </p>
         </div>
@@ -84,9 +90,9 @@ export function LoginForm() {
           {/* Separador "o" */}
           <div className="relative py-0.5 flex items-center justify-center">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-[#EAEAEA]/70" />
+              <div className="w-full border-t border-white/55" />
             </div>
-            <span className="relative bg-white/80 backdrop-blur-sm px-3 text-[12px] text-[#A1A1AA] font-mono">
+            <span className="relative bg-white/85 backdrop-blur-sm px-2.5 py-0.5 rounded-md text-[12px] text-[#71717A] font-mono shadow-xs">
               o
             </span>
           </div>
@@ -191,53 +197,62 @@ export function LoginForm() {
             <div className="flex justify-end pt-0.5">
               <Link
                 to="/forgot-password"
-                className="text-[12.5px] text-[#71717A] hover:text-[#18181B] transition-colors"
+                className="text-[12.5px] font-medium text-[#3F3F46] hover:text-[#18181B] transition-colors"
               >
                 ¿Olvidaste tu contraseña?
               </Link>
             </div>
 
-            {/* Botón Acceder */}
-            <div className="pt-1">
+            {/* Botón Acceder (Liquid Chrome 3D Capsule) */}
+            <div className="pt-1.5">
               <button
                 type="submit"
                 disabled={isLoggingIn || isRateLimited}
-                className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
               >
-                {isLoggingIn ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>Iniciando sesión...</span>
-                  </>
-                ) : isRateLimited ? (
-                  <span>Espera {formattedTime}</span>
-                ) : (
-                  <>
-                    <span>Acceder</span>
-                    <ArrowRight className="w-4 h-4 text-white/90" strokeWidth={2} />
-                  </>
-                )}
+                <img
+                  src={lazusChromeButton}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                />
+                <span className="relative z-10 flex items-center justify-center gap-2">
+                  {isLoggingIn ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-white" />
+                      <span>Iniciando sesión...</span>
+                    </>
+                  ) : isRateLimited ? (
+                    <span>Espera {formattedTime}</span>
+                  ) : (
+                    <>
+                      <span>Acceder</span>
+                      <ArrowRight className="w-4 h-4 text-white/95" strokeWidth={2.2} />
+                    </>
+                  )}
+                </span>
               </button>
             </div>
           </form>
         </div>
       </section>
 
-      {/* Footer Stitch */}
+      {/* Footer */}
       <footer className="pt-2 pb-1 space-y-1.5 text-center">
-        <p className="text-[13px] text-[#71717A]">
+        <p className="text-[13.5px] text-[#27272A]/85">
           ¿Aún no tienen su espacio?
           <Link
             to="/register"
             search={redirectTarget ? { redirect: redirectTarget } : undefined}
-            className="font-medium text-[#18181B] hover:underline underline-offset-2 ml-1"
+            className="font-semibold text-[#18181B] hover:underline underline-offset-2 ml-1"
           >
             Crear cuenta
           </Link>
         </p>
-        <p className="text-[11px] text-[#A1A1AA]">
+        <p className="text-[11.5px] text-[#3F3F46]/90">
           Al continuar aceptas los{' '}
-          <span className="underline underline-offset-2 hover:text-[#71717A] cursor-pointer">
+          <span className="underline underline-offset-2 hover:text-[#18181B] cursor-pointer">
             Términos y Condiciones
           </span>
         </p>
