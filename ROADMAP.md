@@ -211,10 +211,10 @@
 
 #### ✅ Fase 1: Animación del Botón de Auth (Splash en botón $\rightarrow$ Burbuja con Check $\rightarrow$ Centro $\rightarrow$ Explosión) (COMPLETADA)
 - [x] **Coordinación de Transición Auth/Router (`authTransition.ts`, `useAuth.ts`, `router.tsx`, `App.tsx`):** Bloqueo compartido vía `useSyncExternalStore` con failsafe de 6s que evita que `guestLayoutRoute.beforeLoad` corte la animación tras `200 OK`, manteniendo persistencia inmediata en Dexie (`authStore.saveProfile`) y redirecciones `?redirect=`.
-- [x] **Coreografía del Botón (`AuthSubmitMorph.tsx`, `LoginForm.tsx`, `RegisterForm.tsx`):**
-  - Sprite sheet 3D optimizado de 12 cuadros (`src/assets/lazus-chrome-burst-sheet.webp`, `2688×224`, 161 KB WebP con canal alfa y precarga en memoria) recortado y centrado del storyboard líquido.
+- [x] **Coreografía del Botón (`AuthSubmitMorph.tsx`, `LiquidChromeBurstCanvas.tsx`, `LoginForm.tsx`, `RegisterForm.tsx`):**
+  - Shader WebGL en tiempo real a pantalla completa (`100vw × 100dvh`, 0 KB de imágenes extra) basado en SDF + Metaballs con iluminación 3D de cromo líquido (sombras azul-obsidiana, reflejos plata/hielo y rebote rosa del fondo).
   - Estado de carga estilo splash fluido + barra líquida dentro de la cápsula `lazus-chrome-button.webp` (con visibilidad mínima de 320 ms).
-  - Al completar login/registro: desvanecimiento suave del formulario, portal `createPortal` desde las coordenadas exactas del botón, contracción en gota pequeña (`01`) que sube al centro mientras se infla a burbuja lisa (`02–03`), forma la palomita 3D (`04–06`) y explota desde el centro hacia afuera en salpicadura de cromo líquido (`07–12`) sobre el mismo `AuthLiquidBackground` (con soporte `prefers-reduced-motion`).
+  - Al completar login/registro: desvanecimiento del formulario, contracción física real de la cápsula del botón en una gota de cromo líquido, ascenso elástico al centro, palomita esculpida en relieve 3D, compresión + *POP* con onda de refracción y 20 gotas metaballs que se separan con tensión superficial y se escurren por gravedad hasta salir de la pantalla (con fallback limpio si no hay WebGL o `prefers-reduced-motion`).
 - [x] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` (37/37 suites, 174 tests) en verde.
 - *Commit sugerido:* `feat(auth): add liquid button morph, rising check bubble, and burst transition`
 
