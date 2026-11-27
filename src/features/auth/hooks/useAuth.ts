@@ -24,6 +24,7 @@ export function useAuth() {
         const status = (err as { status?: number })?.status
         if (status === 401) {
           await authStore.clearProfile()
+          queryClient.setQueryData(AUTH_QUERY_KEY, null)
           throw err
         }
         // Fallos de red, ECONNREFUSED o 5xx: recuperar perfil de Dexie para mantener sesión offline
@@ -47,20 +48,23 @@ export function useAuth() {
 
   const { data } = meQuery
 
-  // 1. Sincronización proactiva instantánea desde Dexie al arrancar
+  // 1. Sincronización proactiva instantánea desde Dexie al arrancar (Instant-On)
   useEffect(() => {
     void authStore
       .getProfile()
       .then((localUser) => {
-        if (localUser && !queryClient.getQueryData(AUTH_QUERY_KEY)) {
-          queryClient.setQueryData(AUTH_QUERY_KEY, {
-            id: localUser.id,
-            email: localUser.email,
-            displayName: localUser.displayName,
-            avatarUrl: localUser.avatarUrl || null,
-            emailVerified: localUser.emailVerified ?? false,
-            hasPassword: localUser.hasPassword ?? true,
-          })
+        if (localUser) {
+          if (!queryClient.getQueryData(AUTH_QUERY_KEY)) {
+            queryClient.setQueryData(AUTH_QUERY_KEY, {
+              id: localUser.id,
+              email: localUser.email,
+              displayName: localUser.displayName,
+              avatarUrl: localUser.avatarUrl || null,
+              emailVerified: localUser.emailVerified ?? false,
+              hasPassword: localUser.hasPassword ?? true,
+            })
+          }
+          setHasResolvedInitialAuth(true)
         }
         setIsDexieResolved(true)
       })

@@ -8,7 +8,6 @@ import {
 import { type TapIntent, TapIntentSchema } from '../shared'
 import {
   AuthLayout,
-  AuthSplash,
   ForgotPasswordModal,
   LoginForm,
   RegisterForm,
@@ -23,12 +22,15 @@ export interface RouterContext {
   auth: AuthContextValue
 }
 
-// 1. Root Route: Conditionally renders <AuthSplash /> during initial resolution (0 flickers)
+// 1. Root Route: Instant-On rendering (no double splash on /login or guest routes)
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: function RootComponent() {
     const context = rootRoute.useRouteContext()
-    if (!context.auth?.hasResolvedInitialAuth) {
-      return <AuthSplash />
+    const isRootDashboard =
+      typeof window !== 'undefined' && window.location.pathname === '/'
+
+    if (isRootDashboard && !context.auth?.hasResolvedInitialAuth) {
+      return <div className="min-h-[100dvh] bg-white" aria-busy="true" />
     }
     return <Outlet />
   },
