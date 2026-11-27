@@ -2,12 +2,10 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import lazusChromeBurstSheet from '../../../assets/lazus-chrome-burst-sheet.webp'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
-import lazusChromeCheckmark from '../../../assets/lazus-chrome-checkmark.webp'
 
 export type AuthSubmitPhase = 'idle' | 'loading' | 'success'
-
-type ChoreographyStage = 'morph' | 'rise' | 'burst'
 
 interface AnchorGeometry {
   startCenterX: number
@@ -18,41 +16,47 @@ interface AnchorGeometry {
   height: number
 }
 
-interface BurstDroplet {
-  id: number
-  x: number
-  y: number
-  size: number
-  delay: number
-  variant: 'chrome' | 'pink' | 'pearl'
-}
-
-const BURST_DROPLETS: readonly BurstDroplet[] = [
-  { id: 0, x: 0, y: -116, size: 12, delay: 0.0, variant: 'chrome' },
-  { id: 1, x: 64, y: -96, size: 9, delay: 0.02, variant: 'pink' },
-  { id: 2, x: 112, y: -42, size: 13, delay: 0.01, variant: 'chrome' },
-  { id: 3, x: 122, y: 22, size: 8, delay: 0.03, variant: 'pearl' },
-  { id: 4, x: 88, y: 84, size: 11, delay: 0.015, variant: 'pink' },
-  { id: 5, x: 30, y: 114, size: 9, delay: 0.035, variant: 'chrome' },
-  { id: 6, x: -34, y: 112, size: 12, delay: 0.01, variant: 'pearl' },
-  { id: 7, x: -92, y: 80, size: 10, delay: 0.025, variant: 'chrome' },
-  { id: 8, x: -124, y: 18, size: 13, delay: 0.005, variant: 'pink' },
-  { id: 9, x: -108, y: -48, size: 9, delay: 0.03, variant: 'chrome' },
-  { id: 10, x: -62, y: -98, size: 11, delay: 0.015, variant: 'pearl' },
-  { id: 11, x: 20, y: -76, size: 7, delay: 0.04, variant: 'pink' },
-]
-
-const DROPLET_BACKGROUNDS: Record<BurstDroplet['variant'], string> = {
-  chrome: 'radial-gradient(circle at 30% 28%, #FFFFFF 0%, #BFDBFE 38%, #334155 82%, #0F172A 100%)',
-  pink: 'radial-gradient(circle at 30% 28%, #FFFFFF 0%, #FF85C2 42%, #FF2E93 100%)',
-  pearl: 'radial-gradient(circle at 32% 30%, #FFFFFF 0%, #FFE4F2 55%, #C4B5FD 100%)',
-}
-
 /**
  * Minimum time (ms) the splash loader inside the button remains visible before
- * morphing into the checkmark bubble, so ultra-fast responses still feel fluid.
+ * morphing into the liquid-chrome droplet, so fast responses still feel fluid.
  */
 export const AUTH_MIN_SPLASH_MS = 320
+
+const TOTAL_FRAMES = 12
+const SPRITE_VIEWPORT_PX = 216
+
+/**
+ * Frame-by-frame timeline (ms from start of success choreography):
+ *  0 -> 01: Tiny liquid-chrome droplet emerging as button contracts
+ *  1 -> 02: Growing organic droplet rising toward viewport center
+ *  2 -> 03: Smooth chrome bubble (no checkmark yet)
+ *  3 -> 04: Subtle checkmark embossing from inside
+ *  4 -> 05: Sharpening checkmark
+ *  5 -> 06: Crisp 3D checkmark bubble (held ~220 ms at center)
+ *  6 -> 07: Surface ripple
+ *  7 -> 08: Pressurized wavy chrome bubble
+ *  8 -> 09: Star-shaped tension spikes pulling outward
+ *  9 -> 10: Center-outward rupture & splash (haptic pulse)
+ * 10 -> 11: Expanding splash crown + 3D liquid-chrome droplets
+ * 11 -> 12: Wide 3D splatter dispersing outward & dissolving cleanly
+ */
+const FRAME_TIMESTAMPS_MS: readonly number[] = [
+  0, // Frame 0 (01)
+  125, // Frame 1 (02)
+  225, // Frame 2 (03)
+  330, // Frame 3 (04)
+  435, // Frame 4 (05)
+  540, // Frame 5 (06 - held at center)
+  760, // Frame 6 (07)
+  845, // Frame 7 (08)
+  930, // Frame 8 (09)
+  1015, // Frame 9 (10 - burst!)
+  1115, // Frame 10 (11)
+  1225, // Frame 11 (12)
+]
+
+const CHOREOGRAPHY_DURATION_MS = 1410
+const BURST_START_FRAME = 9
 
 function computeAnchorFromButton(buttonEl: HTMLButtonElement | null): AnchorGeometry {
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 390
@@ -85,7 +89,8 @@ function AuthBurstOverlay({
   shouldReduceMotion,
   onBurstComplete,
 }: AuthBurstOverlayProps) {
-  const [stage, setStage] = useState<ChoreographyStage>('morph')
+  const [frameIndex, setFrameIndex] = useState<number>(shouldReduceMotion ? 5 : 0)
+  const [isRising, setIsRising] = useState<boolean>(false)
   const onBurstCompleteRef = useRef(onBurstComplete)
   const hasCompletedRef = useRef(false)
 
@@ -101,37 +106,53 @@ function AuthBurstOverlay({
     }
 
     if (shouldReduceMotion) {
-      const reducedTimer = setTimeout(completeOnce, 320)
+      const reducedTimer = setTimeout(completeOnce, 340)
       return () => clearTimeout(reducedTimer)
     }
 
-    const riseTimer = setTimeout(() => {
-      setStage('rise')
-    }, 240)
+    const timers: ReturnType<typeof setTimeout>[] = []
 
-    const burstTimer = setTimeout(() => {
-      setStage('burst')
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        try {
-          navigator.vibrate(18)
-        } catch {
-          // Ignore haptics errors on restricted contexts
-        }
-      }
-    }, 740)
+    // Begin gliding toward exact viewport center right as droplet forms
+    timers.push(
+      setTimeout(() => {
+        setIsRising(true)
+      }, 95)
+    )
 
-    const doneTimer = setTimeout(completeOnce, 1140)
+    // Schedule each of the 12 sprite frames deterministically
+    for (let idx = 1; idx < FRAME_TIMESTAMPS_MS.length; idx++) {
+      timers.push(
+        setTimeout(() => {
+          setFrameIndex(idx)
+          if (idx === BURST_START_FRAME) {
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+              try {
+                navigator.vibrate(22)
+              } catch {
+                // Ignore haptics errors on restricted contexts
+              }
+            }
+          }
+        }, FRAME_TIMESTAMPS_MS[idx])
+      )
+    }
+
+    timers.push(setTimeout(completeOnce, CHOREOGRAPHY_DURATION_MS))
 
     return () => {
-      clearTimeout(riseTimer)
-      clearTimeout(burstTimer)
-      clearTimeout(doneTimer)
+      for (const timer of timers) {
+        clearTimeout(timer)
+      }
     }
   }, [shouldReduceMotion])
 
   if (typeof document === 'undefined') {
     return null
   }
+
+  const isBursting = frameIndex >= BURST_START_FRAME
+  const isFinalDispersal = frameIndex === TOTAL_FRAMES - 1
+  const spriteOffsetPct = (frameIndex * 100) / TOTAL_FRAMES
 
   return createPortal(
     <div
@@ -142,15 +163,24 @@ function AuthBurstOverlay({
     >
       {shouldReduceMotion ? (
         <div className="w-full h-full flex items-center justify-center">
-          <motion.img
-            src={lazusChromeCheckmark}
-            alt=""
-            aria-hidden="true"
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: [0, 1, 0], scale: [0.9, 1, 1.05] }}
-            transition={{ duration: 0.32, ease: 'easeOut' }}
-            className="w-24 h-24 object-contain drop-shadow-[0_14px_28px_rgba(24,24,27,0.28)]"
-          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: [0, 1, 0], scale: [0.92, 1, 1.04] }}
+            transition={{ duration: 0.34, ease: 'easeOut' }}
+            className="overflow-hidden"
+            style={{ width: 156, height: 156 }}
+          >
+            <img
+              src={lazusChromeBurstSheet}
+              alt=""
+              aria-hidden="true"
+              className="h-full max-w-none select-none pointer-events-none"
+              style={{
+                width: `${TOTAL_FRAMES * 100}%`,
+                transform: `translate3d(-${(5 * 100) / TOTAL_FRAMES}%, 0, 0)`,
+              }}
+            />
+          </motion.div>
         </div>
       ) : (
         <motion.div
@@ -160,146 +190,100 @@ function AuthBurstOverlay({
             top: anchor.startCenterY,
           }}
           initial={{ x: 0, y: 0 }}
-          animate={stage === 'morph' ? { x: 0, y: 0 } : { x: anchor.deltaX, y: anchor.deltaY }}
+          animate={isRising ? { x: anchor.deltaX, y: anchor.deltaY } : { x: 0, y: 0 }}
           transition={{
             type: 'spring',
-            stiffness: 175,
-            damping: 20,
+            stiffness: 150,
+            damping: 19,
             mass: 0.85,
           }}
         >
           <div className="relative -translate-x-1/2 -translate-y-1/2 flex items-center justify-center">
-            {/* Soft iridescent rose-chrome ambient halo */}
+            {/* Button capsule rapidly contracting into the center droplet */}
+            <motion.div
+              aria-hidden="true"
+              className="absolute overflow-hidden rounded-full pointer-events-none"
+              initial={{
+                width: anchor.width,
+                height: anchor.height,
+                opacity: 1,
+                scale: 1,
+              }}
+              animate={{
+                width: 44,
+                height: 44,
+                opacity: 0,
+                scale: 0.72,
+              }}
+              transition={{
+                duration: 0.17,
+                ease: [0.32, 0, 0.2, 1],
+              }}
+            >
+              <img
+                src={lazusChromeButton}
+                alt=""
+                className="w-full h-full object-fill"
+              />
+            </motion.div>
+
+            {/* Subtle luminous aura behind the 3D chrome (no external shapes) */}
             <motion.div
               aria-hidden="true"
               className="absolute rounded-full pointer-events-none"
               style={{
-                width: 124,
-                height: 124,
+                width: 150,
+                height: 150,
                 background:
-                  'radial-gradient(circle, rgba(255,255,255,0.72) 0%, rgba(255,98,176,0.34) 48%, rgba(255,46,147,0) 74%)',
-                filter: 'blur(12px)',
+                  'radial-gradient(circle, rgba(255,255,255,0.6) 0%, rgba(255,98,176,0.22) 52%, rgba(255,46,147,0) 74%)',
+                filter: 'blur(16px)',
               }}
-              initial={{ opacity: 0, scale: 0.5 }}
+              initial={{ opacity: 0, scale: 0.3 }}
               animate={
-                stage === 'morph'
-                  ? { opacity: 0.65, scale: 0.85 }
-                  : stage === 'rise'
-                    ? { opacity: 0.95, scale: 1.2 }
-                    : { opacity: 0, scale: 2.35 }
+                isFinalDispersal
+                  ? { opacity: 0, scale: 1.9 }
+                  : isBursting
+                    ? { opacity: 0.75, scale: 1.45 }
+                    : isRising
+                      ? { opacity: 0.8, scale: 1.05 }
+                      : { opacity: 0.45, scale: 0.5 }
               }
-              transition={{ duration: stage === 'burst' ? 0.36 : 0.42, ease: 'easeOut' }}
+              transition={{ duration: 0.26, ease: 'easeOut' }}
             />
 
-            {/* Morphing capsule -> 3D liquid-chrome checkmark bubble */}
+            {/* 12-frame 3D Liquid-Chrome Morph & Center-Outward Burst Sprite */}
             <motion.div
-              className="relative flex items-center justify-center overflow-visible"
-              initial={{
-                width: anchor.width,
-                height: anchor.height,
-                scale: 1,
-                opacity: 1,
+              className="relative overflow-hidden pointer-events-none"
+              style={{
+                width: SPRITE_VIEWPORT_PX,
+                height: SPRITE_VIEWPORT_PX,
               }}
+              initial={{ opacity: 0, scale: 0.72 }}
               animate={
-                stage === 'morph'
-                  ? {
-                      width: 88,
-                      height: 88,
-                      scale: 1,
-                      opacity: 1,
-                      rotate: 0,
-                    }
-                  : stage === 'rise'
-                    ? {
-                        width: 96,
-                        height: 96,
-                        scale: 1.18,
-                        opacity: 1,
-                        rotate: [0, -3.5, 2.5, 0],
-                      }
-                    : {
-                        width: 96,
-                        height: 96,
-                        scale: [1.18, 1.02, 1.72],
-                        opacity: [1, 1, 0],
-                        rotate: 0,
-                      }
+                isFinalDispersal
+                  ? { opacity: 0, scale: 1.24 }
+                  : isBursting
+                    ? { opacity: 1, scale: 1.1 }
+                    : { opacity: 1, scale: 1 }
               }
               transition={
-                stage === 'morph'
-                  ? { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
-                  : stage === 'rise'
-                    ? { duration: 0.48, ease: [0.22, 1, 0.36, 1] }
-                    : { duration: 0.34, times: [0, 0.24, 1], ease: [0.16, 1, 0.3, 1] }
+                isFinalDispersal
+                  ? { duration: 0.19, ease: [0.16, 1, 0.3, 1] }
+                  : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
               }
             >
-              {/* Fading capsule skin during initial contraction */}
-              <motion.img
-                src={lazusChromeButton}
+              <img
+                src={lazusChromeBurstSheet}
                 alt=""
                 aria-hidden="true"
-                className="absolute inset-0 w-full h-full object-fill rounded-full"
-                initial={{ opacity: 1 }}
-                animate={{ opacity: 0 }}
-                transition={{ duration: 0.17, ease: 'easeOut' }}
-              />
-
-              {/* Emerging 3D liquid-chrome checkmark bubble */}
-              <motion.img
-                src={lazusChromeCheckmark}
-                alt=""
-                aria-hidden="true"
-                className="relative z-10 w-full h-full object-contain drop-shadow-[0_14px_28px_rgba(24,24,27,0.3)]"
-                initial={{ opacity: 0, scale: 0.68 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.22, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
+                className="h-full max-w-none select-none pointer-events-none drop-shadow-[0_14px_26px_rgba(24,24,27,0.26)]"
+                style={{
+                  width: `${TOTAL_FRAMES * 100}%`,
+                  transform: `translate3d(-${spriteOffsetPct}%, 0, 0)`,
+                  willChange: 'transform',
+                }}
               />
             </motion.div>
-
-            {/* Specular shockwave rings + liquid droplets on burst */}
-            {stage === 'burst' && (
-              <>
-                <motion.div
-                  aria-hidden="true"
-                  className="absolute w-24 h-24 rounded-full border-2 border-white/90 shadow-[0_0_24px_rgba(255,255,255,0.65)]"
-                  initial={{ scale: 0.55, opacity: 0.92 }}
-                  animate={{ scale: 2.75, opacity: 0 }}
-                  transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
-                />
-                <motion.div
-                  aria-hidden="true"
-                  className="absolute w-24 h-24 rounded-full border border-[#FF2E93]/75"
-                  initial={{ scale: 0.5, opacity: 0.78 }}
-                  animate={{ scale: 3.15, opacity: 0 }}
-                  transition={{ duration: 0.42, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-                />
-
-                {BURST_DROPLETS.map((droplet) => (
-                  <motion.span
-                    key={droplet.id}
-                    aria-hidden="true"
-                    className="absolute rounded-full shadow-[0_4px_12px_rgba(24,24,27,0.18)]"
-                    style={{
-                      width: droplet.size,
-                      height: droplet.size,
-                      background: DROPLET_BACKGROUNDS[droplet.variant],
-                    }}
-                    initial={{ x: 0, y: 0, scale: 0.35, opacity: 0.98 }}
-                    animate={{
-                      x: droplet.x,
-                      y: droplet.y,
-                      scale: [0.35, 1.15, 0],
-                      opacity: [0.98, 0.92, 0],
-                    }}
-                    transition={{
-                      duration: 0.38,
-                      delay: droplet.delay,
-                      ease: [0.16, 1, 0.3, 1],
-                    }}
-                  />
-                ))}
-              </>
-            )}
           </div>
         </motion.div>
       )}
@@ -321,9 +305,9 @@ export interface AuthSubmitMorphProps {
  * Liquid-Chrome Auth Submit Button & Post-Auth Celebration Choreography:
  * 1. `idle`: 3D liquid-chrome capsule button (`lazus-chrome-button.webp`).
  * 2. `loading`: Liquid splash sweep + luminous brand progress bar inside the capsule.
- * 3. `success`: Morphs into the 3D liquid-chrome checkmark bubble (`lazus-chrome-checkmark.webp`),
- *    glides smoothly to viewport center, and bursts into specular rings + droplets over the
- *    exact same `AuthLiquidBackground`.
+ * 3. `success`: Contracts into a tiny liquid-chrome droplet, rises to viewport center while
+ *    inflating into a smooth bubble -> forming the 3D checkmark -> rupturing from the center
+ *    outward via the 12-frame liquid-chrome sprite sheet over the same `AuthLiquidBackground`.
  */
 export function AuthSubmitMorph({
   phase,
@@ -337,14 +321,14 @@ export function AuthSubmitMorph({
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const [anchor, setAnchor] = useState<AnchorGeometry>(() => computeAnchorFromButton(null))
 
-  // Preload 3D liquid-chrome checkmark WebP so morph frame-0 is instantaneous
+  // Preload 12-frame liquid-chrome sprite sheet so frame-0 is decoded before submit
   useEffect(() => {
     if (typeof Image === 'undefined') return
     const img = new Image()
-    img.src = lazusChromeCheckmark
+    img.src = lazusChromeBurstSheet
   }, [])
 
-  // Capture exact button geometry on form submit (covers click & Enter key without setState-in-effect)
+  // Capture exact button geometry on form submit (covers click & Enter key cleanly)
   useEffect(() => {
     const form = buttonRef.current?.form
     if (!form) return

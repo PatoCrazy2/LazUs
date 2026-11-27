@@ -212,9 +212,9 @@
 #### ✅ Fase 1: Animación del Botón de Auth (Splash en botón $\rightarrow$ Burbuja con Check $\rightarrow$ Centro $\rightarrow$ Explosión) (COMPLETADA)
 - [x] **Coordinación de Transición Auth/Router (`authTransition.ts`, `useAuth.ts`, `router.tsx`, `App.tsx`):** Bloqueo compartido vía `useSyncExternalStore` con failsafe de 6s que evita que `guestLayoutRoute.beforeLoad` corte la animación tras `200 OK`, manteniendo persistencia inmediata en Dexie (`authStore.saveProfile`) y redirecciones `?redirect=`.
 - [x] **Coreografía del Botón (`AuthSubmitMorph.tsx`, `LoginForm.tsx`, `RegisterForm.tsx`):**
-  - Asset 3D optimizado (`src/assets/lazus-chrome-checkmark.webp`, 28 KB WebP con canal alfa y precarga en memoria).
+  - Sprite sheet 3D optimizado de 12 cuadros (`src/assets/lazus-chrome-burst-sheet.webp`, `2688×224`, 161 KB WebP con canal alfa y precarga en memoria) recortado y centrado del storyboard líquido.
   - Estado de carga estilo splash fluido + barra líquida dentro de la cápsula `lazus-chrome-button.webp` (con visibilidad mínima de 320 ms).
-  - Al completar login/registro: desvanecimiento suave del formulario, portal `createPortal` desde las coordenadas exactas del botón, contracción a burbuja 3D con palomita, ascenso al centro del viewport y explosión radial con anillos especulares y 12 gotas cromadas/magenta sobre el mismo `AuthLiquidBackground` (con soporte `prefers-reduced-motion`).
+  - Al completar login/registro: desvanecimiento suave del formulario, portal `createPortal` desde las coordenadas exactas del botón, contracción en gota pequeña (`01`) que sube al centro mientras se infla a burbuja lisa (`02–03`), forma la palomita 3D (`04–06`) y explota desde el centro hacia afuera en salpicadura de cromo líquido (`07–12`) sobre el mismo `AuthLiquidBackground` (con soporte `prefers-reduced-motion`).
 - [x] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` (37/37 suites, 174 tests) en verde.
 - *Commit sugerido:* `feat(auth): add liquid button morph, rising check bubble, and burst transition`
 
