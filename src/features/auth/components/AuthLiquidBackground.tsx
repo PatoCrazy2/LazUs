@@ -39,19 +39,19 @@ const FRAGMENT_SHADER_SOURCE = `
       uv.x = (uv.x - 0.5) * scale + 0.5;
     }
 
-    // Slight overscan (1.09x) so wave displacement never hits texture borders
-    uv = (uv - 0.5) / 1.09 + 0.5;
+    // Slight overscan (1.12x) so wave displacement never hits texture borders
+    uv = (uv - 0.5) / 1.12 + 0.5;
 
     float t = u_time;
 
-    // Multi-layered domain-warped liquid silk ripples
-    float w1 = sin(uv.y * 5.2 + t * 0.85 + cos(uv.x * 3.4 - t * 0.55));
-    float w2 = cos(uv.x * 4.6 - t * 0.72 + sin(uv.y * 3.8 + t * 0.48));
-    float w3 = sin((uv.x + uv.y) * 6.5 - t * 1.05);
+    // Multi-layered domain-warped liquid silk ripples (clearly perceptible organic flow)
+    float w1 = sin(uv.y * 5.0 + t * 1.15 + cos(uv.x * 3.6 - t * 0.75));
+    float w2 = cos(uv.x * 4.4 - t * 0.95 + sin(uv.y * 4.0 + t * 0.68));
+    float w3 = sin((uv.x * 0.8 + uv.y * 1.1) * 6.2 - t * 1.35);
 
     vec2 ripple = vec2(
-      w1 * 0.015 + w3 * 0.007,
-      w2 * 0.015 - w3 * 0.006
+      w1 * 0.022 + w3 * 0.010,
+      w2 * 0.022 - w3 * 0.009
     ) * u_intensity;
 
     // Gentle secondary flow that makes the glossy folds undulate organically
@@ -59,7 +59,7 @@ const FRAGMENT_SHADER_SOURCE = `
     vec4 color = texture2D(u_texture, warpedUv);
 
     // Subtle specular highlight riding the wave crest without washing out saturation
-    float sheen = smoothstep(0.65, 1.0, (w1 * 0.5 + w2 * 0.5) * 0.5 + 0.5) * 0.045 * u_intensity;
+    float sheen = smoothstep(0.62, 1.0, (w1 * 0.5 + w2 * 0.5) * 0.5 + 0.5) * 0.055 * u_intensity;
     color.rgb = min(color.rgb + vec3(sheen), vec3(1.0));
 
     gl_FragColor = vec4(color.rgb, 1.0);
@@ -162,7 +162,7 @@ export const AuthLiquidBackground: React.FC<AuthLiquidBackgroundProps> = memo(
 
       const resize = () => {
         if (!canvas || isDisposed) return
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+        const dpr = Math.min(window.devicePixelRatio || 1, 2)
         const width = Math.max(1, Math.floor(window.innerWidth * dpr))
         const height = Math.max(1, Math.floor(window.innerHeight * dpr))
         if (canvas.width !== width || canvas.height !== height) {
@@ -223,7 +223,6 @@ export const AuthLiquidBackground: React.FC<AuthLiquidBackgroundProps> = memo(
         gl.deleteProgram(program)
         gl.deleteShader(vertexShader)
         gl.deleteShader(fragmentShader)
-        gl.getExtension('WEBGL_lose_context')?.loseContext()
       }
     }, [pulseActive])
 
