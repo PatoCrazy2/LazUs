@@ -101,15 +101,15 @@ export function PostAuthOnboarding({
                     shouldReduceMotion
                       ? false
                       : enteredFromAuthBurst
-                        ? { opacity: 0, scale: 0.72, filter: 'blur(8px)' }
+                        ? { opacity: 0, scale: 0.76 }
                         : { opacity: 0, scale: 0.88 }
                   }
-                  animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                  animate={{ opacity: 1, scale: 1 }}
                   transition={
                     shouldReduceMotion
                       ? { duration: 0 }
                       : enteredFromAuthBurst
-                        ? { type: 'spring', stiffness: 220, damping: 20, mass: 0.85 }
+                        ? { type: 'spring', stiffness: 230, damping: 21, mass: 0.85 }
                         : { duration: 0.46, ease: EASE_SILK }
                   }
                   className="w-full flex justify-center will-change-transform"
@@ -142,7 +142,11 @@ export function PostAuthOnboarding({
                 }
                 className="pt-6 pb-2"
               >
-                <SwipeToStartControl label="Desliza para comenzar" onComplete={handleSwipeComplete} />
+                <SwipeToStartControl
+                  label="Desliza para comenzar"
+                  deferWebGLMs={enteredFromAuthBurst ? 340 : 0}
+                  onComplete={handleSwipeComplete}
+                />
               </motion.div>
             </motion.section>
           ) : (

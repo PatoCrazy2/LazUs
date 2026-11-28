@@ -8,6 +8,8 @@ export interface SwipeToStartControlProps {
   label?: string
   onComplete: () => void
   disabled?: boolean
+  /** Optional delay (ms) before mounting WebGL shader so post-login burst finishes cleanly first. */
+  deferWebGLMs?: number
 }
 
 const TRACK_HEIGHT = 64
@@ -27,6 +29,7 @@ export function SwipeToStartControl({
   label = 'Desliza para comenzar',
   onComplete,
   disabled = false,
+  deferWebGLMs = 0,
 }: SwipeToStartControlProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
   const trackRef = useRef<HTMLDivElement | null>(null)
@@ -36,9 +39,18 @@ export function SwipeToStartControl({
   const [isDragging, setIsDragging] = useState(false)
   const [isConfirmed, setIsConfirmed] = useState(false)
   const [webglUnavailable, setWebglUnavailable] = useState(false)
+  const [isWebGLDeferredReady, setIsWebGLDeferredReady] = useState(deferWebGLMs <= 0)
+
+  useEffect(() => {
+    if (deferWebGLMs <= 0) return
+    const timer = setTimeout(() => {
+      setIsWebGLDeferredReady(true)
+    }, deferWebGLMs)
+    return () => clearTimeout(timer)
+  }, [deferWebGLMs])
 
   const maxDrag = Math.max(40, trackWidth - THUMB_SIZE - TRACK_PADDING * 2)
-  const useWebGL = !shouldReduceMotion && !webglUnavailable
+  const useWebGL = !shouldReduceMotion && !webglUnavailable && isWebGLDeferredReady
 
   const x = useMotionValue(0)
   const safeMaxDrag = Math.max(maxDrag, 1)

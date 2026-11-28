@@ -1,10 +1,7 @@
 import { useReducedMotion } from 'framer-motion'
 import React, { memo, useEffect, useRef, useState } from 'react'
 import lazusChromeMatcapSrc from '../../assets/lazus-chrome-matcap.png'
-import {
-  computeBalloonHeightFieldFromAlpha,
-  type BalloonHeightFieldResult,
-} from '../../lib/liquidChromeHeightField'
+import { getOrBakeLiquidChromeName } from '../../lib/liquidChromeHeightField'
 
 export interface LiquidChromeTextProps {
   /** Text to sculpt in 3D liquid chrome (e.g. user's first name with full diacritic/ñ support). */
@@ -36,123 +33,6 @@ function preloadChromeMatcap(): void {
 
 // Start decoding studio chrome MatCap immediately on client import
 preloadChromeMatcap()
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v
-}
-
-interface RasterizedTextTexture extends BalloonHeightFieldResult {
-  cssWidth: number
-  cssHeight: number
-}
-
-function computeTargetFontPx(text: string, maxContainerWidth: number, maxHeightPx?: number): number {
-  const len = Array.from(text).length
-  const baseByLen =
-    len <= 4 ? 76 : len <= 6 ? 68 : len <= 8 ? 58 : len <= 10 ? 50 : len <= 13 ? 42 : 35
-  const widthCap = clamp(maxContainerWidth * 0.22, 34, 80)
-  const heightCap = maxHeightPx ? maxHeightPx * 0.74 : 80
-  return Math.min(baseByLen, widthCap, heightCap)
-}
-
-function rasterizeNameNormalField(
-  displayText: string,
-  containerWidthCss: number,
-  maxHeightPx?: number
-): RasterizedTextTexture | null {
-  if (typeof document === 'undefined') return null
-
-  const measureCanvas = document.createElement('canvas')
-  const ctx = measureCanvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) return null
-
-  // True 3x Retina rasterization for razor-sharp curves and silky Float32 Sobel normals
-  const internalScale = 3
-  const safeMaxCssW = Math.max(220, Math.min(containerWidthCss, 390))
-  let cssFontPx = computeTargetFontPx(displayText, safeMaxCssW, maxHeightPx)
-
-  const fontFamily = '"DynaPuff", "Outfit", "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif'
-  const setBubbleFont = (px: number) => {
-    ctx.font = `700 ${px}px ${fontFamily}`
-    // Slight negative tracking lets inflated bubble letters kiss softly like lazus-wordmark.webp
-    if ('letterSpacing' in ctx) {
-      ;(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '-0.025em'
-    }
-  }
-
-  setBubbleFont(cssFontPx * internalScale)
-  let metrics = ctx.measureText(displayText)
-  const rawCssTextW = metrics.width / internalScale
-
-  const maxAllowedTextCssW = safeMaxCssW - 24
-  if (rawCssTextW > maxAllowedTextCssW && rawCssTextW > 1) {
-    cssFontPx = Math.max(26, cssFontPx * (maxAllowedTextCssW / rawCssTextW))
-    setBubbleFont(cssFontPx * internalScale)
-    metrics = ctx.measureText(displayText)
-  }
-
-  const fontPx = cssFontPx * internalScale
-  // Plump rounded stroke inflation adds Mylar-balloon fullness without closing letter counters
-  const strokeBoost = Math.max(2.5, fontPx * 0.044)
-
-  const ascent =
-    metrics.actualBoundingBoxAscent > 0 ? metrics.actualBoundingBoxAscent : fontPx * 0.88
-  const descent =
-    metrics.actualBoundingBoxDescent > 0 ? metrics.actualBoundingBoxDescent : fontPx * 0.25
-  const leftBound =
-    metrics.actualBoundingBoxLeft !== undefined ? Math.max(0, metrics.actualBoundingBoxLeft) : 6
-  const rightBound =
-    metrics.actualBoundingBoxRight !== undefined && metrics.actualBoundingBoxRight > 0
-      ? metrics.actualBoundingBoxRight
-      : metrics.width
-
-  const inkWidth = Math.ceil(leftBound + rightBound + strokeBoost * 2)
-  const inkHeight = Math.ceil(ascent + descent + strokeBoost * 2)
-
-  // Generous padding for accents (Á, í, ñ), descenders (g, j, y) & ambient contact shadow
-  const padX = Math.ceil(Math.max(30, fontPx * 0.22))
-  const padTop = Math.ceil(Math.max(24, fontPx * 0.18))
-  const padBottom = Math.ceil(Math.max(38, fontPx * 0.28))
-
-  const texW = Math.min(1152, Math.max(192, inkWidth + padX * 2))
-  const texH = Math.min(400, Math.max(120, inkHeight + padTop + padBottom))
-
-  measureCanvas.width = texW
-  measureCanvas.height = texH
-
-  ctx.clearRect(0, 0, texW, texH)
-  setBubbleFont(fontPx)
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
-  ctx.lineWidth = strokeBoost
-  ctx.fillStyle = '#FFFFFF'
-  ctx.strokeStyle = '#FFFFFF'
-
-  const drawX = Math.round((texW - (leftBound + rightBound)) * 0.5 + leftBound)
-  const drawY = Math.round(padTop + strokeBoost + ascent)
-
-  // Subtle playful 3D wordmark energy matching lazus-wordmark.webp
-  ctx.strokeText(displayText, drawX, drawY)
-  ctx.fillText(displayText, drawX, drawY)
-
-  const imgData = ctx.getImageData(0, 0, texW, texH)
-  const data = imgData.data
-  const pixelCount = texW * texH
-  const alphaOnly = new Uint8Array(pixelCount)
-  for (let i = 0; i < pixelCount; i++) {
-    alphaOnly[i] = data[i * 4 + 3]
-  }
-
-  const field = computeBalloonHeightFieldFromAlpha(alphaOnly, texW, texH)
-
-  return {
-    ...field,
-    cssWidth: Math.round(texW / internalScale),
-    cssHeight: Math.round(texH / internalScale),
-  }
-}
 
 const VERTEX_SHADER_SOURCE = `
   attribute vec2 a_position;
@@ -433,17 +313,17 @@ export const LiquidChromeText: React.FC<LiquidChromeTextProps> = memo(function L
     let startTime = performance.now()
     let lastBakedWidthBucket = 0
 
-    const bakeAndUploadText = (force = false) => {
+    const bakeAndUploadText = (forceRebake = false) => {
       if (isDisposed || !container || !canvas) return
       const measuredW = Math.round(container.clientWidth || Math.min(window.innerWidth - 40, 350))
       const widthBucket = Math.round(measuredW / 8) * 8
-      if (!force && hasUploadedField && widthBucket === lastBakedWidthBucket) return
+      if (!forceRebake && hasUploadedField && widthBucket === lastBakedWidthBucket) return
       lastBakedWidthBucket = widthBucket
 
-      const baked = rasterizeNameNormalField(displayText, measuredW, maxHeightPx)
+      const baked = getOrBakeLiquidChromeName(displayText, measuredW, maxHeightPx, forceRebake)
       if (!baked) return
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 3)
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
       const pixelW = Math.max(1, Math.round(baked.cssWidth * dpr))
       const pixelH = Math.max(1, Math.round(baked.cssHeight * dpr))
       if (canvas.width !== pixelW || canvas.height !== pixelH) {
@@ -485,15 +365,21 @@ export const LiquidChromeText: React.FC<LiquidChromeTextProps> = memo(function L
       rafId = window.requestAnimationFrame(renderFrame)
     }
 
-    // Wait briefly for DynaPuff bubble font or bake on first animation frame + re-bake once fonts settle
+    // Use warm pre-baked cache on first animation frame (0ms CPU work on T_POP!)
     rafId = window.requestAnimationFrame((now) => {
-      bakeAndUploadText(true)
+      bakeAndUploadText(false)
       if (!isPaused) {
         renderFrame(now)
       }
     })
 
-    if (typeof document.fonts !== 'undefined' && document.fonts.ready) {
+    // Only re-bake once fonts finish loading if DynaPuff wasn't ready yet (prevents double-bake stall)
+    const isBubbleFontAlreadyLoaded =
+      typeof document.fonts !== 'undefined' &&
+      typeof document.fonts.check === 'function' &&
+      document.fonts.check('700 72px "DynaPuff"')
+
+    if (!isBubbleFontAlreadyLoaded && typeof document.fonts !== 'undefined' && document.fonts.ready) {
       void Promise.allSettled([
         document.fonts.load('700 72px "DynaPuff"'),
         document.fonts.ready,

@@ -17,7 +17,9 @@ import { useAuth } from './features/auth/hooks/useAuth'
 import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
+import { extractFirstName } from './features/couple/components/onboarding.utils'
 import { COUPLE_CURRENT_QUERY_KEY, useCouple } from './features/couple/hooks/useCouple'
+import { prebakeLiquidChromeName } from './lib/liquidChromeHeightField'
 import { MomentsGallery } from './features/media'
 import {
   ContextualPushPrompt,
@@ -41,46 +43,18 @@ const queryClient = new QueryClient({
 })
 
 /**
- * Guarded Dashboard Page for authenticated couple users.
- * Protagonist: Today's Blind Reveal Activity + Revealed History below.
+ * Guarded Dashboard Page for authenticated users.
+ * Keeps the Onboarding gate lightweight (no Push/Affection hooks mounted during post-burst reveal)
+ * and renders `PairedDashboardContent` once paired or postponed.
  */
 export function DashboardPage() {
-  const { user, logout, isLoggingOut } = useAuth()
+  const { user } = useAuth()
   const { partner, myTags, isLoadingCouple } = useCouple()
-  const { isPartnerOnline, affectionPulse, pairingCelebration } = useCoupleRealtime()
-  const { sendAffection, isSending: isSendingAffection } = useSendAffection()
-  const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
-  const { tapIntent } = authenticatedRoute.useSearch()
-  const navigate = useNavigate()
+  const { pairingCelebration } = useCoupleRealtime()
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
-  const [isPushModalOpen, setIsPushModalOpen] = useState(false)
   const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(false)
   const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
-  const [sentBurstId, setSentBurstId] = useState<number | null>(null)
-  const [autoRevealLatched, setAutoRevealLatched] = useState(false)
-
-  useEffect(() => {
-    if (!tapIntent) return
-
-    const capturedIntent = tapIntent
-    void navigate({
-      to: '/',
-      search: {},
-      replace: true,
-    }).then(() => {
-      if (capturedIntent === 'affection_sent') {
-        setSentBurstId(Date.now())
-      } else if (capturedIntent === 'reveal') {
-        setAutoRevealLatched(true)
-      }
-    })
-  }, [tapIntent, navigate])
-
-  const handleQuickAffection = () => {
-    setSentBurstId(Date.now())
-    void sendAffection('heart_tap')
-  }
 
   // Keep continuous liquid silk background while couple status resolves (prevents white flash post-login / OAuth)
   if (!partner && isLoadingCouple && !hasPostponedOnboarding) {
@@ -109,6 +83,57 @@ export function DashboardPage() {
         />
       </>
     )
+  }
+
+  return (
+    <PairedDashboardContent
+      isPairingModalOpen={isPairingModalOpen}
+      setIsPairingModalOpen={setIsPairingModalOpen}
+    />
+  )
+}
+
+interface PairedDashboardContentProps {
+  isPairingModalOpen: boolean
+  setIsPairingModalOpen: (open: boolean) => void
+}
+
+function PairedDashboardContent({
+  isPairingModalOpen,
+  setIsPairingModalOpen,
+}: PairedDashboardContentProps) {
+  const { user, logout, isLoggingOut } = useAuth()
+  const { partner } = useCouple()
+  const { isPartnerOnline, affectionPulse, pairingCelebration } = useCoupleRealtime()
+  const { sendAffection, isSending: isSendingAffection } = useSendAffection()
+  const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
+  const { tapIntent } = authenticatedRoute.useSearch()
+  const navigate = useNavigate()
+
+  const [isPushModalOpen, setIsPushModalOpen] = useState(false)
+  const [sentBurstId, setSentBurstId] = useState<number | null>(null)
+  const [autoRevealLatched, setAutoRevealLatched] = useState(false)
+
+  useEffect(() => {
+    if (!tapIntent) return
+
+    const capturedIntent = tapIntent
+    void navigate({
+      to: '/',
+      search: {},
+      replace: true,
+    }).then(() => {
+      if (capturedIntent === 'affection_sent') {
+        setSentBurstId(Date.now())
+      } else if (capturedIntent === 'reveal') {
+        setAutoRevealLatched(true)
+      }
+    })
+  }, [tapIntent, navigate])
+
+  const handleQuickAffection = () => {
+    setSentBurstId(Date.now())
+    void sendAffection('heart_tap')
   }
 
   return (
@@ -271,8 +296,8 @@ export function AppRouter() {
   const auth = useAuth()
   const queryClientInstance = useQueryClient()
 
-  // Prefetch couple state immediately upon login/register 200 OK (while the 2.62s liquid burst plays)
-  // so landing on `/` at T_POP has 0ms loading gap before PostAuthOnboarding blooms.
+  // Prefetch couple state & pre-bake 3x Retina normal map immediately upon login/register 200 OK
+  // (while the 2.62s liquid burst plays) so landing on `/` at T_POP has 0ms CPU/network stall.
   useEffect(() => {
     if (!auth.isAuthenticated) return
     void queryClientInstance.prefetchQuery({
@@ -280,7 +305,8 @@ export function AppRouter() {
       queryFn: () => coupleApi.getCurrentCouple(),
       staleTime: 5 * 60 * 1000,
     })
-  }, [auth.isAuthenticated, queryClientInstance])
+    prebakeLiquidChromeName(extractFirstName(auth.user?.displayName))
+  }, [auth.isAuthenticated, auth.user?.displayName, queryClientInstance])
 
   // Invariant 1.1: Reactively re-evaluate route guards when auth resolves or flips
   useEffect(() => {
