@@ -1,11 +1,17 @@
 export interface BalloonHeightFieldResult {
-  /** RGBA8 packed texture: R,G = 16-bit smooth height, B = signed distance, A = soft shadow. */
+  /**
+   * RGBA8 packed normal + crisp Retina alpha texture (`u_normalTex`):
+   * - R: smooth 3D surface normal Nx mapped from [-1, 1] -> [0, 255]
+   * - G: smooth 3D surface normal Ny mapped from [-1, 1] -> [0, 255]
+   * - B: exact high-resolution Canvas 2D anti-aliased silhouette alpha [0, 255]
+   * - A: soft Gaussian-diffused ambient contact shadow field [0, 255]
+   */
   rgba: Uint8Array
   width: number
   height: number
-  /** Characteristic stroke cap radius in texels used to scale 3D normal slopes. */
+  /** Characteristic stroke cap radius in texels used to scale 3D balloon inflation. */
   capRadiusPx: number
-  /** Distance encoding half-span in texels for decoding B channel back to texel units. */
+  /** Distance encoding half-span in texels retained for diagnostics/compatibility. */
   sdfSpanPx: number
 }
 
@@ -84,7 +90,7 @@ function edt2d(grid: Float64Array, width: number, height: number): void {
 }
 
 function buildGaussianKernel(sigma: number): Float32Array {
-  const radius = Math.max(1, Math.ceil(sigma * 2.6))
+  const radius = Math.max(1, Math.ceil(sigma * 2.5))
   const size = radius * 2 + 1
   const kernel = new Float32Array(size)
   const inv2Sigma2 = 1 / Math.max(2 * sigma * sigma, 1e-4)
@@ -138,12 +144,15 @@ function separableBlur(
 }
 
 /**
- * Computes a smooth C-infinity 3D Mylar/mercury balloon heightfield from an 8-bit alpha mask:
- * 1. Subpixel-seeded 2D Euclidean Signed Distance Transform in O(W*H) time (< 5 ms).
- * 2. Steep grazing balloon meniscus near glyph rims + separable Gaussian medial-axis smoothing
- *    so stroke centers form lush rounded tubes with zero rooftop creases.
- * 3. Encodes 16-bit height into (R, G), subpixel signed distance into (B), and soft ambient
- *    contact shadow into (A) for single-texture WebGL consumption (`u_heightTex`).
+ * Computes a high-definition 3D liquid-balloon chrome normal map + Retina silhouette mask
+ * from an 8-bit Canvas 2D alpha mask:
+ * 1. Exact subpixel-seeded 2D Euclidean Signed Distance Transform in O(W*H).
+ * 2. True semicircular Mylar/mercury tube height profile blended smoothly across the medial axis
+ *    in Float32 precision (zero 8-bit quantization banding or rooftop bevel creases).
+ * 3. Rotationally isotropic 3x3 Sobel normal extraction in Float32, packed into RGBA8:
+ *    - R, G: smooth unit surface normal (Nx, Ny) in [0, 255] for hardware gl.LINEAR filtering
+ *    - B: exact Canvas 2D Retina anti-aliased glyph alpha (razor-sharp edges)
+ *    - A: diffused ambient contact shadow field
  */
 export function computeBalloonHeightFieldFromAlpha(
   alphaBytes: Uint8ClampedArray | Uint8Array,
@@ -181,7 +190,13 @@ export function computeBalloonHeightFieldFromAlpha(
 
   const rgba = new Uint8Array(total * 4)
   if (!hasForeground) {
-    return { rgba, width, height, capRadiusPx: 12, sdfSpanPx: 16 }
+    // Neutral flat normal (0, 0, 1) encoded as (128, 128), zero alpha & zero shadow
+    for (let i = 0; i < total; i++) {
+      const idx = i * 4
+      rgba[idx] = 128
+      rgba[idx + 1] = 128
+    }
+    return { rgba, width, height, capRadiusPx: 14, sdfSpanPx: 16 }
   }
 
   edt2d(gridIn, width, height)
@@ -199,56 +214,95 @@ export function computeBalloonHeightFieldFromAlpha(
     }
   }
 
-  const capRadiusPx = clamp(maxInsideDist * 1.06, 6, 36)
+  // Characteristic stroke half-width in texels (scales smoothly from 3x Retina strokes)
+  const capRadiusPx = clamp(maxInsideDist * 1.04, 8, 52)
   const sdfSpanPx = Math.max(12, capRadiusPx * 1.1)
 
+  // Sculpt semicircular balloon dome with steep grazing meniscus extending slightly past d = 0
+  // so anti-aliased edge pixels still receive valid outward-tilting rim normals.
   const rawDome = new Float32Array(total)
   for (let i = 0; i < total; i++) {
     const d = sdf[i]
-    if (d <= -1.2) {
+    if (d <= -1.6) {
       rawDome[i] = 0
       continue
     }
-    const u = clamp((d + 0.45) / capRadiusPx, 0, 1)
-    rawDome[i] = Math.pow(Math.max(1 - (1 - u) * (1 - u), 0), 0.56)
+    const u = clamp((d + 1.35) / (capRadiusPx + 1.35), 0, 1)
+    // True cylindrical/spherical balloon cross-section: sqrt(2u - u^2)
+    rawDome[i] = Math.pow(Math.max(1 - (1 - u) * (1 - u), 0), 0.52)
   }
 
+  // Smooth the interior medial-axis ridge into a lush round liquid-mercury pillow
   const blurTmp = new Float32Array(total)
   const smoothDome = new Float32Array(total)
-  const smoothSigma = clamp(capRadiusPx * 0.27, 1.4, 6.2)
+  const smoothSigma = clamp(capRadiusPx * 0.24, 1.8, 8.5)
   separableBlur(rawDome, blurTmp, smoothDome, width, height, smoothSigma)
 
+  // Soft ambient contact shadow field for floating depth over LiquidSilkBackground
   const shadowField = new Float32Array(total)
-  const shadowSigma = clamp(capRadiusPx * 0.48, 3.0, 11.0)
+  const shadowSigma = clamp(capRadiusPx * 0.42, 3.5, 13.5)
   separableBlur(rawMask, blurTmp, shadowField, width, height, shadowSigma)
 
+  // Combine crisp rim meniscus with pillow-smoothed interior crown
   let peakH = 0.001
-  const finalH = new Float32Array(total)
+  const heightPx = new Float32Array(total)
   for (let i = 0; i < total; i++) {
     const d = sdf[i]
-    if (d <= -1.0) {
-      finalH[i] = 0
+    if (d <= -1.5) {
+      heightPx[i] = 0
       continue
     }
     const u = clamp(d / capRadiusPx, 0, 1)
-    const medialBlend = smoothstep(0.05, 0.52, u)
-    const h = rawDome[i] * (1 - medialBlend) + smoothDome[i] * 1.08 * medialBlend
-    finalH[i] = h
+    const medialBlend = smoothstep(0.06, 0.48, u)
+    const h = rawDome[i] * (1 - medialBlend) + smoothDome[i] * 1.06 * medialBlend
+    heightPx[i] = h
     if (h > peakH) peakH = h
   }
 
-  const invPeak = 1 / peakH
+  // Scale normalized height into physical 3D relief depth (high slope -> dramatic chrome reflections)
+  const reliefDepthPx = (capRadiusPx * 1.62) / peakH
   for (let i = 0; i < total; i++) {
-    const hNorm = clamp(finalH[i] * invPeak, 0, 1)
-    const h16 = Math.round(hNorm * 65535)
-    const sdfNorm = clamp(sdf[i] / (2 * sdfSpanPx) + 0.5, 0, 1)
-    const shadowNorm = clamp(shadowField[i], 0, 1)
+    heightPx[i] *= reliefDepthPx
+  }
 
-    const idx = i * 4
-    rgba[idx] = (h16 >> 8) & 255
-    rgba[idx + 1] = h16 & 255
-    rgba[idx + 2] = Math.round(sdfNorm * 255)
-    rgba[idx + 3] = Math.round(shadowNorm * 255)
+  // Extract rotationally isotropic 3x3 Sobel normals in Float32 & pack with Retina alpha + shadow
+  for (let y = 0; y < height; y++) {
+    const ym = y > 0 ? y - 1 : 0
+    const yp = y + 1 < height ? y + 1 : height - 1
+    const rowM = ym * width
+    const row0 = y * width
+    const rowP = yp * width
+
+    for (let x = 0; x < width; x++) {
+      const xm = x > 0 ? x - 1 : 0
+      const xp = x + 1 < width ? x + 1 : width - 1
+
+      const hTL = heightPx[rowM + xm]
+      const hTC = heightPx[rowM + x]
+      const hTR = heightPx[rowM + xp]
+      const hML = heightPx[row0 + xm]
+      const hMR = heightPx[row0 + xp]
+      const hBL = heightPx[rowP + xm]
+      const hBC = heightPx[rowP + x]
+      const hBR = heightPx[rowP + xp]
+
+      // Normalized Sobel derivative (dividing by 8 gives exact pixel-unit slope dh/dx, dh/dy)
+      const dhdx = (hTR + 2 * hMR + hBR - (hTL + 2 * hML + hBL)) * 0.125
+      const dhdy = (hBL + 2 * hBC + hBR - (hTL + 2 * hTC + hTR)) * 0.125
+
+      const nxRaw = -dhdx
+      const nyRaw = -dhdy
+      const invLen = 1 / Math.hypot(nxRaw, nyRaw, 1)
+      const nx = nxRaw * invLen
+      const ny = nyRaw * invLen
+
+      const i = row0 + x
+      const idx = i * 4
+      rgba[idx] = Math.round(clamp(nx * 0.5 + 0.5, 0, 1) * 255)
+      rgba[idx + 1] = Math.round(clamp(ny * 0.5 + 0.5, 0, 1) * 255)
+      rgba[idx + 2] = alphaBytes[i]
+      rgba[idx + 3] = Math.round(clamp(shadowField[i], 0, 1) * 255)
+    }
   }
 
   return {

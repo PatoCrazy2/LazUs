@@ -49,6 +49,10 @@
   font-family: 'Outfit', 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
+.font-brand-bubble {
+  font-family: 'DynaPuff', 'Outfit', 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
 /* Glassmorphism & Translucent Surface Styles (with WebKit fallback for iOS Safari) */
 .glass-panel {
   background: var(--glass-surface);
