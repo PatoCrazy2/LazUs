@@ -182,11 +182,11 @@ export function SwipeToStartControl({
           onFallback={handleWebGLFallback}
         />
       ) : (
-        /* Accessible / reduced-motion / non-WebGL chrome fallback matching lazus-chrome-button.webp */
+        /* Accessible / reduced-motion / non-WebGL rosy crystal fallback */
         <div
           aria-hidden="true"
           data-testid="liquid-swipe-fallback"
-          className="absolute inset-0 rounded-full overflow-hidden border border-white/55 shadow-[0_14px_30px_rgba(12,18,36,0.32),inset_0_2px_6px_rgba(0,0,0,0.45)] bg-[#0A1020]/75"
+          className="absolute inset-0 rounded-full overflow-hidden border border-white/70 shadow-[0_14px_30px_rgba(31,15,30,0.16),inset_0_1px_4px_rgba(255,255,255,0.65)] bg-[#FF9ED2]/40 backdrop-blur-md"
         >
           <motion.div
             style={{ width: fillWidth }}
@@ -202,12 +202,12 @@ export function SwipeToStartControl({
         </div>
       )}
 
-      {/* Centered invitation copy sitting inside the recessed liquid-glass trough */}
+      {/* Centered invitation copy sitting inside the recessed rosy crystal trough */}
       <motion.div
         style={{ opacity: isConfirmed ? 0 : labelOpacity }}
         className="absolute inset-0 z-10 flex items-center justify-center pl-12 pr-5 pointer-events-none"
       >
-        <span className="font-ui-soft text-[14.5px] font-semibold tracking-[-0.01em] text-white/92 drop-shadow-[0_1px_6px_rgba(5,8,18,0.65)]">
+        <span className="font-ui-soft text-[14.5px] font-semibold tracking-[-0.01em] text-[#1F0F1E]/88 drop-shadow-[0_1px_4px_rgba(255,255,255,0.55)]">
           {label}
         </span>
       </motion.div>

@@ -237,29 +237,30 @@ const FRAGMENT_SHADER_SOURCE = `
         float bezelFres = pow(1.0 - clamp(nBezel.z, 0.0, 1.0), 2.8);
         bezelChrome = mix(bezelChrome, vec3(1.0, 0.72, 0.90), smoothstep(0.25, 0.95, nBezel.y) * bezelFres * 0.22);
 
-        // Concave liquid-glass trough interior (smoked obsidian-rose crystal with sculpted specular depth)
+        // Concave rosy liquid-crystal trough interior (lets LiquidSilkBackground glow through)
         float troughDepth = clamp((distIn - bezelW) / max(u_trackSize.y * 0.5 - bezelW, 1.0), 0.0, 1.0);
-        float concaveTilt = (1.0 - troughDepth) * 0.55;
+        float concaveTilt = (1.0 - troughDepth) * 0.52;
         vec3 nTrough = normalize(vec3(gOuter * concaveTilt, sqrt(max(1.0 - concaveTilt * concaveTilt, 0.1))));
         vec3 troughRefl = sampleStudioChrome(nTrough, -0.05 + sin(u_timeSec * 0.5) * 0.04);
 
-        // Subtle animated directional light sweep inside the channel inviting right swipe
+        // Subtle animated directional light sweep inside the rosy crystal channel inviting right swipe
         float sweepX = fract(u_timeSec * 0.42) * 1.6 - 0.3;
         float uX = clamp(tp.x / max(u_trackSize.x, 1.0), 0.0, 1.0);
-        float sweepBand = exp(-pow((uX - sweepX) * 5.2, 2.0)) * (1.0 - u_progress * 0.9) * 0.18;
+        float sweepBand = exp(-pow((uX - sweepX) * 5.2, 2.0)) * (1.0 - u_progress * 0.9) * 0.24;
 
-        // Smoked dark obsidian-plum glass base + crisp inner chrome reflection + subtle top gloss
-        vec3 troughBase = vec3(0.06, 0.05, 0.11);
-        vec3 troughCol = mix(troughBase, troughRefl, 0.44);
-        float topGloss = smoothstep(0.45, 0.02, tp.y / max(u_trackSize.y, 1.0)) * 0.14;
-        troughCol += vec3(0.84, 0.92, 1.0) * (topGloss + sweepBand);
+        // Rosy blush crystal base + subtle specular glass reflection + crisp top tube sheen
+        vec3 troughBase = vec3(1.0, 0.76, 0.89);
+        float reflLum = dot(troughRefl, vec3(0.299, 0.587, 0.114));
+        vec3 troughCol = mix(troughBase, vec3(1.0, 0.92, 0.97), clamp(reflLum * 0.45, 0.0, 0.55));
+        float topGloss = smoothstep(0.46, 0.02, tp.y / max(u_trackSize.y, 1.0)) * 0.22;
+        troughCol = min(troughCol + vec3(1.0, 0.94, 0.98) * (topGloss + sweepBand), vec3(1.0));
 
-        // Inner lip ambient occlusion right where the chrome bezel meets the recessed glass trough
-        float grooveAO = exp(-pow((distIn - bezelW - 1.4) / 2.2, 2.0)) * 0.32;
-        troughCol *= (1.0 - grooveAO);
+        // Soft rose-plum inner lip depth right where the 3D chrome bezel meets the crystal channel
+        float grooveAO = exp(-pow((distIn - bezelW - 1.4) / 2.2, 2.0)) * 0.24;
+        troughCol = mix(troughCol, vec3(0.68, 0.28, 0.50), grooveAO);
 
-        // Semi-translucent smoked crystal trough (~0.76 alpha) framed by solid mirror chrome bezel (1.0)
-        float surfaceAlpha = mix(0.76, 1.0, bezelMask) * outerCov;
+        // Translucent rosy crystal trough (~0.38 alpha) framed by solid mirror chrome bezel (1.0)
+        float surfaceAlpha = mix(0.38, 1.0, bezelMask) * outerCov;
         vec3 surfaceCol = mix(troughCol, bezelChrome, bezelMask);
 
         outColor.rgb = surfaceCol * surfaceAlpha + outColor.rgb * (1.0 - surfaceAlpha);
