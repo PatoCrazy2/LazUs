@@ -40,6 +40,8 @@ pgdata/
 .temp/
 .tmp/
 tmp/
+desing-refs/
+design-refs/
 
 # Testing & Coverage
 coverage/
