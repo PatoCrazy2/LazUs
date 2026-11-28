@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { KeyRound, Nfc, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
@@ -15,21 +15,27 @@ import { SwipeToStartControl } from './SwipeToStartControl'
 export interface PostAuthOnboardingProps {
   displayName?: string | null
   myTagsCount: number
+  /** True when arriving right on the Login/Register soap-bubble pop frame (`T_POP`). */
+  enteredFromAuthBurst?: boolean
   onOpenDigitalCode: () => void
   onPostpone: () => void
 }
 
+const EASE_SILK = [0.22, 1, 0.36, 1] as const
+
 /**
- * Post-Auth Onboarding Orchestrator mounted on `/` over the continuous
- * `LiquidSilkBackground` when the authenticated user has no partner yet.
- * Covers both Email/Password (after the Phase 1 burst) and Google OAuth returns.
+ * Post-Auth Onboarding Orchestrator mounted on `/` over the persistent
+ * `LiquidSilkBackdropHost` when the authenticated user has no partner yet.
+ * Covers both Email/Password (blooming directly out of the Phase 1 pop) and Google OAuth returns.
  */
 export function PostAuthOnboarding({
   displayName,
   myTagsCount,
+  enteredFromAuthBurst = false,
   onOpenDigitalCode,
   onPostpone,
 }: PostAuthOnboardingProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion())
   const [step, setStep] = useState<OnboardingStep>('welcome')
   const firstName = extractFirstName(displayName)
 
@@ -37,57 +43,114 @@ export function PostAuthOnboarding({
     setStep(resolveInitialOnboardingStep(myTagsCount))
   }
 
+  // Choreographed stagger timings: when arriving from the bubble pop, the 3D name blooms
+  // immediately at t=0 out of the burst center, followed smoothly by Hola/wordmark -> subtitle -> swipe.
+  const greetingDelay = shouldReduceMotion ? 0 : enteredFromAuthBurst ? 0.26 : 0.16
+  const subtitleDelay = shouldReduceMotion ? 0 : enteredFromAuthBurst ? 0.46 : 0.32
+  const swipeDelay = shouldReduceMotion ? 0 : enteredFromAuthBurst ? 0.68 : 0.48
+
   return (
-    <div className="relative min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FF9ED2] text-[#1F0F1E] select-none pt-safe pb-safe">
+    <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[#1F0F1E] select-none pt-safe pb-safe">
       <LiquidSilkBackground />
 
       <main className="relative z-10 w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between px-5 py-8">
-        {/* Discreet top wordmark so the user's liquid-chrome name remains the hero */}
-        <header className="flex justify-center pt-2">
+        {/* Discreet top wordmark fading in softly after the user's liquid-chrome name */}
+        <motion.header
+          initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={
+            shouldReduceMotion
+              ? { duration: 0 }
+              : { delay: greetingDelay, duration: 0.46, ease: EASE_SILK }
+          }
+          className="flex justify-center pt-2"
+        >
           <img
             src={lazusWordmark}
             alt="LazUs"
             decoding="async"
             className="h-[34px] w-auto object-contain opacity-90 drop-shadow-[0_6px_12px_rgba(24,24,27,0.14)] pointer-events-none"
           />
-        </header>
+        </motion.header>
 
         <AnimatePresence mode="wait">
           {step === 'welcome' ? (
             <motion.section
               key="welcome"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -14 }}
-              transition={{ duration: 0.34, ease: 'easeOut' }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -14 }}
+              transition={{ duration: 0.28, ease: 'easeOut' }}
               className="flex-1 flex flex-col justify-between py-6"
             >
-              {/* Centered hero greeting */}
+              {/* Centered hero greeting: 3D Liquid Chrome Name blooms first from the burst center */}
               <div className="my-auto text-center space-y-3">
-                <p className="font-brand-tagline text-[22px] font-medium tracking-[-0.015em] text-[#1F0F1E]/85">
+                <motion.p
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={
+                    shouldReduceMotion
+                      ? { duration: 0 }
+                      : { delay: greetingDelay, duration: 0.44, ease: EASE_SILK }
+                  }
+                  className="font-brand-tagline text-[22px] font-medium tracking-[-0.015em] text-[#1F0F1E]/85"
+                >
                   Hola,
-                </p>
+                </motion.p>
 
-                <h1 className="w-full flex justify-center">
+                <motion.h1
+                  initial={
+                    shouldReduceMotion
+                      ? false
+                      : enteredFromAuthBurst
+                        ? { opacity: 0, scale: 0.72, filter: 'blur(8px)' }
+                        : { opacity: 0, scale: 0.88 }
+                  }
+                  animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                  transition={
+                    shouldReduceMotion
+                      ? { duration: 0 }
+                      : enteredFromAuthBurst
+                        ? { type: 'spring', stiffness: 220, damping: 20, mass: 0.85 }
+                        : { duration: 0.46, ease: EASE_SILK }
+                  }
+                  className="w-full flex justify-center will-change-transform"
+                >
                   <LiquidChromeText text={firstName} />
-                </h1>
+                </motion.h1>
 
-                <p className="font-ui-soft text-[15px] leading-relaxed text-[#2A1829]/80 max-w-[290px] mx-auto pt-1">
+                <motion.p
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={
+                    shouldReduceMotion
+                      ? { duration: 0 }
+                      : { delay: subtitleDelay, duration: 0.46, ease: EASE_SILK }
+                  }
+                  className="font-ui-soft text-[15px] leading-relaxed text-[#2A1829]/80 max-w-[290px] mx-auto pt-1"
+                >
                   El espacio íntimo para los dos está listo. Solo falta conectar sus pulseras.
-                </p>
+                </motion.p>
               </div>
 
-              {/* Clean bottom Swipe-to-Start (no postpone link on Welcome per design) */}
-              <div className="pt-6 pb-2">
+              {/* Bottom Swipe-to-Start fading & gliding in last (no postpone link on Welcome per design) */}
+              <motion.div
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={
+                  shouldReduceMotion
+                    ? { duration: 0 }
+                    : { delay: swipeDelay, duration: 0.52, ease: EASE_SILK }
+                }
+                className="pt-6 pb-2"
+              >
                 <SwipeToStartControl label="Desliza para comenzar" onComplete={handleSwipeComplete} />
-              </div>
+              </motion.div>
             </motion.section>
           ) : (
             <motion.section
               key={step}
-              initial={{ opacity: 0, y: 18 }}
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -14 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -14 }}
               transition={{ duration: 0.32, ease: 'easeOut' }}
               className="flex-1 flex flex-col justify-between py-6"
             >

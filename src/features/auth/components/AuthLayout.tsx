@@ -14,8 +14,8 @@ interface AuthLayoutProps {
  */
 export const AuthLayout = memo(function AuthLayout({ children }: AuthLayoutProps) {
   return (
-    <div className="relative min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FF9ED2] text-[#18181B] select-none pt-safe pb-safe">
-      {/* Full-saturation WebGL liquid silk background (isolated to Auth surfaces) */}
+    <div className="relative min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[#18181B] select-none pt-safe pb-safe">
+      {/* Full-saturation WebGL liquid silk background (persisted via root host) */}
       <AuthLiquidBackground />
 
       {/* Accessibility live region for screen readers announcing view updates */}

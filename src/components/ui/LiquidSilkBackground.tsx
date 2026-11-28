@@ -1,10 +1,31 @@
-import React, { memo, useEffect, useRef, useState } from 'react'
+import React, {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import authLiquidBgDesktop from '../../assets/auth-liquid-bg-desktop.webp'
 import authLiquidBgMobile from '../../assets/auth-liquid-bg.webp'
+import {
+  liquidSilkBackdropStore,
+  type LiquidSilkBackdropSnapshot,
+} from '../../lib/liquidSilkBackdropStore'
 
 export interface LiquidSilkBackgroundProps {
   pulseActive?: boolean
 }
+
+export interface LiquidSilkBackdropHostProps {
+  children?: React.ReactNode
+}
+
+// Shared wave clock epoch so silk motion phase stays continuous even across visibility pauses or remounts
+const SILK_EPOCH_MS = typeof performance !== 'undefined' ? performance.now() : 0
+
+const LiquidSilkHostContext = createContext(false)
 
 const VERTEX_SHADER_SOURCE = `
   attribute vec2 a_position;
@@ -84,14 +105,24 @@ function getOrientationAsset(): string {
   return window.innerWidth > window.innerHeight ? authLiquidBgDesktop : authLiquidBgMobile
 }
 
+const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
+  isMounted: false,
+  pulseActive: false,
+}
+
 /**
- * Shared full-saturation WebGL liquid silk wave background used across Auth
- * and Post-Auth Onboarding surfaces for seamless, cut-free visual continuity.
+ * Internal WebGL canvas renderer for the liquid silk waves.
+ * Uses a ref for `pulseActive` so toggling pulse intensity never tears down the WebGL context.
  */
-export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkBackground({ pulseActive = false }) {
+const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
+  function LiquidSilkCanvasLayer({ pulseActive = false }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
+    const pulseRef = useRef(pulseActive)
     const [isWebGLReady, setIsWebGLReady] = useState(false)
+
+    useEffect(() => {
+      pulseRef.current = pulseActive
+    }, [pulseActive])
 
     useEffect(() => {
       const canvas = canvasRef.current
@@ -163,7 +194,6 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
       let isPaused = document.hidden
       let hasStartedLoop = false
       let currentSrc = ''
-      let startTime = performance.now()
 
       const resize = () => {
         if (!canvas || isDisposed) return
@@ -180,9 +210,9 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
 
       const renderFrame = (now: number) => {
         if (isDisposed || isPaused) return
-        const elapsed = (now - startTime) * 0.001
+        const elapsed = (now - SILK_EPOCH_MS) * 0.001
         gl.uniform1f(uTime, elapsed)
-        gl.uniform1f(uIntensity, pulseActive ? 1.25 : 1.0)
+        gl.uniform1f(uIntensity, pulseRef.current ? 1.25 : 1.0)
         gl.drawArrays(gl.TRIANGLES, 0, 6)
         rafId = window.requestAnimationFrame(renderFrame)
       }
@@ -222,7 +252,6 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
       const handleVisibilityChange = () => {
         isPaused = document.hidden
         if (!isPaused && !isDisposed && hasStartedLoop) {
-          startTime = performance.now()
           rafId = window.requestAnimationFrame(renderFrame)
         } else if (rafId) {
           window.cancelAnimationFrame(rafId)
@@ -246,13 +275,15 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
         gl.deleteShader(vertexShader)
         gl.deleteShader(fragmentShader)
       }
-    }, [pulseActive])
+    }, [])
 
     return (
       <div
         aria-hidden="true"
+        data-testid="liquid-silk-backdrop"
         className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden bg-[#FF9ED2]"
       >
+        {/* Instant frame-0 & reduced-motion responsive fallback */}
         <picture>
           <source media="(orientation: landscape)" srcSet={authLiquidBgDesktop} />
           <img
@@ -263,6 +294,7 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
           />
         </picture>
 
+        {/* Real-time GPU liquid silk wave shader */}
         <canvas
           ref={canvasRef}
           className={`absolute inset-0 w-full h-full block transition-opacity duration-500 ${
@@ -271,5 +303,49 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
         />
       </div>
     )
+  }
+)
+
+/**
+ * Single persistent root-level host mounted once in `App.tsx`.
+ * Keeps the WebGL silk context and wave phase continuously alive from Login -> Burst -> Onboarding,
+ * releasing GPU resources automatically once the user enters the paired Dashboard.
+ */
+export const LiquidSilkBackdropHost: React.FC<LiquidSilkBackdropHostProps> = memo(
+  function LiquidSilkBackdropHost({ children }) {
+    const { isMounted, pulseActive } = useSyncExternalStore(
+      liquidSilkBackdropStore.subscribe,
+      liquidSilkBackdropStore.getSnapshot,
+      () => SERVER_SNAPSHOT
+    )
+
+    return (
+      <LiquidSilkHostContext.Provider value={true}>
+        {isMounted && <LiquidSilkCanvasLayer pulseActive={pulseActive} />}
+        {children}
+      </LiquidSilkHostContext.Provider>
+    )
+  }
+)
+
+/**
+ * Shared full-saturation WebGL liquid silk wave background for Auth and Post-Auth Onboarding
+ * surfaces. When mounted inside `<LiquidSilkBackdropHost>`, delegates rendering to the single
+ * persistent root WebGL canvas so route transitions have zero wave jumps or flashes.
+ */
+export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
+  function LiquidSilkBackground({ pulseActive = false }) {
+    const hasRootHost = useContext(LiquidSilkHostContext)
+
+    useEffect(() => {
+      if (!hasRootHost) return
+      return liquidSilkBackdropStore.acquire(pulseActive)
+    }, [hasRootHost, pulseActive])
+
+    if (hasRootHost) {
+      return null
+    }
+
+    return <LiquidSilkCanvasLayer pulseActive={pulseActive} />
   }
 )

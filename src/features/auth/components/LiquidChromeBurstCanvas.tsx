@@ -11,6 +11,8 @@ export interface LiquidChromeAnchor {
 
 interface LiquidChromeBurstCanvasProps {
   anchor: LiquidChromeAnchor
+  /** Fired at the exact T_POP frame so `/` can mount beneath the evaporating chrome mist. */
+  onPopStart?: () => void
   onBurstComplete: () => void
   onFallback?: () => void
 }
@@ -483,12 +485,18 @@ function spawnSoapBubbleMist(cx: number, cy: number, rimRadius: number): MistPar
  */
 export function LiquidChromeBurstCanvas({
   anchor,
+  onPopStart,
   onBurstComplete,
   onFallback,
 }: LiquidChromeBurstCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const onPopStartRef = useRef(onPopStart)
   const onCompleteRef = useRef(onBurstComplete)
   const onFallbackRef = useRef(onFallback)
+
+  useEffect(() => {
+    onPopStartRef.current = onPopStart
+  }, [onPopStart])
 
   useEffect(() => {
     onCompleteRef.current = onBurstComplete
@@ -750,6 +758,7 @@ export function LiquidChromeBurstCanvas({
         if (!hasPopped) {
           hasPopped = true
           mistParticles = spawnSoapBubbleMist(targetX, targetY, popR)
+          onPopStartRef.current?.()
           const canVibrate =
             typeof navigator !== 'undefined' &&
             typeof navigator.vibrate === 'function' &&

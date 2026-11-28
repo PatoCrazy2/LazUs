@@ -9,7 +9,7 @@ import { AuthLiquidBackground } from './AuthLiquidBackground'
  */
 export const AuthSplash = memo(function AuthSplash() {
   return (
-    <div className="relative min-h-[100dvh] w-full flex flex-col items-center justify-between overflow-hidden bg-[#FF9ED2] text-[#18181B] select-none pt-safe pb-safe">
+    <div className="relative min-h-[100dvh] w-full flex flex-col items-center justify-between overflow-hidden bg-transparent text-[#18181B] select-none pt-safe pb-safe">
       <AuthLiquidBackground pulseActive={true} />
 
       <main className="relative z-10 my-auto flex flex-col items-center gap-6 px-6 text-center">

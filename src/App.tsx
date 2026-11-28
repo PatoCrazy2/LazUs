@@ -1,14 +1,23 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { RouterProvider, useNavigate } from '@tanstack/react-router'
 import { Bell, KeyRound, LogOut, Sparkles, User, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { LiquidSilkBackground } from './components/ui/LiquidSilkBackground'
+import {
+  LiquidSilkBackdropHost,
+  LiquidSilkBackground,
+} from './components/ui/LiquidSilkBackground'
 import { ActivityHistoryList, TodayActivityCard } from './features/activities/components'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
-import { AmbientRibbons, UnverifiedEmailBanner } from './features/auth/components'
+import {
+  AmbientRibbons,
+  AuthBurstHost,
+  UnverifiedEmailBanner,
+} from './features/auth/components'
 import { useAuth } from './features/auth/hooks/useAuth'
+import { authTransitionStore } from './features/auth/store/authTransition'
+import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
-import { useCouple } from './features/couple/hooks/useCouple'
+import { COUPLE_CURRENT_QUERY_KEY, useCouple } from './features/couple/hooks/useCouple'
 import { MomentsGallery } from './features/media'
 import {
   ContextualPushPrompt,
@@ -47,6 +56,7 @@ export function DashboardPage() {
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
   const [isPushModalOpen, setIsPushModalOpen] = useState(false)
   const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(false)
+  const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
   const [autoRevealLatched, setAutoRevealLatched] = useState(false)
 
@@ -75,7 +85,7 @@ export function DashboardPage() {
   // Keep continuous liquid silk background while couple status resolves (prevents white flash post-login / OAuth)
   if (!partner && isLoadingCouple && !hasPostponedOnboarding) {
     return (
-      <div className="relative min-h-[100dvh] w-full bg-[#FF9ED2]" aria-busy="true">
+      <div className="relative z-10 min-h-[100dvh] w-full bg-transparent" aria-busy="true">
         <LiquidSilkBackground />
       </div>
     )
@@ -88,6 +98,7 @@ export function DashboardPage() {
         <PostAuthOnboarding
           displayName={user?.displayName}
           myTagsCount={myTags.length}
+          enteredFromAuthBurst={enteredFromAuthBurst}
           onOpenDigitalCode={() => setIsPairingModalOpen(true)}
           onPostpone={() => setHasPostponedOnboarding(true)}
         />
@@ -101,7 +112,7 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="relative min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FFFFFF] text-[#18181B] pt-safe pb-safe">
+    <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FFFFFF] text-[#18181B] pt-safe pb-safe">
       <AmbientRibbons />
       <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
       <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
@@ -258,6 +269,18 @@ authenticatedRoute.update({
  */
 export function AppRouter() {
   const auth = useAuth()
+  const queryClientInstance = useQueryClient()
+
+  // Prefetch couple state immediately upon login/register 200 OK (while the 2.62s liquid burst plays)
+  // so landing on `/` at T_POP has 0ms loading gap before PostAuthOnboarding blooms.
+  useEffect(() => {
+    if (!auth.isAuthenticated) return
+    void queryClientInstance.prefetchQuery({
+      queryKey: COUPLE_CURRENT_QUERY_KEY,
+      queryFn: () => coupleApi.getCurrentCouple(),
+      staleTime: 5 * 60 * 1000,
+    })
+  }, [auth.isAuthenticated, queryClientInstance])
 
   // Invariant 1.1: Reactively re-evaluate route guards when auth resolves or flips
   useEffect(() => {
@@ -278,7 +301,10 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <RealtimeProvider>
-        <AppRouter />
+        <LiquidSilkBackdropHost>
+          <AppRouter />
+          <AuthBurstHost />
+        </LiquidSilkBackdropHost>
       </RealtimeProvider>
     </QueryClientProvider>
   )

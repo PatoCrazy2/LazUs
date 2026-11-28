@@ -1,16 +1,34 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LiquidChromeText } from '../../src/components/ui/LiquidChromeText'
-import { LiquidSilkBackground } from '../../src/components/ui/LiquidSilkBackground'
+import {
+  LiquidSilkBackdropHost,
+  LiquidSilkBackground,
+} from '../../src/components/ui/LiquidSilkBackground'
+import { AuthBurstHost } from '../../src/features/auth/components'
+import { authTransitionStore } from '../../src/features/auth/store/authTransition'
 import { PostAuthOnboarding, SwipeToStartControl } from '../../src/features/couple/components'
 import {
   extractFirstName,
   resolveInitialOnboardingStep,
 } from '../../src/features/couple/components/onboarding.utils'
+import {
+  LIQUID_SILK_RELEASE_GRACE_MS,
+  liquidSilkBackdropStore,
+} from '../../src/lib/liquidSilkBackdropStore'
 
-describe('Hito 8 Fase 2 - Post-Auth Welcome & Onboarding Contracts', () => {
-  it('exports shared visual primitives and onboarding components cleanly', () => {
+describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff Contracts', () => {
+  afterEach(() => {
+    liquidSilkBackdropStore.reset()
+    authTransitionStore.resetBurst()
+    authTransitionStore.finish()
+    vi.useRealTimers()
+  })
+
+  it('exports shared visual primitives, persistent hosts, and onboarding components cleanly', () => {
     expect(LiquidSilkBackground).toBeDefined()
+    expect(LiquidSilkBackdropHost).toBeDefined()
+    expect(AuthBurstHost).toBeDefined()
     expect(LiquidChromeText).toBeDefined()
     expect(SwipeToStartControl).toBeDefined()
     expect(PostAuthOnboarding).toBeDefined()
@@ -30,6 +48,67 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome & Onboarding Contracts', () => {
     expect(resolveInitialOnboardingStep(0)).toBe('step_bracelet')
     expect(resolveInitialOnboardingStep(1)).toBe('step_partner')
     expect(resolveInitialOnboardingStep(2)).toBe('step_partner')
+  })
+
+  it('keeps LiquidSilkBackdropHost continuously mounted across route handoffs within the grace window and releases afterwards', () => {
+    vi.useFakeTimers()
+
+    expect(liquidSilkBackdropStore.getSnapshot()).toEqual({
+      isMounted: false,
+      pulseActive: false,
+    })
+
+    // 1. Login screen acquires backdrop
+    const releaseLogin = liquidSilkBackdropStore.acquire(false)
+    expect(liquidSilkBackdropStore.getSnapshot()).toEqual({
+      isMounted: true,
+      pulseActive: false,
+    })
+
+    // 2. Route handoff: Login unmounts, Onboarding mounts 16ms later -> never drops isMounted!
+    releaseLogin()
+    vi.advanceTimersByTime(16)
+    expect(liquidSilkBackdropStore.getSnapshot().isMounted).toBe(true)
+
+    const releaseOnboarding = liquidSilkBackdropStore.acquire(true)
+    vi.advanceTimersByTime(LIQUID_SILK_RELEASE_GRACE_MS + 50)
+    expect(liquidSilkBackdropStore.getSnapshot()).toEqual({
+      isMounted: true,
+      pulseActive: true,
+    })
+
+    // 3. Entering paired white Dashboard releases backdrop after grace window
+    releaseOnboarding()
+    expect(liquidSilkBackdropStore.getSnapshot().isMounted).toBe(true)
+    vi.advanceTimersByTime(LIQUID_SILK_RELEASE_GRACE_MS)
+    expect(liquidSilkBackdropStore.getSnapshot()).toEqual({
+      isMounted: false,
+      pulseActive: false,
+    })
+  })
+
+  it('orchestrates T_POP navigation beneath the evaporating mist and records recent pop once', () => {
+    const onPop = vi.fn()
+    const burstId = authTransitionStore.startBurst({
+      anchor: { startCenterX: 195, startCenterY: 600, width: 340, height: 54 },
+      shouldReduceMotion: false,
+      onPop,
+    })
+
+    expect(authTransitionStore.getBurstSnapshot()?.id).toBe(burstId)
+    expect(onPop).not.toHaveBeenCalled()
+
+    // T_POP fires navigation immediately while keeping burst overlay alive for remaining micro-mist
+    authTransitionStore.notifyBurstPop(burstId)
+    expect(onPop).toHaveBeenCalledTimes(1)
+    expect(authTransitionStore.getBurstSnapshot()?.id).toBe(burstId)
+    expect(authTransitionStore.consumeRecentBurstPop()).toBe(true)
+    expect(authTransitionStore.consumeRecentBurstPop()).toBe(false)
+
+    // T_END unmounts burst overlay without double-invoking onPop
+    authTransitionStore.completeBurst(burstId)
+    expect(onPop).toHaveBeenCalledTimes(1)
+    expect(authTransitionStore.getBurstSnapshot()).toBeNull()
   })
 
   it('renders SwipeToStartControl with accessible role, label, WebGL canvas layer, and disabled contract', () => {
@@ -53,6 +132,7 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome & Onboarding Contracts', () => {
       <PostAuthOnboarding
         displayName="Sofía Núñez"
         myTagsCount={0}
+        enteredFromAuthBurst={true}
         onOpenDigitalCode={() => {}}
         onPostpone={() => {}}
       />
