@@ -49,7 +49,7 @@ const queryClient = new QueryClient({
  */
 export function DashboardPage() {
   const { user } = useAuth()
-  const { partner, myTags, isLoadingCouple } = useCouple()
+  const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
   const { pairingCelebration } = useCoupleRealtime()
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
@@ -75,6 +75,7 @@ export function DashboardPage() {
           enteredFromAuthBurst={enteredFromAuthBurst}
           onOpenDigitalCode={() => setIsPairingModalOpen(true)}
           onPostpone={() => setHasPostponedOnboarding(true)}
+          onRefreshCouple={() => void currentCoupleQuery.refetch()}
         />
         <CouplePairedCelebrationOverlay celebration={pairingCelebration} />
         <PairingSettingsModal
