@@ -1,17 +1,18 @@
 /**
  * LazUs 3D Liquid Chrome Alphabet Extractor & WebP Atlas Packer
  *
- * Reads the 4 studio reference PNG sheets from `desing-refs/chrome-alphabet/`:
- *   - mayusculas.png (A-Z + Ñ)
- *   - minusculas.png (a-z + ñ + dotless ı)
- *   - numeros.png    (0-9)
- *   - simbolos.png   (accent ´ from ’, dot . for ¨, -, ’, !, ¡, ?, ¿, &)
+ * Extracts 79 studio-grade liquid chrome glyphs from `desing-refs/chrome-alphabet/`:
+ *   - mayusculas2.png (A-F, H-Z, Ñ — wide spaced 3-row studio sheet)
+ *   - mayusculas.png  (G — clean fallback for the skipped G in sheet 2)
+ *   - minisculas2.png (a-z, ñ, native á é í ó ú ü, standalone diagonal acute ´ & diaeresis ¨)
+ *   - numeros.png     (0-9)
+ *   - simbolos.png    (., -, ’, !, ¡, ?, ¿, &)
  *
- * Uses curved DP minimum-energy seam carving (for slanted italic glyph separation),
- * Euler-topology-guided exterior & counter matting (preserving 100% of dark obsidian metal
- * interiors while making exterior & counter holes cleanly transparent), anti-aliased edge
- * defringing (zero black halo on pastel pink silk), and packs a single optimized RGBA WebP
- * atlas (`src/assets/lazus-chrome-atlas.webp`) + metrics JSON (`src/lib/chromeAtlasMetrics.json`).
+ * Uses sealed Euler-topology-guided alpha matting (preserving 100% of dark obsidian metal
+ * interiors while making exterior & exact counter holes cleanly transparent), per-row x-height
+ * normalization, anti-aliased edge defringing (zero black halo on pink silk), and packs a single
+ * optimized RGBA WebP atlas (`src/assets/lazus-chrome-atlas.webp`) + metrics JSON
+ * (`src/lib/chromeAtlasMetrics.json`).
  *
  * Usage:
  *   node scripts/build-chrome-atlas.mjs
@@ -126,8 +127,8 @@ function writePngRgba(filePath, width, height, rgba) {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(width, 0)
   ihdr.writeUInt32BE(height, 4)
-  ihdr[8] = 8 // bit depth
-  ihdr[9] = 6 // RGBA
+  ihdr[8] = 8
+  ihdr[9] = 6
   ihdr[10] = 0
   ihdr[11] = 0
   ihdr[12] = 0
@@ -136,7 +137,7 @@ function writePngRgba(filePath, width, height, rgba) {
   const raw = Buffer.alloc((stride + 1) * height)
   for (let y = 0; y < height; y++) {
     const ro = y * (stride + 1)
-    raw[ro] = 0 // Filter 0 (None)
+    raw[ro] = 0
     raw.set(rgba.subarray(y * stride, (y + 1) * stride), ro + 1)
   }
 
@@ -151,7 +152,7 @@ function writePngRgba(filePath, width, height, rgba) {
 }
 
 // ---------------------------------------------------------------------------
-// Curved DP Minimum-Energy Seam Carving for Slanted Italic Glyphs
+// Curved DP Minimum-Energy Seam Carving (used for tightly spaced pairs)
 // ---------------------------------------------------------------------------
 
 function findBestSeam(img, y0, y1, xMin, xMax) {
@@ -216,7 +217,7 @@ function findBestSeam(img, y0, y1, xMin, xMax) {
 // Euler-Topology-Guided Alpha Matting & Edge Defringing (Zero Black Halo)
 // ---------------------------------------------------------------------------
 
-// Exact number of closed interior counter holes per character (prevents punching obsidian metal!)
+// Exact closed interior counter hole count per glyph (prevents punching obsidian metal!)
 const COUNTER_COUNT = {
   A: 1,
   B: 2,
@@ -226,11 +227,14 @@ const COUNTER_COUNT = {
   Q: 1,
   R: 1,
   a: 1,
+  á: 1,
   b: 1,
   d: 1,
   e: 1,
+  é: 1,
   g: 1,
   o: 1,
+  ó: 1,
   p: 1,
   q: 1,
   0: 1,
@@ -241,11 +245,25 @@ const COUNTER_COUNT = {
   '&': 2,
 }
 
-/**
- * Extracts a single glyph masked between optional left/right curved seams (or rect),
- * removes exterior black background + exact N interior counter holes, defringes dim
- * black-blended rim pixels, and tight-crops with 2px transparent padding.
- */
+// Expected disconnected component count per glyph
+const PART_COUNT = {
+  i: 2,
+  j: 2,
+  Ñ: 2,
+  ñ: 2,
+  á: 2,
+  é: 2,
+  í: 2,
+  ó: 2,
+  ú: 2,
+  ü: 3,
+  '¨': 2,
+  '!': 2,
+  '¡': 2,
+  '?': 2,
+  '¿': 2,
+}
+
 function extractMattedGlyph(img, char, opts) {
   const { y0, y1, leftSeam, rightSeam, x0, x1 } = opts
   const { width, bpp, pixels } = img
@@ -263,7 +281,6 @@ function extractMattedGlyph(img, char, opts) {
     maxX = x1
   }
 
-  // Add 3px border around cell so exterior flood-fill always wraps completely around glyph
   const pad = 3
   const cellW = maxX - minX + 1 + pad * 2
   const cellH = H + pad * 2
@@ -290,11 +307,9 @@ function extractMattedGlyph(img, char, opts) {
   const total = cellW * cellH
   const isBg = new Uint8Array(total)
   const queue = new Int32Array(total)
-  // True exterior background is pure #000000 (max RGB <= 6); keeping this tight prevents leaking
-  // through dim 1px rim valleys into dark obsidian metal cores (I, m, W, K, R).
   const BG_THRESH = 6
 
-  // Build sealed foreground barrier (closes 1px dim rim pinches without inflating outer silhouette)
+  // Sealed 1px foreground barrier prevents exterior flood-fill from ever leaking into obsidian cores
   const barrier = new Uint8Array(total)
   for (let i = 0; i < total; i++) {
     if (!inSlice[i]) continue
@@ -370,7 +385,7 @@ function extractMattedGlyph(img, char, opts) {
     }
   }
 
-  // 2. Keep only significant foreground components (filters stray 1-2px neighbor specks on seams)
+  // 2. Keep strictly the expected number of real glyph components (discards any seam specks)
   const fgVisited = new Uint8Array(total)
   const fgComps = []
   for (let i = 0; i < total; i++) {
@@ -406,21 +421,17 @@ function extractMattedGlyph(img, char, opts) {
   }
 
   fgComps.sort((a, b) => b.length - a.length)
-  // Strict component count per character:
-  // - Single-part glyphs (including dotless 'ı', 'm', 'I', etc.): keep ONLY the 1 largest component
-  //   so zero neighboring hook fragments (like j's descender next to i) ever survive!
-  // - Two-part glyphs (i, j, Ñ, ñ, !, ¡, ?, ¿): keep ONLY the 2 largest components.
-  const keepTwoParts = new Set(['i', 'j', 'Ñ', 'ñ', '!', '¡', '?', '¿'])
-  const maxParts = keepTwoParts.has(char) ? 2 : 1
+  const maxParts = PART_COUNT[char] ?? 1
   for (let cIdx = maxParts; cIdx < fgComps.length; cIdx++) {
     for (const idx of fgComps[cIdx]) isBg[idx] = 1
   }
-  // Even for two-part glyphs, reject any secondary fragment smaller than 500px
-  if (maxParts === 2 && fgComps.length >= 2 && fgComps[1].length < 500) {
-    for (const idx of fgComps[1]) isBg[idx] = 1
+  for (let cIdx = 1; cIdx < Math.min(maxParts, fgComps.length); cIdx++) {
+    if (fgComps[cIdx].length < 400) {
+      for (const idx of fgComps[cIdx]) isBg[idx] = 1
+    }
   }
 
-  // 3. Topology-guided interior counter hole removal (ONLY exact N largest pure-black pockets!)
+  // 3. Topology-guided interior counter hole removal (exact N largest pure-black pockets)
   const expectedCounters = COUNTER_COUNT[char] ?? 0
   if (expectedCounters > 0) {
     const holeVisited = new Uint8Array(total)
@@ -432,7 +443,6 @@ function extractMattedGlyph(img, char, opts) {
       const r = rgb[idx * 3]
       const g = rgb[idx * 3 + 1]
       const b = rgb[idx * 3 + 2]
-      // True counter holes are near-zero neutral black; metallic obsidian has stronger blue channel
       return Math.max(r, g, b) <= COUNTER_THRESH && b - r <= 6
     }
 
@@ -481,13 +491,11 @@ function extractMattedGlyph(img, char, opts) {
     }
   }
 
-  // 4. Anti-aliased edge defringing (compute distance 1..2 inside foreground boundary)
+  // 4. Anti-aliased edge defringing (zero dark halo over pink silk)
   const distToBg = new Uint8Array(total)
   distToBg.fill(255)
   for (let i = 0; i < total; i++) {
-    if (isBg[i]) {
-      distToBg[i] = 0
-    }
+    if (isBg[i]) distToBg[i] = 0
   }
   for (let pass = 1; pass <= 2; pass++) {
     for (let y = 1; y < cellH - 1; y++) {
@@ -522,13 +530,11 @@ function extractMattedGlyph(img, char, opts) {
       const d = distToBg[i]
       if (d === 1 || d === 2) {
         const maxC = Math.max(r, g, b)
-        // Smooth coverage ramp on dim rim pixels so zero dark halo appears over pink silk
         const cutoff = d === 1 ? 82 : 42
         if (maxC < cutoff) {
           const alphaNorm = Math.max(0, Math.min(1, (maxC - 8) / (cutoff - 8)))
           a = Math.round(alphaNorm * 255)
           if (a > 0 && alphaNorm < 0.98) {
-            // Un-premultiply RGB from black background toward crisp chrome silver-blue
             const inv = 1 / Math.max(alphaNorm, 0.32)
             r = Math.min(255, Math.round(r * inv))
             g = Math.min(255, Math.round(g * inv))
@@ -546,7 +552,7 @@ function extractMattedGlyph(img, char, opts) {
     }
   }
 
-  // 5. Tight-crop bounding box (in original sheet coordinates too for baseline calculation!)
+  // 5. Tight-crop ink bounding box
   let cMinX = cellW
   let cMaxX = -1
   let cMinY = cellH
@@ -581,13 +587,11 @@ function extractMattedGlyph(img, char, opts) {
     width: outW,
     height: outH,
     rgba: cropped,
-    // Original sheet Y coordinates of the cropped ink box for automatic baseline alignment
     sheetTopY: y0 + (cMinY - pad),
     sheetBottomY: y0 + (cMaxY - pad),
   }
 }
 
-// Bilinear downscale RGBA image by factor (keeps atlas crisp at ~136px cap height & <260KB WebP!)
 function resizeRgba(srcRgba, srcW, srcH, dstW, dstH) {
   const dst = new Uint8Array(dstW * dstH * 4)
   const scaleX = srcW / dstW
@@ -623,10 +627,24 @@ function resizeRgba(srcRgba, srcW, srcH, dstW, dstH) {
       const outA = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11
       const di = (y * dstW + x) * 4
       if (outA > 1e-4) {
-        // Premultiplied interpolation avoids dark edge bleed when downscaling
-        const r = (srcRgba[i00] * a00 * w00 + srcRgba[i10] * a10 * w10 + srcRgba[i01] * a01 * w01 + srcRgba[i11] * a11 * w11) / outA
-        const g = (srcRgba[i00 + 1] * a00 * w00 + srcRgba[i10 + 1] * a10 * w10 + srcRgba[i01 + 1] * a01 * w01 + srcRgba[i11 + 1] * a11 * w11) / outA
-        const b = (srcRgba[i00 + 2] * a00 * w00 + srcRgba[i10 + 2] * a10 * w10 + srcRgba[i01 + 2] * a01 * w01 + srcRgba[i11 + 2] * a11 * w11) / outA
+        const r =
+          (srcRgba[i00] * a00 * w00 +
+            srcRgba[i10] * a10 * w10 +
+            srcRgba[i01] * a01 * w01 +
+            srcRgba[i11] * a11 * w11) /
+          outA
+        const g =
+          (srcRgba[i00 + 1] * a00 * w00 +
+            srcRgba[i10 + 1] * a10 * w10 +
+            srcRgba[i01 + 1] * a01 * w01 +
+            srcRgba[i11 + 1] * a11 * w11) /
+          outA
+        const b =
+          (srcRgba[i00 + 2] * a00 * w00 +
+            srcRgba[i10 + 2] * a10 * w10 +
+            srcRgba[i01 + 2] * a01 * w01 +
+            srcRgba[i11 + 2] * a11 * w11) /
+          outA
         dst[di] = Math.min(255, Math.round(r))
         dst[di + 1] = Math.min(255, Math.round(g))
         dst[di + 2] = Math.min(255, Math.round(b))
@@ -637,7 +655,6 @@ function resizeRgba(srcRgba, srcW, srcH, dstW, dstH) {
   return dst
 }
 
-// Extract a row of N characters guided by approximate boundary X centers (found via DP seam carving)
 function extractRowBySeamHints(img, chars, y0, y1, cutHints, startX = 16, endX = img.width - 12) {
   const H = y1 - y0 + 1
   const leftBorder = new Int32Array(H).fill(startX)
@@ -645,7 +662,7 @@ function extractRowBySeamHints(img, chars, y0, y1, cutHints, startX = 16, endX =
 
   const seams = [leftBorder]
   for (const hint of cutHints) {
-    const windowRadius = typeof hint === 'number' ? 38 : hint.r
+    const windowRadius = typeof hint === 'number' ? 32 : hint.r
     const center = typeof hint === 'number' ? hint : hint.x
     const { seam } = findBestSeam(img, y0, y1, center - windowRadius, center + windowRadius)
     seams.push(seam)
@@ -654,70 +671,145 @@ function extractRowBySeamHints(img, chars, y0, y1, cutHints, startX = 16, endX =
 
   const results = []
   for (let i = 0; i < chars.length; i++) {
-    const glyph = extractMattedGlyph(img, chars[i], {
-      y0,
-      y1,
-      leftSeam: seams[i],
-      rightSeam: seams[i + 1],
-    })
-    results.push(glyph)
+    results.push(
+      extractMattedGlyph(img, chars[i], {
+        y0,
+        y1,
+        leftSeam: seams[i],
+        rightSeam: seams[i + 1],
+      })
+    )
   }
   return results
 }
 
+function extractBoxes(img, specs) {
+  return specs.map((s) => extractMattedGlyph(img, s.char, s))
+}
+
 function main() {
-  console.log('Loading LazUs 3D chrome reference sheets...')
-  const may = readPng(path.join(REF_DIR, 'mayusculas.png'))
-  const min = readPng(path.join(REF_DIR, 'minusculas.png'))
+  console.log('Loading LazUs 3D chrome v2 reference sheets...')
+  const may2 = readPng(path.join(REF_DIR, 'mayusculas2.png'))
+  const may1 = readPng(path.join(REF_DIR, 'mayusculas.png'))
+  const min2 = readPng(path.join(REF_DIR, 'minisculas2.png'))
   const num = readPng(path.join(REF_DIR, 'numeros.png'))
   const sym = readPng(path.join(REF_DIR, 'simbolos.png'))
 
-  // 1. Uppercase Row 1: A B C D E F G H I J K L M (13 letters, 12 seams)
-  const upperR1 = extractRowBySeamHints(
-    may,
-    ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'],
-    35,
-    356,
-    [281, 474, 677, 851, 1011, 1147, 1330, 1489, { x: 1574, r: 18 }, 1697, { x: 1850, r: 30 }, 1955]
-  )
+  // 1. Uppercase from mayusculas2.png (clean wide-spaced 3-row layout) + 'G' from mayusculas.png
+  const upperR1 = extractBoxes(may2, [
+    { char: 'A', x0: 150, x1: 372, y0: 14, y1: 230 },
+    { char: 'B', x0: 408, x1: 590, y0: 14, y1: 230 },
+    { char: 'C', x0: 608, x1: 788, y0: 14, y1: 230 },
+    { char: 'D', x0: 818, x1: 998, y0: 14, y1: 230 },
+    { char: 'E', x0: 1026, x1: 1202, y0: 14, y1: 230 },
+    { char: 'F', x0: 1230, x1: 1396, y0: 14, y1: 230 },
+    { char: 'H', x0: 1404, x1: 1618, y0: 14, y1: 230 },
+    { char: 'I', x0: 1658, x1: 1780, y0: 10, y1: 232 },
+    { char: 'J', x0: 1824, x1: 2010, y0: 14, y1: 232 },
+  ])
 
-  // 2. Uppercase Row 2: Ñ N O P Q R S T U V W X Y Z (14 letters, 13 seams)
-  const upperR2 = extractRowBySeamHints(
-    may,
-    ['Ñ', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'],
-    360,
-    678,
-    [232, 400, 569, 688, 861, 993, 1121, 1246, 1399, 1557, 1734, { x: 1862, r: 34 }, 1980]
-  )
-
-  // 3. Lowercase Row 1: a b c d e f g h i j k l m (13 letters, 12 seams)
-  const lowerR1 = extractRowBySeamHints(
-    min,
-    ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'],
-    65,
-    368,
-    [268, 463, 627, 826, 989, 1147, 1330, 1504, { x: 1598, r: 12 }, 1702, 1865, { x: 1962, r: 24 }]
-  )
-
-  // 4. Lowercase Row 2: n ñ o p q r s t u v w x y z (14 letters, 13 seams)
-  const lowerR2 = extractRowBySeamHints(
-    min,
-    ['n', 'ñ', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z'],
-    372,
-    635,
-    [191, 353, 515, 674, 837, { x: 961, r: 24 }, { x: 1098, r: 28 }, 1226, 1380, 1528, 1709, 1856, 2001]
-  )
-
-  // 4b. Dotless 'ı' stem extracted cleanly from lowercase 'i' (below its floating dot y>=168)
-  // keeping strictly the single main stem component so accented 'í' has zero double dot & zero j-hook
-  const dotlessI = extractMattedGlyph(min, 'ı', {
-    y0: 168,
-    y1: 342,
-    x0: 1504,
-    x1: 1602,
+  // Clean 'G' extracted from mayusculas.png Row 1 (between F and H)
+  const gSeamL = findBestSeam(may1, 35, 356, 1120, 1175).seam
+  const gSeamR = findBestSeam(may1, 35, 356, 1305, 1358).seam
+  const glyphG = extractMattedGlyph(may1, 'G', {
+    y0: 35,
+    y1: 356,
+    leftSeam: gSeamL,
+    rightSeam: gSeamR,
   })
 
-  // 5. Digits: 0 1 2 3 4 5 6 7 8 9 (10 digits, 9 seams)
+  const upperR2 = extractBoxes(may2, [
+    { char: 'K', x0: 76, x1: 282, y0: 256, y1: 462 },
+    { char: 'L', x0: 316, x1: 480, y0: 256, y1: 462 },
+    { char: 'M', x0: 506, x1: 732, y0: 256, y1: 462 },
+    { char: 'Ñ', x0: 756, x1: 942, y0: 236, y1: 462 },
+    { char: 'N', x0: 970, x1: 1158, y0: 256, y1: 462 },
+    { char: 'O', x0: 1168, x1: 1366, y0: 256, y1: 462 },
+    { char: 'P', x0: 1384, x1: 1536, y0: 256, y1: 462 },
+    { char: 'Q', x0: 1544, x1: 1740, y0: 256, y1: 464 },
+    { char: 'R', x0: 1764, x1: 1928, y0: 256, y1: 462 },
+    { char: 'S', x0: 1960, x1: 2116, y0: 256, y1: 462 },
+  ])
+
+  const upperR3 = extractBoxes(may2, [
+    { char: 'T', x0: 220, x1: 428, y0: 478, y1: 696 },
+    { char: 'U', x0: 466, x1: 668, y0: 478, y1: 696 },
+    { char: 'V', x0: 712, x1: 912, y0: 478, y1: 696 },
+    { char: 'W', x0: 932, x1: 1226, y0: 478, y1: 696 },
+    { char: 'X', x0: 1266, x1: 1464, y0: 478, y1: 696 },
+    { char: 'Y', x0: 1508, x1: 1706, y0: 478, y1: 696 },
+    { char: 'Z', x0: 1744, x1: 1940, y0: 478, y1: 696 },
+  ])
+
+  // 2. Lowercase Row 1 from minisculas2.png: a b c d e f g h i j (zero overlap!)
+  const lowerR1 = extractBoxes(min2, [
+    { char: 'a', x0: 340, x1: 504, y0: 14, y1: 254 },
+    { char: 'b', x0: 526, x1: 702, y0: 14, y1: 254 },
+    { char: 'c', x0: 730, x1: 880, y0: 14, y1: 254 },
+    { char: 'd', x0: 896, x1: 1074, y0: 14, y1: 254 },
+    { char: 'e', x0: 1082, x1: 1226, y0: 14, y1: 254 },
+    { char: 'f', x0: 1246, x1: 1396, y0: 14, y1: 254 },
+    { char: 'g', x0: 1397, x1: 1556, y0: 14, y1: 254 },
+    { char: 'h', x0: 1574, x1: 1728, y0: 14, y1: 254 },
+    { char: 'i', x0: 1756, x1: 1830, y0: 14, y1: 254 },
+    { char: 'j', x0: 1836, x1: 1966, y0: 14, y1: 254 },
+  ])
+
+  // 3. Lowercase Row 2 from minisculas2.png: k l m n ñ o p q r s t u v w x y z
+  // Use gentle DP seams so r|s, v|w, w|x, y|z separate cleanly along their natural gaps
+  const lowerR2 = extractRowBySeamHints(
+    min2,
+    ['k', 'l', 'm', 'n', 'ñ', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z'],
+    256,
+    468,
+    [
+      { x: 206, r: 10 },
+      { x: 296, r: 10 },
+      { x: 466, r: 10 },
+      { x: 593, r: 10 },
+      { x: 718, r: 10 },
+      { x: 843, r: 10 },
+      { x: 971, r: 10 },
+      { x: 1098, r: 10 },
+      { x: 1200, r: 10 },
+      { x: 1300, r: 10 },
+      { x: 1414, r: 10 },
+      { x: 1532, r: 10 },
+      { x: 1644, r: 10 },
+      { x: 1772, r: 10 },
+      { x: 1885, r: 10 },
+      { x: 1998, r: 10 },
+    ],
+    60,
+    2118
+  )
+
+  // 4. Native Spanish accented lowercase vowels from minisculas2.png Row 3: á é í ó ú ü
+  const lowerAccented = extractBoxes(min2, [
+    { char: 'á', x0: 564, x1: 720, y0: 486, y1: 694 },
+    { char: 'é', x0: 750, x1: 902, y0: 486, y1: 694 },
+    { char: 'í', x0: 952, x1: 1054, y0: 486, y1: 694 },
+    { char: 'ó', x0: 1076, x1: 1236, y0: 486, y1: 694 },
+    { char: 'ú', x0: 1266, x1: 1424, y0: 486, y1: 694 },
+    { char: 'ü', x0: 1456, x1: 1612, y0: 486, y1: 694 },
+  ])
+
+  // 4b. Native diagonal chrome acute accent ´ & diaeresis ¨ from minisculas2.png Row 3
+  // (used for composing uppercase Á É Í Ó Ú Ü seamlessly!)
+  const diacriticAcute = extractMattedGlyph(min2, '´', {
+    x0: 974,
+    x1: 1052,
+    y0: 486,
+    y1: 554,
+  })
+  const diacriticDiaeresis = extractMattedGlyph(min2, '¨', {
+    x0: 1490,
+    x1: 1600,
+    y0: 496,
+    y1: 556,
+  })
+
+  // 5. Digits: 0 1 2 3 4 5 6 7 8 9
   const digits = extractRowBySeamHints(
     num,
     ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'],
@@ -726,8 +818,8 @@ function main() {
     [301, 470, 690, 885, 1114, 1321, 1532, 1716, 1933]
   )
 
-  // 6. Essential symbols & Spanish diacritics from simbolos.png (exact cleanly-separated regions)
-  const symbolSpecs = [
+  // 6. Essential punctuation symbols from simbolos.png
+  const symbols = extractBoxes(sym, [
     { char: '.', x0: 50, x1: 108, y0: 120, y1: 180 },
     { char: '’', x0: 1008, x1: 1070, y0: 40, y1: 118 },
     { char: '!', x0: 582, x1: 650, y0: 20, y1: 198 },
@@ -736,33 +828,36 @@ function main() {
     { char: '¿', x0: 854, x1: 974, y0: 56, y1: 214 },
     { char: '-', x0: 188, x1: 318, y0: 288, y1: 348 },
     { char: '&', x0: 1156, x1: 1334, y0: 440, y1: 630 },
-  ]
-  const symbols = symbolSpecs.map((s) => extractMattedGlyph(sym, s.char, s))
+  ])
 
-  // Compute canonical baseline per source row using non-descender reference glyphs
   const median = (arr) => {
     const s = [...arr].sort((a, b) => a - b)
     return s[Math.floor(s.length / 2)]
   }
 
-  const upperR1BaseY = median(upperR1.filter((g) => !'IJQ'.includes(g.char)).map((g) => g.sheetBottomY))
-  const upperR2BaseY = median(upperR2.filter((g) => !'Q'.includes(g.char)).map((g) => g.sheetBottomY))
+  // Per-row baselines & heights (normalizes exact cap height & uniform x-height across all rows!)
+  const TARGET_CAP_PX = 132
+  const TARGET_X_PX = Math.round(TARGET_CAP_PX * 0.72) // ~95px x-height matching LazUs wordmark
+
+  const upperR1CapH = median(upperR1.filter((g) => 'ABCDEFH'.includes(g.char)).map((g) => g.height))
+  const upperR2CapH = median(upperR2.filter((g) => 'KLMNOPRS'.includes(g.char)).map((g) => g.height))
+  const upperR3CapH = median(upperR3.filter((g) => 'TUVWXYZ'.includes(g.char)).map((g) => g.height))
+
+  const upperR1BaseY = median(upperR1.filter((g) => g.char !== 'J').map((g) => g.sheetBottomY))
+  const upperR2BaseY = median(upperR2.filter((g) => g.char !== 'Q').map((g) => g.sheetBottomY))
+  const upperR3BaseY = median(upperR3.map((g) => g.sheetBottomY))
+
+  const lowerR1XH = median(lowerR1.filter((g) => 'ace'.includes(g.char)).map((g) => g.height))
+  const lowerR2XH = median(lowerR2.filter((g) => 'mnosuvwxz'.includes(g.char)).map((g) => g.height))
+  // Row 3 accented bodies sit roughly at y=552..683 (~131px x-height)
+  const lowerR3XH = 131
+
   const lowerR1BaseY = median(lowerR1.filter((g) => !'gj'.includes(g.char)).map((g) => g.sheetBottomY))
   const lowerR2BaseY = median(lowerR2.filter((g) => !'pqy'.includes(g.char)).map((g) => g.sheetBottomY))
-  const digitBaseY = median(digits.map((g) => g.sheetBottomY))
+  const lowerR3BaseY = median(lowerAccented.map((g) => g.sheetBottomY))
 
-  // Canonical cap height & x-height in source sheet pixels
-  const upperCapH = median(upperR1.filter((g) => 'ABCDEFGHKM'.includes(g.char)).map((g) => g.height))
-  const lowerXHeight = median(lowerR1.filter((g) => 'ace'.includes(g.char)).map((g) => g.height))
   const digitH = median(digits.map((g) => g.height))
-
-  // Target normalized height in atlas: cap height = 132 px (razor-sharp at 2x-3x Retina, ~240-290 KB WebP)
-  const TARGET_CAP_PX = 132
-  const upperScale = TARGET_CAP_PX / upperCapH
-  // Keep lowercase natural ratio relative to uppercase (~0.71 x-height matching LazUs wordmark!)
-  const lowerScale = (TARGET_CAP_PX * 0.72) / lowerXHeight
-  const digitScale = (TARGET_CAP_PX * 0.94) / digitH
-  const symbolScale = (TARGET_CAP_PX * 0.88) / 165
+  const digitBaseY = median(digits.map((g) => g.sheetBottomY))
 
   const allPrepared = []
 
@@ -771,9 +866,7 @@ function main() {
       const dstW = Math.max(8, Math.round(g.width * scale))
       const dstH = Math.max(8, Math.round(g.height * scale))
       const scaledRgba = resizeRgba(g.rgba, g.width, g.height, dstW, dstH)
-      // Positive baselineOffset = pixels glyph extends BELOW baseline (descenders like g, j, p, q, y)
       const rawBelow = (g.sheetBottomY - baseY) * scale
-      // Keep non-descender uppercase letters (especially 'I') seated cleanly on the baseline
       const isDescender =
         (category === 'lower' && 'gjpqy'.includes(g.char)) ||
         (category === 'upper' && 'JQ'.includes(g.char))
@@ -781,7 +874,7 @@ function main() {
         ? Math.max(0, Math.round(rawBelow))
         : Math.max(-2, Math.min(4, Math.round(rawBelow)))
 
-      // Compute optical horizontal center of upper half for placing Spanish diacritics cleanly
+      // Compute optical horizontal center of upper ink band for composing uppercase diacritics
       let sumX = 0
       let sumW = 0
       const topBandH = Math.max(4, Math.floor(dstH * 0.45))
@@ -808,14 +901,34 @@ function main() {
     }
   }
 
-  pushGroup(upperR1, upperR1BaseY, upperScale, 'upper')
-  pushGroup(upperR2, upperR2BaseY, upperScale, 'upper')
-  pushGroup(lowerR1, lowerR1BaseY, lowerScale, 'lower')
-  pushGroup(lowerR2, lowerR2BaseY, lowerScale, 'lower')
-  pushGroup([dotlessI], lowerR1BaseY, lowerScale, 'lower')
-  pushGroup(digits, digitBaseY, digitScale, 'digit')
+  pushGroup(upperR1, upperR1BaseY, TARGET_CAP_PX / upperR1CapH, 'upper')
+  pushGroup([glyphG], glyphG.sheetBottomY, TARGET_CAP_PX / glyphG.height, 'upper')
+  pushGroup(upperR2, upperR2BaseY, TARGET_CAP_PX / upperR2CapH, 'upper')
+  pushGroup(upperR3, upperR3BaseY, TARGET_CAP_PX / upperR3CapH, 'upper')
 
-  // Symbols use custom baseline placements
+  pushGroup(lowerR1, lowerR1BaseY, TARGET_X_PX / lowerR1XH, 'lower')
+  pushGroup(lowerR2, lowerR2BaseY, TARGET_X_PX / lowerR2XH, 'lower')
+  pushGroup(lowerAccented, lowerR3BaseY, TARGET_X_PX / lowerR3XH, 'lower')
+
+  // Standalone native diacritics scaled to match uppercase/lowercase proportion
+  const diacScale = (TARGET_X_PX / lowerR3XH) * 1.05
+  for (const d of [diacriticAcute, diacriticDiaeresis]) {
+    const dstW = Math.max(8, Math.round(d.width * diacScale))
+    const dstH = Math.max(8, Math.round(d.height * diacScale))
+    allPrepared.push({
+      char: d.char,
+      category: 'diacritic',
+      width: dstW,
+      height: dstH,
+      rgba: resizeRgba(d.rgba, d.width, d.height, dstW, dstH),
+      baselineOffset: 0,
+      accentAnchorX: Math.round(dstW * 0.5),
+    })
+  }
+
+  pushGroup(digits, digitBaseY, (TARGET_CAP_PX * 0.94) / digitH, 'digit')
+
+  const symbolScale = (TARGET_CAP_PX * 0.88) / 165
   for (const s of symbols) {
     const dstW = Math.max(8, Math.round(s.width * symbolScale))
     const dstH = Math.max(8, Math.round(s.height * symbolScale))
@@ -836,7 +949,7 @@ function main() {
     })
   }
 
-  // Shelf-pack all glyphs into a compact RGBA atlas (width = 1408, 4px padding between glyphs)
+  // Shelf-pack all glyphs into compact RGBA atlas
   const ATLAS_W = 1408
   const CELL_PAD = 4
   const sortedForPack = [...allPrepared].sort((a, b) => b.height - a.height)
@@ -879,7 +992,6 @@ function main() {
     }
   }
 
-  // Write temporary lossless RGBA PNG -> encode optimized WebP via ffmpeg
   const tmpPng = path.join(os.tmpdir(), `lazus-chrome-atlas-${Date.now()}.png`)
   writePngRgba(tmpPng, ATLAS_W, ATLAS_H, atlasRgba)
 
@@ -908,12 +1020,12 @@ function main() {
   const webpSizeKb = (fs.statSync(OUT_WEBP).size / 1024).toFixed(1)
 
   const metricsPayload = {
-    version: 1,
+    version: 2,
     atlasWidth: ATLAS_W,
     atlasHeight: ATLAS_H,
     capHeight: TARGET_CAP_PX,
-    xHeight: Math.round(TARGET_CAP_PX * 0.72),
-    defaultTracking: -10,
+    xHeight: TARGET_X_PX,
+    defaultTracking: -8,
     spaceAdvance: Math.round(TARGET_CAP_PX * 0.34),
     glyphs: metricsGlyphs,
   }
@@ -982,11 +1094,10 @@ function drawComposedWord(dst, dstW, dstH, word, startX, baselineY, scale, atlas
     if (!metrics.glyphs[ch]) {
       const nfd = ch.normalize('NFD')
       if (nfd.length >= 2) {
-        const base = nfd[0]
+        baseChar = nfd[0]
         const mark = nfd[1]
-        baseChar = base === 'i' && mark === '\u0301' ? 'ı' : base
-        if (mark === '\u0301') diacritic = 'acute'
-        else if (mark === '\u0308') diacritic = 'diaeresis'
+        if (mark === '\u0301') diacritic = '´'
+        else if (mark === '\u0308') diacritic = '¨'
       }
     }
 
@@ -997,27 +1108,16 @@ function drawComposedWord(dst, dstW, dstH, word, startX, baselineY, scale, atlas
     const drawX = Math.round(cursorX)
     const drawY = Math.round(baselineY - (g.h - g.baselineOffset) * scale)
 
-    // Soft drop shadow + crisp chrome glyph
     alphaComposite(dst, dstW, dstH, glyphPixels, g.w, g.h, drawX, drawY + Math.round(10 * scale), scale, true)
     alphaComposite(dst, dstW, dstH, glyphPixels, g.w, g.h, drawX, drawY, scale, false)
 
-    if (diacritic === 'acute' && metrics.glyphs['’']) {
-      const ag = metrics.glyphs['’']
-      const aPixels = cropFromAtlas(atlasRgba, atlasW, ag)
-      const aScale = scale * 0.86
-      const ax = Math.round(drawX + g.accentAnchorX * scale - (ag.w * aScale) * 0.42)
-      const ay = Math.round(drawY - ag.h * aScale * 0.72)
-      alphaComposite(dst, dstW, dstH, aPixels, ag.w, ag.h, ax, ay + Math.round(6 * scale), aScale, true)
-      alphaComposite(dst, dstW, dstH, aPixels, ag.w, ag.h, ax, ay, aScale, false)
-    } else if (diacritic === 'diaeresis' && metrics.glyphs['.']) {
-      const dg = metrics.glyphs['.']
+    if (diacritic && metrics.glyphs[diacritic]) {
+      const dg = metrics.glyphs[diacritic]
       const dPixels = cropFromAtlas(atlasRgba, atlasW, dg)
-      const dScale = scale * 0.72
-      const centerX = drawX + g.accentAnchorX * scale
-      const gap = dg.w * dScale * 0.65
-      const dy = Math.round(drawY - dg.h * dScale * 1.05)
-      alphaComposite(dst, dstW, dstH, dPixels, dg.w, dg.h, Math.round(centerX - gap - (dg.w * dScale) / 2), dy, dScale, false)
-      alphaComposite(dst, dstW, dstH, dPixels, dg.w, dg.h, Math.round(centerX + gap - (dg.w * dScale) / 2), dy, dScale, false)
+      const ax = Math.round(drawX + g.accentAnchorX * scale - (dg.w * scale) * 0.45)
+      const ay = Math.round(drawY - dg.h * scale * 0.92)
+      alphaComposite(dst, dstW, dstH, dPixels, dg.w, dg.h, ax, ay + Math.round(6 * scale), scale, true)
+      alphaComposite(dst, dstW, dstH, dPixels, dg.w, dg.h, ax, ay, scale, false)
     }
 
     cursorX += g.w * scale + tracking
@@ -1025,38 +1125,37 @@ function drawComposedWord(dst, dstW, dstH, word, startX, baselineY, scale, atlas
 }
 
 function renderQaPreview(outPath, atlasRgba, atlasW, metrics) {
-  const W = 1400
-  const H = 980
+  const W = 1480
+  const H = 1040
   const dst = new Uint8Array(W * H * 4)
 
-  // LazUs pink liquid-silk gradient backdrop so any halo or counter flaw stands out immediately
   for (let y = 0; y < H; y++) {
     const v = y / H
     for (let x = 0; x < W; x++) {
       const u = x / W
       const wave = Math.sin(u * 4.5 + v * 3.2) * 0.5 + 0.5
       const di = (y * W + x) * 4
-      dst[di] = Math.round(255)
+      dst[di] = 255
       dst[di + 1] = Math.round(148 + wave * 42 + (1 - v) * 20)
       dst[di + 2] = Math.round(205 + wave * 24)
       dst[di + 3] = 255
     }
   }
 
-  // Row 1-2: Real test names (accents, ñ, descenders, short & long)
-  drawComposedWord(dst, W, H, 'Sofía   Emilio   Ángel', 55, 195, 0.72, atlasRgba, atlasW, metrics)
-  drawComposedWord(dst, W, H, 'Alejandro   Iñaki   Güera', 55, 360, 0.62, atlasRgba, atlasW, metrics)
+  // Row 1-2: Real Spanish test names (native áéíóúü, composed ÁÓ, ñ, I, L, W, m, i/j)
+  drawComposedWord(dst, W, H, 'Sofía   Emilio   Ángel', 55, 195, 0.78, atlasRgba, atlasW, metrics)
+  drawComposedWord(dst, W, H, 'Alejandro   Iñaki   Güera   Óscar', 55, 360, 0.60, atlasRgba, atlasW, metrics)
 
   // Row 3: All uppercase A-Z + Ñ
-  drawComposedWord(dst, W, H, 'ABCDEFGHIJKLM', 55, 505, 0.48, atlasRgba, atlasW, metrics)
-  drawComposedWord(dst, W, H, 'ÑNOPQRSTUVWXYZ', 55, 610, 0.48, atlasRgba, atlasW, metrics)
+  drawComposedWord(dst, W, H, 'ABCDEFGHIJKLM', 55, 505, 0.52, atlasRgba, atlasW, metrics)
+  drawComposedWord(dst, W, H, 'ÑNOPQRSTUVWXYZ', 55, 615, 0.52, atlasRgba, atlasW, metrics)
 
-  // Row 4: All lowercase a-z + ñ
-  drawComposedWord(dst, W, H, 'abcdefghijklm', 55, 725, 0.52, atlasRgba, atlasW, metrics)
-  drawComposedWord(dst, W, H, 'nñopqrstuvwxyz', 55, 835, 0.52, atlasRgba, atlasW, metrics)
+  // Row 4: All lowercase a-z + ñ + áéíóúü
+  drawComposedWord(dst, W, H, 'abcdefghijklm', 55, 735, 0.56, atlasRgba, atlasW, metrics)
+  drawComposedWord(dst, W, H, 'nñopqrstuvwxyz   áéíóúü', 55, 855, 0.54, atlasRgba, atlasW, metrics)
 
   // Row 5: Digits & Symbols
-  drawComposedWord(dst, W, H, '0123456789   . - ’ ! ¡ ? ¿ &', 55, 945, 0.48, atlasRgba, atlasW, metrics)
+  drawComposedWord(dst, W, H, '0123456789   . - ’ ! ¡ ? ¿ &', 55, 985, 0.52, atlasRgba, atlasW, metrics)
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true })
   writePngRgba(outPath, W, H, dst)
