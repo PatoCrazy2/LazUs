@@ -2,6 +2,7 @@ import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 
 import { ArrowRight, Check } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
+import { LiquidSwipeCanvas } from './LiquidSwipeCanvas'
 
 export interface SwipeToStartControlProps {
   label?: string
@@ -9,14 +10,18 @@ export interface SwipeToStartControlProps {
   disabled?: boolean
 }
 
-const THUMB_SIZE = 52
-const TRACK_PADDING = 5
+const TRACK_HEIGHT = 64
+const THUMB_SIZE = 54
+const TRACK_PADDING = (TRACK_HEIGHT - THUMB_SIZE) / 2
 const CONFIRM_THRESHOLD = 0.78
 
 /**
- * Translucent glass pill track with a mirror-chrome draggable thumb (`drag="x"`).
- * Includes elastic spring snap-back when released early, haptic confirmation,
- * and full keyboard / reduced-motion click accessibility.
+ * Interactive 3D Liquid-Chrome Swipe-to-Start Control:
+ * - Sculpted WebGL metallic-bezel smoked-glass capsule with a living liquid-chrome orb
+ *   that pulls a continuous molten-chrome fill trail (`smin` metaball) as the user swipes.
+ * - Elastic spring snap-back with viscous slosh if released before 78%.
+ * - Clean soap-bubble mini-pop confirmation (~460 ms) with subtle haptic pulse.
+ * - Full keyboard (`Enter`, `Space`, `ArrowRight`), reduced-motion, and non-WebGL fallback support.
  */
 export function SwipeToStartControl({
   label = 'Desliza para comenzar',
@@ -25,16 +30,27 @@ export function SwipeToStartControl({
 }: SwipeToStartControlProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
   const trackRef = useRef<HTMLDivElement | null>(null)
-  const [maxDrag, setMaxDrag] = useState(250)
+  const hasCompletedRef = useRef(false)
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [trackWidth, setTrackWidth] = useState(340)
+  const [isDragging, setIsDragging] = useState(false)
   const [isConfirmed, setIsConfirmed] = useState(false)
+  const [webglUnavailable, setWebglUnavailable] = useState(false)
+
+  const maxDrag = Math.max(40, trackWidth - THUMB_SIZE - TRACK_PADDING * 2)
+  const useWebGL = !shouldReduceMotion && !webglUnavailable
 
   const x = useMotionValue(0)
   const safeMaxDrag = Math.max(maxDrag, 1)
 
-  const labelOpacity = useTransform(x, [0, safeMaxDrag * 0.55], [1, 0])
+  const labelOpacity = useTransform(x, [0, safeMaxDrag * 0.52], [1, 0])
   const fillWidth = useTransform(x, (latest) => `${Math.max(0, latest) + THUMB_SIZE + TRACK_PADDING}px`)
-  const arrowScale = useTransform(x, [0, safeMaxDrag], [1, 1.16])
-  const glowOpacity = useTransform(x, [0, safeMaxDrag], [0.15, 0.75])
+  const arrowScale = useTransform(x, [0, safeMaxDrag], [1, 1.18])
+  const arrowGlow = useTransform(
+    x,
+    [0, safeMaxDrag],
+    ['drop-shadow(0 0 0px rgba(255,255,255,0))', 'drop-shadow(0 0 10px rgba(210,235,255,0.95))']
+  )
 
   useEffect(() => {
     const el = trackRef.current
@@ -43,7 +59,7 @@ export function SwipeToStartControl({
     const updateBounds = () => {
       const width = el.getBoundingClientRect().width
       if (width > 0) {
-        setMaxDrag(Math.max(40, width - THUMB_SIZE - TRACK_PADDING * 2))
+        setTrackWidth(Math.round(width))
       }
     }
 
@@ -55,8 +71,32 @@ export function SwipeToStartControl({
     }
   }, [])
 
+  useEffect(() => {
+    return () => {
+      if (fallbackTimerRef.current !== null) {
+        clearTimeout(fallbackTimerRef.current)
+        fallbackTimerRef.current = null
+      }
+    }
+  }, [])
+
+  const fireCompleteOnce = useCallback(() => {
+    if (hasCompletedRef.current) return
+    hasCompletedRef.current = true
+    if (fallbackTimerRef.current !== null) {
+      clearTimeout(fallbackTimerRef.current)
+      fallbackTimerRef.current = null
+    }
+    onComplete()
+  }, [onComplete])
+
+  const handleWebGLFallback = useCallback(() => {
+    setWebglUnavailable(true)
+  }, [])
+
   const triggerComplete = useCallback(() => {
     if (disabled || isConfirmed) return
+    setIsDragging(false)
     setIsConfirmed(true)
 
     const canVibrate =
@@ -67,36 +107,40 @@ export function SwipeToStartControl({
       try {
         navigator.vibrate(14)
       } catch {
-        // Ignore haptics errors
+        // Ignore haptics permission errors
       }
     }
 
-    if (shouldReduceMotion) {
+    if (!useWebGL) {
       x.set(maxDrag)
-      onComplete()
+      if (shouldReduceMotion) {
+        fireCompleteOnce()
+      } else {
+        fallbackTimerRef.current = setTimeout(fireCompleteOnce, 220)
+      }
       return
     }
 
     void animate(x, maxDrag, {
       type: 'spring',
-      stiffness: 380,
-      damping: 28,
+      stiffness: 420,
+      damping: 30,
     })
 
-    setTimeout(() => {
-      onComplete()
-    }, 180)
-  }, [disabled, isConfirmed, maxDrag, onComplete, shouldReduceMotion, x])
+    // Safety fallback timer in case WebGL pop animation is paused/backgrounded
+    fallbackTimerRef.current = setTimeout(fireCompleteOnce, 620)
+  }, [disabled, fireCompleteOnce, isConfirmed, maxDrag, shouldReduceMotion, useWebGL, x])
 
   const handleDragEnd = useCallback(() => {
+    setIsDragging(false)
     if (disabled || isConfirmed) return
     if (x.get() >= maxDrag * CONFIRM_THRESHOLD) {
       triggerComplete()
     } else {
       void animate(x, 0, {
         type: 'spring',
-        stiffness: 420,
-        damping: 28,
+        stiffness: 430,
+        damping: 26,
       })
     }
   }, [disabled, isConfirmed, maxDrag, triggerComplete, x])
@@ -120,58 +164,98 @@ export function SwipeToStartControl({
       onClick={() => {
         if (shouldReduceMotion) triggerComplete()
       }}
-      className={`relative w-full h-[62px] rounded-full bg-white/35 backdrop-blur-md border border-white/75 shadow-[0_14px_32px_rgba(31,15,30,0.14),inset_0_1px_1px_rgba(255,255,255,0.85)] overflow-hidden select-none touch-pan-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
+      style={{ height: `${TRACK_HEIGHT}px` }}
+      className={`relative w-full rounded-full select-none touch-pan-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
         disabled ? 'opacity-60 pointer-events-none' : ''
       }`}
     >
-      {/* Progressive luminous fill following the chrome thumb */}
-      <motion.div
-        aria-hidden="true"
-        style={{ width: fillWidth }}
-        className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-white/30 via-[#FF62B0]/25 to-white/45 pointer-events-none"
-      />
+      {/* Layer A: Real-time 3D WebGL Sculpted Capsule + Continuous Molten-Chrome Fill + Living Orb */}
+      {useWebGL ? (
+        <LiquidSwipeCanvas
+          trackWidth={trackWidth}
+          trackHeight={TRACK_HEIGHT}
+          maxDrag={maxDrag}
+          dragX={x}
+          isDragging={isDragging}
+          isConfirmed={isConfirmed}
+          onPopComplete={fireCompleteOnce}
+          onFallback={handleWebGLFallback}
+        />
+      ) : (
+        /* Accessible / reduced-motion / non-WebGL chrome fallback matching lazus-chrome-button.webp */
+        <div
+          aria-hidden="true"
+          data-testid="liquid-swipe-fallback"
+          className="absolute inset-0 rounded-full overflow-hidden border border-white/55 shadow-[0_14px_30px_rgba(12,18,36,0.32),inset_0_2px_6px_rgba(0,0,0,0.45)] bg-[#0A1020]/75"
+        >
+          <motion.div
+            style={{ width: fillWidth }}
+            className="absolute inset-y-0 left-0 rounded-full overflow-hidden"
+          >
+            <img
+              src={lazusChromeButton}
+              alt=""
+              decoding="async"
+              className="w-full h-full object-fill pointer-events-none select-none"
+            />
+          </motion.div>
+        </div>
+      )}
 
-      {/* Centered invitation copy with subtle directional shimmer */}
+      {/* Centered invitation copy sitting inside the recessed liquid-glass trough */}
       <motion.div
         style={{ opacity: isConfirmed ? 0 : labelOpacity }}
-        className="absolute inset-0 flex items-center justify-center pl-10 pr-4 pointer-events-none"
+        className="absolute inset-0 z-10 flex items-center justify-center pl-12 pr-5 pointer-events-none"
       >
-        <span className="font-ui-soft text-[14.5px] font-semibold tracking-tight text-[#1F0F1E]/85">
+        <span className="font-ui-soft text-[14.5px] font-semibold tracking-[-0.01em] text-white/92 drop-shadow-[0_1px_6px_rgba(5,8,18,0.65)]">
           {label}
         </span>
       </motion.div>
 
-      {/* Draggable mirror-chrome thumb */}
+      {/* Interactive draggable orb hitbox + glowing specular arrow/check icon */}
       <motion.div
         drag={disabled || isConfirmed || shouldReduceMotion ? false : 'x'}
         dragConstraints={{ left: 0, right: maxDrag }}
         dragElastic={0.04}
         dragMomentum={false}
+        onDragStart={() => {
+          if (!disabled && !isConfirmed) setIsDragging(true)
+        }}
         onDragEnd={handleDragEnd}
-        style={{ x, left: TRACK_PADDING, top: TRACK_PADDING, width: THUMB_SIZE, height: THUMB_SIZE }}
-        whileTap={{ scale: 0.96 }}
-        className="absolute z-10 rounded-full overflow-hidden flex items-center justify-center cursor-grab active:cursor-grabbing shadow-[0_8px_18px_rgba(12,18,36,0.34)] border border-white/45"
+        style={{
+          x,
+          left: TRACK_PADDING,
+          top: TRACK_PADDING,
+          width: THUMB_SIZE,
+          height: THUMB_SIZE,
+        }}
+        whileTap={{ scale: 0.95 }}
+        className={`absolute z-20 rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing ${
+          useWebGL
+            ? 'bg-transparent'
+            : 'overflow-hidden border border-white/55 shadow-[0_8px_18px_rgba(10,16,32,0.45)]'
+        }`}
       >
-        <img
-          src={lazusChromeButton}
-          alt=""
-          aria-hidden="true"
-          decoding="async"
-          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
-        />
+        {!useWebGL && (
+          <img
+            src={lazusChromeButton}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+          />
+        )}
 
-        {/* Luminous halo inside the chrome thumb that brightens as user drags right */}
         <motion.span
-          aria-hidden="true"
-          style={{ opacity: glowOpacity }}
-          className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.55)_0%,rgba(255,98,176,0.22)_55%,transparent_80%)] pointer-events-none"
-        />
-
-        <motion.span style={{ scale: arrowScale }} className="relative z-10 text-white">
+          style={{ scale: arrowScale, filter: arrowGlow }}
+          animate={isConfirmed ? { opacity: [1, 1, 0], scale: [1.1, 1.25, 0.7] } : { opacity: 1 }}
+          transition={isConfirmed ? { duration: 0.34, times: [0, 0.65, 1] } : undefined}
+          className="relative z-10 text-white"
+        >
           {isConfirmed ? (
-            <Check className="w-5 h-5" strokeWidth={2.6} />
+            <Check className="w-5 h-5" strokeWidth={2.7} />
           ) : (
-            <ArrowRight className="w-5 h-5" strokeWidth={2.4} />
+            <ArrowRight className="w-5 h-5" strokeWidth={2.5} />
           )}
         </motion.span>
       </motion.div>
