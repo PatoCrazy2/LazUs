@@ -1,4 +1,4 @@
 export {
   LiquidSilkBackground as AuthLiquidBackground,
-  type LiquidSilkBackgroundProps as AuthLiquidBackgroundProps,
+  type LiquidSilkBackgroundProps,
 } from '../../../components/ui/LiquidSilkBackground'

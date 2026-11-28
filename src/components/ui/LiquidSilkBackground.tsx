@@ -85,9 +85,8 @@ function getOrientationAsset(): string {
 }
 
 /**
- * Shared full-saturation WebGL liquid silk wave background for Auth and Post-Auth Onboarding
- * surfaces. Automatically selects portrait (mobile) or landscape (desktop) textures, pauses
- * when backgrounded, and releases GPU resources immediately upon unmount.
+ * Shared full-saturation WebGL liquid silk wave background used across Auth
+ * and Post-Auth Onboarding surfaces for seamless, cut-free visual continuity.
  */
 export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
   function LiquidSilkBackground({ pulseActive = false }) {
@@ -135,7 +134,6 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
 
       gl.useProgram(program)
 
-      // Full-screen quad
       const positionBuffer = gl.createBuffer()
       gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer)
       gl.bufferData(
@@ -255,7 +253,6 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
         aria-hidden="true"
         className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden bg-[#FF9ED2]"
       >
-        {/* Instant frame-0 & reduced-motion responsive fallback */}
         <picture>
           <source media="(orientation: landscape)" srcSet={authLiquidBgDesktop} />
           <img
@@ -266,7 +263,6 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
           />
         </picture>
 
-        {/* Real-time GPU liquid silk wave shader */}
         <canvas
           ref={canvasRef}
           className={`absolute inset-0 w-full h-full block transition-opacity duration-500 ${

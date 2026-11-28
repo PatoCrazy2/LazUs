@@ -218,13 +218,14 @@
 - [x] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` (37/37 suites, 174 tests) en verde.
 - *Commit sugerido:* `feat(auth): add liquid button morph, rising check bubble, and burst transition`
 
-#### ⏳ Fase 2: Bienvenida + "Deslizar a la derecha para comenzar" e Integración Google OAuth
-- [ ] **Orquestador de Onboarding (`PostAuthOnboarding` en `src/features/couple/components/`):** Montado en `/` sobre `AuthLiquidBackground` cuando el usuario autenticado no tiene pareja (`!partner`) y no ha pospuesto el onboarding en la sesión actual (cubriendo tanto Email/Password como el retorno de **Google OAuth**).
-- [ ] **Pantalla de Bienvenida + Swipe-to-Start:**
-  - Saludo cálido personalizado con tipografía `.font-brand-tagline` (`Outfit`) y `DM Sans` sobre el fondo líquido continuo.
-  - Control interactivo **"Desliza para comenzar"** (`drag="x"` con Framer Motion, umbral de confirmación, rebote elástico y soporte accesible por teclado/click).
-  - Salto inteligente: hacia Paso 1 (*"Vincula tu pulsera"*) si `myTags.length === 0`, o directo a Paso 2 (*"Vincula con tu pareja"*) si `myTags.length > 0`.
-- [ ] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` en verde.
+#### ✅ Fase 2: Bienvenida + "Deslizar a la derecha para comenzar" e Integración Google OAuth (COMPLETADA)
+- [x] **Primitivas Visuales Compartidas (`src/components/ui/LiquidSilkBackground.tsx`, `src/components/ui/LiquidChromeText.tsx`):** Promoción del fondo líquido WebGL a `src/components/ui/` (respetando fronteras Vertical Slice con re-export en `AuthLiquidBackground.tsx`) y motor WebGL de tipografía 3D en metal líquido con transformada de distancia (EDT) + `lazus-chrome-matcap.png` para renderizar cualquier nombre (incluyendo acentos y `ñ`) con 0 KB de assets extra y fallback accesible.
+- [x] **Orquestador de Onboarding (`PostAuthOnboarding` en `src/features/couple/components/`):** Montado en `/` (`src/App.tsx`) sobre `LiquidSilkBackground` continuo cuando el usuario autenticado no tiene pareja (`!partner`, evitando parpadeo blanco mientras resuelve `useCouple`), cubriendo tanto Email/Password como el retorno de **Google OAuth**.
+- [x] **Pantalla de Bienvenida + Swipe-to-Start (`SwipeToStartControl.tsx`):**
+  - Saludo cálido neutro (`"Hola,"`) + primer nombre protagonista en metal líquido 3D WebGL sobre el fondo líquido continuo (pantalla limpia sin enlace de posponer en la bienvenida).
+  - Control interactivo **"Desliza para comenzar"** en cápsula *glass* translúcida con tirador cromado espejo (`drag="x"` con Framer Motion, umbral de confirmación, rebote elástico, háptica protegida por `userActivation` y soporte accesible por teclado/clic).
+  - Salto inteligente: hacia Paso 1 (*"Vincula tu pulsera"*) si `myTags.length === 0`, o directo a Paso 2 (*"Vincula con tu pareja"*) si `myTags.length > 0`, con enlace discreto para posponer/código digital en la segunda vista.
+- [x] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` en verde.
 - *Commit sugerido:* `feat(couple): add post-auth welcome screen with swipe-to-start onboarding`
 
 #### ⏳ Fase 3: Paso 1 ("Vincula tu pulsera" + Animación Tap-to-Pay) y Refinamiento de `AutoClaimSuccess`

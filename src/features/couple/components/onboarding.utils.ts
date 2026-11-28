@@ -1,0 +1,20 @@
+export type OnboardingStep = 'welcome' | 'step_bracelet' | 'step_partner'
+
+/**
+ * Extracts a clean, friendly first name for the welcome liquid-chrome hero.
+ */
+export function extractFirstName(displayName?: string | null): string {
+  const trimmed = displayName?.trim()
+  if (!trimmed) return 'Amor'
+  const first = trimmed.split(/\s+/)[0]
+  return first || 'Amor'
+}
+
+/**
+ * Determines the first pairing step after Welcome:
+ * - No bracelet claimed yet -> Step 1 ("Vincula tu pulsera")
+ * - Bracelet already claimed -> Step 2 ("Vincula con tu pareja")
+ */
+export function resolveInitialOnboardingStep(myTagsCount: number): 'step_bracelet' | 'step_partner' {
+  return myTagsCount > 0 ? 'step_partner' : 'step_bracelet'
+}

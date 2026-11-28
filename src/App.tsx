@@ -2,11 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, useNavigate } from '@tanstack/react-router'
 import { Bell, KeyRound, LogOut, Sparkles, User, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { LiquidSilkBackground } from './components/ui/LiquidSilkBackground'
 import { ActivityHistoryList, TodayActivityCard } from './features/activities/components'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
 import { AmbientRibbons, UnverifiedEmailBanner } from './features/auth/components'
 import { useAuth } from './features/auth/hooks/useAuth'
-import { PairingSettingsModal } from './features/couple/components'
+import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
 import { useCouple } from './features/couple/hooks/useCouple'
 import { MomentsGallery } from './features/media'
 import {
@@ -36,7 +37,7 @@ const queryClient = new QueryClient({
  */
 export function DashboardPage() {
   const { user, logout, isLoggingOut } = useAuth()
-  const { partner } = useCouple()
+  const { partner, myTags, isLoadingCouple } = useCouple()
   const { isPartnerOnline, affectionPulse, pairingCelebration } = useCoupleRealtime()
   const { sendAffection, isSending: isSendingAffection } = useSendAffection()
   const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
@@ -45,6 +46,7 @@ export function DashboardPage() {
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
   const [isPushModalOpen, setIsPushModalOpen] = useState(false)
+  const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(false)
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
   const [autoRevealLatched, setAutoRevealLatched] = useState(false)
 
@@ -68,6 +70,34 @@ export function DashboardPage() {
   const handleQuickAffection = () => {
     setSentBurstId(Date.now())
     void sendAffection('heart_tap')
+  }
+
+  // Keep continuous liquid silk background while couple status resolves (prevents white flash post-login / OAuth)
+  if (!partner && isLoadingCouple && !hasPostponedOnboarding) {
+    return (
+      <div className="relative min-h-[100dvh] w-full bg-[#FF9ED2]" aria-busy="true">
+        <LiquidSilkBackground />
+      </div>
+    )
+  }
+
+  // Conditional Post-Auth Onboarding when user has no partner yet (Email/Password + Google OAuth)
+  if (!partner && !hasPostponedOnboarding) {
+    return (
+      <>
+        <PostAuthOnboarding
+          displayName={user?.displayName}
+          myTagsCount={myTags.length}
+          onOpenDigitalCode={() => setIsPairingModalOpen(true)}
+          onPostpone={() => setHasPostponedOnboarding(true)}
+        />
+        <CouplePairedCelebrationOverlay celebration={pairingCelebration} />
+        <PairingSettingsModal
+          isOpen={isPairingModalOpen}
+          onClose={() => setIsPairingModalOpen(false)}
+        />
+      </>
+    )
   }
 
   return (
