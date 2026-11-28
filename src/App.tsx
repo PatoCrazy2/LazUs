@@ -17,9 +17,9 @@ import { useAuth } from './features/auth/hooks/useAuth'
 import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
-import { extractFirstName } from './features/couple/components/onboarding.utils'
 import { COUPLE_CURRENT_QUERY_KEY, useCouple } from './features/couple/hooks/useCouple'
-import { prebakeLiquidChromeName } from './lib/liquidChromeHeightField'
+import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
+import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
 import { MomentsGallery } from './features/media'
 import {
   ContextualPushPrompt,
@@ -296,7 +296,7 @@ export function AppRouter() {
   const auth = useAuth()
   const queryClientInstance = useQueryClient()
 
-  // Prefetch couple state & pre-bake 3x Retina normal map immediately upon login/register 200 OK
+  // Prefetch couple state & warm the 3D chrome WebP atlas immediately upon login/register 200 OK
   // (while the 2.62s liquid burst plays) so landing on `/` at T_POP has 0ms CPU/network stall.
   useEffect(() => {
     if (!auth.isAuthenticated) return
@@ -305,8 +305,8 @@ export function AppRouter() {
       queryFn: () => coupleApi.getCurrentCouple(),
       staleTime: 5 * 60 * 1000,
     })
-    prebakeLiquidChromeName(extractFirstName(auth.user?.displayName))
-  }, [auth.isAuthenticated, auth.user?.displayName, queryClientInstance])
+    preloadChromeAtlasImage(lazusChromeAtlasSrc)
+  }, [auth.isAuthenticated, queryClientInstance])
 
   // Invariant 1.1: Reactively re-evaluate route guards when auth resolves or flips
   useEffect(() => {

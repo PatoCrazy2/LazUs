@@ -2,17 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { LiquidChromeText, LiquidSilkBackground } from '../../src/components/ui'
 import { AuthLiquidBackground } from '../../src/features/auth/components/AuthLiquidBackground'
-import { computeBalloonHeightFieldFromAlpha } from '../../src/lib/liquidChromeHeightField'
+import {
+  CHROME_ATLAS_METRICS,
+  composeChromeWordLayout,
+} from '../../src/lib/chromeAtlasComposer'
 
-function decodeNormal(rgba: Uint8Array, pixelIndex: number): { nx: number; ny: number } {
-  const idx = pixelIndex * 4
-  return {
-    nx: (rgba[idx] / 255) * 2 - 1,
-    ny: (rgba[idx + 1] / 255) * 2 - 1,
-  }
-}
-
-describe('Block A Shared Visual Primitives — LiquidSilkBackground & LiquidChromeText v2', () => {
+describe('Native LazUs 3D Chrome Alphabet Atlas — LiquidSilkBackground & LiquidChromeText', () => {
   describe('Cross-Feature Boundary & Re-Export Integrity', () => {
     it('promotes LiquidSilkBackground to src/components/ui and preserves AuthLiquidBackground identity', () => {
       expect(LiquidSilkBackground).toBeDefined()
@@ -25,86 +20,73 @@ describe('Block A Shared Visual Primitives — LiquidSilkBackground & LiquidChro
     })
   })
 
-  describe('3x Retina Float32 Normal Map & Balloon Curvature Pipeline', () => {
-    it('returns neutral flat normals (128,128) and zero alpha/shadow when alpha input is empty', () => {
-      const empty = new Uint8Array(32 * 16)
-      const result = computeBalloonHeightFieldFromAlpha(empty, 32, 16)
-      expect(result.width).toBe(32)
-      expect(result.height).toBe(16)
-      expect(result.rgba.length).toBe(32 * 16 * 4)
-      for (let i = 0; i < 32 * 16; i++) {
-        expect(result.rgba[i * 4]).toBe(128)
-        expect(result.rgba[i * 4 + 1]).toBe(128)
-        expect(result.rgba[i * 4 + 2]).toBe(0)
-        expect(result.rgba[i * 4 + 3]).toBe(0)
+  describe('Chrome Atlas Completeness & Layout Composition', () => {
+    it('contains all Spanish uppercase, lowercase, native accented vowels, diacritics, and digits', () => {
+      const required = [
+        ...'ABCDEFGHIJKLMNOPQRSTUVWXYZÑ',
+        ...'abcdefghijklmnopqrstuvwxyzñ',
+        ...'áéíóúü',
+        '´',
+        '¨',
+        ...'0123456789',
+      ]
+      for (const ch of required) {
+        const g = CHROME_ATLAS_METRICS.glyphs[ch]
+        expect(g, `Missing glyph "${ch}" in chromeAtlasMetrics.json`).toBeDefined()
+        expect(g.w).toBeGreaterThan(0)
+        expect(g.h).toBeGreaterThan(0)
       }
     })
 
-    it('produces symmetric outward 3D balloon normals, preserves exact Retina alpha in B, and diffuses shadow in A', () => {
-      const width = 64
-      const height = 64
-      const alpha = new Uint8Array(width * height)
-      const cx = 31.5
-      const cy = 31.5
-      const radius = 16
+    it('composes native Spanish names (Sofía, Iñaki, Güera, Emilio) directly from native atlas glyphs', () => {
+      const sofia = composeChromeWordLayout('Sofía', 350)
+      expect(sofia.supported).toBe(true)
+      expect(sofia.draws.map((d) => d.char)).toEqual(['S', 'o', 'f', 'í', 'a'])
+      expect(sofia.cssWidth).toBeLessThanOrEqual(350)
 
-      // Subpixel anti-aliased disk simulating an inflated bubble-font stroke
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const dist = Math.hypot(x - cx, y - cy)
-          const coverage = Math.max(0, Math.min(1, radius + 0.5 - dist))
-          alpha[y * width + x] = Math.round(coverage * 255)
-        }
-      }
+      const inaki = composeChromeWordLayout('Iñaki', 350)
+      expect(inaki.supported).toBe(true)
+      expect(inaki.draws.map((d) => d.char)).toEqual(['I', 'ñ', 'a', 'k', 'i'])
 
-      const startMs = performance.now()
-      const field = computeBalloonHeightFieldFromAlpha(alpha, width, height)
-      const elapsedMs = performance.now() - startMs
+      const guera = composeChromeWordLayout('Güera', 350)
+      expect(guera.supported).toBe(true)
+      expect(guera.draws.map((d) => d.char)).toEqual(['G', 'ü', 'e', 'r', 'a'])
+    })
 
-      expect(elapsedMs).toBeLessThan(60)
+    it('composes uppercase accented names (Ángel, Óscar) with the native diagonal chrome acute accent', () => {
+      const angel = composeChromeWordLayout('Ángel', 350)
+      expect(angel.supported).toBe(true)
+      expect(angel.draws.map((d) => d.char)).toEqual(['A', '´', 'n', 'g', 'e', 'l'])
 
-      const centerIdx = 32 * width + 32
-      const leftShoulderIdx = 32 * width + 20 // left of center -> normal points left (nx < 0)
-      const rightShoulderIdx = 32 * width + 43 // right of center -> normal points right (nx > 0)
-      const topShoulderIdx = 20 * width + 32 // above center -> normal points up (ny < 0)
-      const bottomShoulderIdx = 43 * width + 32 // below center -> normal points down (ny > 0)
-      const farCornerIdx = 0
+      const baseA = angel.draws[0]
+      const acute = angel.draws[1]
+      expect(acute.dy).toBeLessThan(baseA.dy)
+    })
 
-      const nCenter = decodeNormal(field.rgba, centerIdx)
-      const nLeft = decodeNormal(field.rgba, leftShoulderIdx)
-      const nRight = decodeNormal(field.rgba, rightShoulderIdx)
-      const nTop = decodeNormal(field.rgba, topShoulderIdx)
-      const nBottom = decodeNormal(field.rgba, bottomShoulderIdx)
+    it('scales long names proportionally to stay strictly inside mobile container width', () => {
+      const shortWord = composeChromeWordLayout('Luz', 350)
+      const longWord = composeChromeWordLayout('Maximiliano', 350)
 
-      // Smooth crown at center (nearly flat normal pointing straight at viewer)
-      expect(Math.abs(nCenter.nx)).toBeLessThan(0.15)
-      expect(Math.abs(nCenter.ny)).toBeLessThan(0.15)
+      expect(shortWord.supported).toBe(true)
+      expect(longWord.supported).toBe(true)
+      expect(longWord.cssWidth).toBeLessThanOrEqual(350)
+      expect(longWord.scale).toBeLessThan(shortWord.scale)
+    })
 
-      // Steep outward 3D curvature on all 4 shoulders for strong mirror MatCap contrast
-      expect(nLeft.nx).toBeLessThan(-0.55)
-      expect(nRight.nx).toBeGreaterThan(0.55)
-      expect(nTop.ny).toBeLessThan(-0.55)
-      expect(nBottom.ny).toBeGreaterThan(0.55)
-
-      // Exact Canvas 2D alpha preserved bit-for-bit in channel B
-      expect(field.rgba[centerIdx * 4 + 2]).toBe(alpha[centerIdx])
-      expect(field.rgba[farCornerIdx * 4 + 2]).toBe(0)
-
-      // Ambient contact shadow A channel peaks inside and reaches 0 at corners
-      expect(field.rgba[centerIdx * 4 + 3]).toBeGreaterThan(200)
-      expect(field.rgba[farCornerIdx * 4 + 3]).toBe(0)
+    it('returns supported: false cleanly for non-Latin scripts or emojis so UI falls back safely', () => {
+      expect(composeChromeWordLayout('愛', 350).supported).toBe(false)
+      expect(composeChromeWordLayout('Sofía ❤️', 350).supported).toBe(false)
     })
   })
 
   describe('LiquidChromeText Accessibility & Diacritic Resilience', () => {
-    it('renders accessible sr-only text, aria-label, and bubble-chrome fallback for accented & ñ names', () => {
+    it('renders accessible sr-only text, aria-label, and styled fallback in SSR for accented & ñ names', () => {
       const names = ['Sofía', 'Iñaki', 'Ángel', 'Alejandro', 'Emilio']
       for (const name of names) {
         const html = renderToStaticMarkup(<LiquidChromeText text={name} />)
         expect(html).toContain(`aria-label="${name}"`)
         expect(html).toContain(`<span class="sr-only">${name}</span>`)
         expect(html).toContain('data-testid="liquid-chrome-fallback"')
-        expect(html).toContain('font-brand-bubble')
         expect(html).toContain(name)
       }
     })
