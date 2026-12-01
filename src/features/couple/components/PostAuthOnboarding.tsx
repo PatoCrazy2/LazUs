@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { KeyRound, Nfc, Sparkles } from 'lucide-react'
+import { KeyRound, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import lazusWordmark from '../../../assets/lazus-wordmark.webp'
@@ -13,6 +13,39 @@ import {
   type OnboardingStep,
 } from './onboarding.utils'
 import { SwipeToStartControl } from './SwipeToStartControl'
+
+/**
+ * Clean 3-arc contactless NFC waves icon (standard 3 concentric arcs).
+ */
+function ContactlessWavesIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M8.5 17.6C10.2 15.6 10.2 12.4 8.5 10.4"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M13.2 20.4C16.4 16.9 16.4 11.1 13.2 7.6"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M17.9 23.2C22.6 18.1 22.6 9.9 17.9 4.8"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
 
 export interface PostAuthOnboardingProps {
   displayName?: string | null
@@ -91,7 +124,7 @@ export function PostAuthOnboarding({
 
   return (
     <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[#1F0F1E] select-none pt-safe pb-safe">
-      <LiquidSilkBackground />
+      {!showNfcRadar && <LiquidSilkBackground />}
 
       <main className="relative z-10 w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between px-5 py-8">
         {/* Discreet top wordmark hidden while the full-bleed Tap-to-Pay crown is active */}
@@ -207,23 +240,26 @@ export function PostAuthOnboarding({
               transition={{ duration: 0.32, ease: 'easeOut' }}
               className="flex-1 flex flex-col justify-between py-6"
             >
-              <div className="my-auto rounded-[28px] bg-white/55 backdrop-blur-xl border border-white/80 shadow-[0_18px_40px_rgba(31,15,30,0.12)] p-6 text-center space-y-5">
-                <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-[#FF62B0]/20 to-[#FF2E93]/10 border border-white/80 flex items-center justify-center text-[#1F0F1E]">
+              <div className="liquid-crystal-card my-auto rounded-[32px] px-6 py-7 text-center space-y-5">
+                <div className="liquid-crystal-tile w-[68px] h-[68px] mx-auto rounded-[20px] flex items-center justify-center">
                   {effectiveStep === 'step_bracelet' ? (
-                    <Nfc className="w-7 h-7 text-[#D81B7A]" strokeWidth={1.9} />
+                    <ContactlessWavesIcon className="w-9 h-9 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]" />
                   ) : (
-                    <Sparkles className="w-7 h-7 text-[#D81B7A]" strokeWidth={1.9} />
+                    <Sparkles
+                      className="w-7 h-7 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]"
+                      strokeWidth={2}
+                    />
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#8E3568]">
+                <div className="space-y-2.5">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
                     {effectiveStep === 'step_bracelet' ? 'Paso 1 de 2' : 'Paso 2 de 2'}
                   </p>
-                  <h1 className="font-brand-tagline text-[24px] font-semibold tracking-tight text-[#1F0F1E]">
+                  <h1 className="font-brand-tagline text-[26px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
                     {effectiveStep === 'step_bracelet' ? 'Vincula tu pulsera' : 'Vincula con tu pareja'}
                   </h1>
-                  <p className="font-ui-soft text-[14px] leading-relaxed text-[#2A1829]/80">
+                  <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[280px] mx-auto">
                     {effectiveStep === 'step_bracelet'
                       ? 'Activa tu pulsera física LazUs acercándola a tu teléfono o ingresa un código digital si aún no la tienes a la mano.'
                       : 'Acerca tu teléfono a la pulsera de tu pareja o comparte un código digital para unir su espacio.'}
@@ -231,11 +267,11 @@ export function PostAuthOnboarding({
                 </div>
 
                 {effectiveStep === 'step_bracelet' ? (
-                  <div className="space-y-2.5 pt-1">
+                  <div className="space-y-3 pt-1">
                     <button
                       type="button"
                       onClick={handleOpenNfcRadar}
-                      className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
+                      className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
                     >
                       <img
                         src={lazusChromeButton}
@@ -245,7 +281,7 @@ export function PostAuthOnboarding({
                         className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
                       />
                       <span className="relative z-10 flex items-center gap-2">
-                        <Nfc className="w-4 h-4" strokeWidth={2.2} />
+                        <ContactlessWavesIcon className="w-[19px] h-[19px] text-white" />
                         <span>Vincular pulsera</span>
                       </span>
                     </button>
@@ -253,9 +289,9 @@ export function PostAuthOnboarding({
                     <button
                       type="button"
                       onClick={onOpenDigitalCode}
-                      className="w-full h-[48px] rounded-full bg-white/65 hover:bg-white/85 backdrop-blur-md border border-white/90 shadow-[0_8px_20px_rgba(31,15,30,0.08)] text-[#1F0F1E] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-all"
+                      className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <KeyRound className="w-4 h-4 text-[#8E3568]" strokeWidth={2.1} />
+                      <KeyRound className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
                       <span>Usar código digital</span>
                     </button>
                   </div>
@@ -263,7 +299,7 @@ export function PostAuthOnboarding({
                   <button
                     type="button"
                     onClick={onOpenDigitalCode}
-                    className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
+                    className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
                   >
                     <img
                       src={lazusChromeButton}
@@ -280,14 +316,18 @@ export function PostAuthOnboarding({
                 )}
               </div>
 
-              {/* Secondary discreet link reserved for step 2+ */}
+              {/* Secondary discreet link reserved for step 1+ */}
               <div className="pt-4 pb-2 flex flex-col items-center gap-2 text-center">
                 <button
                   type="button"
                   onClick={onPostpone}
-                  className="text-[13px] font-medium text-[#2A1829]/75 hover:text-[#1F0F1E] underline underline-offset-4 transition-colors cursor-pointer py-1"
+                  className="group inline-flex flex-col items-center gap-1.5 text-[14px] font-medium text-[#4E2340] hover:text-[#1D0E1B] transition-colors cursor-pointer py-1"
                 >
-                  Hacerlo después
+                  <span>Hacerlo después</span>
+                  <span
+                    aria-hidden="true"
+                    className="w-full h-[2px] rounded-full bg-gradient-to-r from-[#FF8CC8]/55 via-white/90 to-[#FF8CC8]/55 shadow-[0_1px_6px_rgba(255,255,255,0.75)] group-hover:opacity-100 opacity-85 transition-opacity"
+                  />
                 </button>
               </div>
             </motion.section>
