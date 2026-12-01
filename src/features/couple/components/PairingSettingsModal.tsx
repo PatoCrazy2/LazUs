@@ -152,19 +152,28 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                       type="button"
                       onClick={() => void handleGenerateCode()}
                       disabled={isCreatingInviteCode}
-                      className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55"
+                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:cursor-not-allowed"
                     >
-                      {isCreatingInviteCode ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin text-[#4B2340]" />
-                          <span>Generando...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Mail className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
-                          <span>Generar código</span>
-                        </>
-                      )}
+                      <img
+                        src={lazusChromeButton}
+                        alt=""
+                        aria-hidden="true"
+                        decoding="async"
+                        className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                      />
+                      <span className="relative z-10 flex items-center gap-2">
+                        {isCreatingInviteCode ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin text-white" />
+                            <span>Generando...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Mail className="w-4 h-4 text-white" strokeWidth={2.1} />
+                            <span>Generar código</span>
+                          </>
+                        )}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -206,7 +215,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                     <button
                       type="submit"
                       disabled={!inputCode.trim()}
-                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-all drop-shadow-[0_10px_22px_rgba(24,24,27,0.24)] disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:cursor-not-allowed"
                     >
                       <img
                         src={lazusChromeButton}
@@ -215,7 +224,11 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                         decoding="async"
                         className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
                       />
-                      <span className="relative z-10 flex items-center gap-2">
+                      <span
+                        className={`relative z-10 flex items-center gap-2 transition-opacity ${
+                          inputCode.trim() ? 'opacity-100' : 'opacity-65'
+                        }`}
+                      >
                         <span>Unirme</span>
                         <ArrowRight className="w-4 h-4" strokeWidth={2.3} />
                       </span>
