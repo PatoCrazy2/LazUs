@@ -90,17 +90,9 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
               <div className="space-y-5">
                 {/* Header */}
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="liquid-crystal-tile w-10 h-10 rounded-[14px] flex items-center justify-center">
-                      <Mail
-                        className="w-[18px] h-[18px] text-white drop-shadow-[0_1px_5px_rgba(255,255,255,0.7)]"
-                        strokeWidth={2}
-                      />
-                    </div>
-                    <h2 className="font-brand-tagline text-[19px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
-                      Código digital
-                    </h2>
-                  </div>
+                  <h2 className="font-brand-tagline text-[20px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
+                    Código digital
+                  </h2>
 
                   <button
                     type="button"
