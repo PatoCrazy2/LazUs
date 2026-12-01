@@ -7,7 +7,16 @@ import {
 } from '../../src/components/ui/LiquidSilkBackground'
 import { AuthBurstHost } from '../../src/features/auth/components'
 import { authTransitionStore } from '../../src/features/auth/store/authTransition'
-import { PostAuthOnboarding, SwipeToStartControl } from '../../src/features/couple/components'
+import {
+  NfcTapToPayRadar,
+  PostAuthOnboarding,
+  SwipeToStartControl,
+  ViscousGlitterCrown,
+} from '../../src/features/couple/components'
+import {
+  requestGyroscopePermissionFromGesture,
+  requiresExplicitGyroscopePermission,
+} from '../../src/features/couple/hooks/useViscousGyroscope'
 import {
   extractFirstName,
   resolveInitialOnboardingStep,
@@ -141,5 +150,27 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     expect(html).toContain('Sofía')
     expect(html).toContain('Desliza para comenzar')
     expect(html).not.toContain('Hacerlo después')
+  })
+
+  it('renders NfcTapToPayRadar with viscous glitter crown, contactless emblem, glass sheet, and close/fallback controls', async () => {
+    expect(ViscousGlitterCrown).toBeDefined()
+    expect(requiresExplicitGyroscopePermission()).toBe(false)
+    await expect(requestGyroscopePermissionFromGesture()).resolves.toBe('unsupported')
+
+    const html = renderToStaticMarkup(
+      <NfcTapToPayRadar
+        onClose={() => {}}
+        onOpenDigitalCode={() => {}}
+        onPostpone={() => {}}
+      />
+    )
+    expect(html).toContain('data-testid="nfc-tap-to-pay-radar"')
+    expect(html).toContain('data-testid="viscous-glitter-crown"')
+    expect(html).toContain('Acerca aquí tu pulsera')
+    expect(html).toContain('Vincular pulsera')
+    expect(html).not.toContain('alt="LazUs"')
+    expect(html).toContain('aria-label="Cerrar lector NFC y volver"')
+    expect(html).toContain('Usar código digital')
+    expect(html).toContain('Hacerlo después')
   })
 })

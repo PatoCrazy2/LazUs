@@ -11,6 +11,7 @@ import authLiquidBgDesktop from '../../assets/auth-liquid-bg-desktop.webp'
 import authLiquidBgMobile from '../../assets/auth-liquid-bg.webp'
 import {
   liquidSilkBackdropStore,
+  SILK_EPOCH_MS,
   type LiquidSilkBackdropSnapshot,
 } from '../../lib/liquidSilkBackdropStore'
 
@@ -21,9 +22,6 @@ export interface LiquidSilkBackgroundProps {
 export interface LiquidSilkBackdropHostProps {
   children?: React.ReactNode
 }
-
-// Shared wave clock epoch so silk motion phase stays continuous even across visibility pauses or remounts
-const SILK_EPOCH_MS = typeof performance !== 'undefined' ? performance.now() : 0
 
 const LiquidSilkHostContext = createContext(false)
 

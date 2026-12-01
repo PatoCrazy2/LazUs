@@ -12,6 +12,9 @@ export interface LiquidSilkBackdropSnapshot {
 
 export const LIQUID_SILK_RELEASE_GRACE_MS = 220
 
+// Shared wave clock epoch so silk motion phase stays continuous across LiquidSilkBackground & LiquidCrystalCard
+export const SILK_EPOCH_MS = typeof performance !== 'undefined' ? performance.now() : 0
+
 let activeCount = 0
 let pulseCount = 0
 let releaseTimer: ReturnType<typeof setTimeout> | null = null

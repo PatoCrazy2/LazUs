@@ -1,8 +1,6 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import { KeyRound, X } from 'lucide-react'
 import { memo, useId } from 'react'
-import lazusLogo from '../../../assets/lazus-logo.png'
-import lazusWordmark from '../../../assets/lazus-wordmark.webp'
 import { useViscousGyroscope } from '../hooks/useViscousGyroscope'
 import { ViscousGlitterCrown } from './ViscousGlitterCrown'
 
@@ -13,11 +11,11 @@ export interface NfcTapToPayRadarProps {
   onOpenDigitalCode: () => void
   /** Optional discreet postpone callback if rendered standalone. */
   onPostpone?: () => void
-  /** Customizes headline inside the central card (reusable for Step 1 or Step 2). */
+  /** Customizes headline (reusable for Step 1 or Step 2). */
   title?: string
-  /** Customizes instruction body inside the central card. */
+  /** Customizes short instruction text. */
   instruction?: string
-  /** Top prompt under the contactless indicator (defaults to "Acerca aquí tu pulsera"). */
+  /** Top prompt under the contactless indicator. */
   topPrompt?: string
 }
 
@@ -29,16 +27,16 @@ interface ContactlessBraceletEmblemProps {
 
 /**
  * Vector recreation of `desing-refs/tap-to-pay/Contactless Payment with Fitness Band.png`
- * framed inside a frosted pearl-glass medallion for crisp contrast over the glittering slime crown.
+ * floating directly without any pill or badge container.
  */
 function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEmblemProps) {
   const phoneFadeId = useId()
 
   return (
-    <div className="relative inline-flex items-center justify-center px-5 py-2.5 rounded-[999px] bg-white/68 backdrop-blur-md border border-white/88 shadow-[0_12px_30px_rgba(216,27,122,0.18),inset_0_1px_2px_rgba(255,255,255,0.9)]">
+    <div className="relative inline-flex items-center justify-center drop-shadow-[0_4px_14px_rgba(255,255,255,0.65)]">
       <svg
         viewBox="0 0 156 108"
-        className="w-[116px] h-[80px] overflow-visible"
+        className="w-[118px] h-[82px] overflow-visible"
         fill="none"
         aria-hidden="true"
       >
@@ -50,16 +48,14 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
           </linearGradient>
         </defs>
 
-        {/* Top bezel of smartphone (tilted slightly like reference) */}
+        {/* Top bezel of smartphone */}
         <g transform="rotate(-6 52 78)">
-          {/* Outer phone frame */}
           <path
             d="M20 104 L24 58 C25.2 46.8 33.8 39 45 39 L74 39 C85.2 39 93.8 46.8 95 58 L91 104"
             stroke={`url(#${phoneFadeId})`}
             strokeWidth="3.2"
             strokeLinecap="round"
           />
-          {/* Inner screen bezel */}
           <path
             d="M25.5 103 L29.2 59.5 C30 50.8 36.6 44.5 45.4 44.5 L73.6 44.5 C82.4 44.5 89 50.8 89.8 59.5 L86.2 103"
             stroke={`url(#${phoneFadeId})`}
@@ -67,7 +63,7 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
             strokeLinecap="round"
           />
 
-          {/* 4 Concentric Contactless NFC Wave Arcs inside top of screen */}
+          {/* 4 Concentric Contactless NFC Wave Arcs */}
           {[
             { d: 'M46 79 C49.5 75.5 49.5 69.5 46 66', delay: 0 },
             { d: 'M52.5 83 C58 77.2 58 67.8 52.5 62', delay: 0.22 },
@@ -99,7 +95,7 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
           ))}
         </g>
 
-        {/* 3 Proximity Tap Spark Lines between phone top edge and bracelet */}
+        {/* 3 Proximity Tap Spark Lines */}
         <motion.g
           animate={
             shouldReduceMotion
@@ -142,7 +138,7 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
           />
         </motion.g>
 
-        {/* Approaching LazUs NFC Bracelet / Fitness Band (top-right) */}
+        {/* Approaching LazUs NFC Bracelet */}
         <motion.g
           animate={
             shouldReduceMotion
@@ -155,7 +151,6 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
               : { duration: 2.6, repeat: Infinity, ease: 'easeInOut' }
           }
         >
-          {/* Upper curved band arch & inner strap with adjustment holes */}
           <path
             d="M97 16 C106 4 126 5 133 18 C139 29 133 52 123 67 L111 63 C119 49 124 31 120 22 C117 15 108 14 102 21"
             fill="rgba(255,255,255,0.75)"
@@ -164,7 +159,6 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          {/* Strap holes along right band */}
           {[27, 35, 43, 51].map((cy, idx) => (
             <circle
               key={idx}
@@ -176,7 +170,6 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
               strokeWidth="1.7"
             />
           ))}
-          {/* Lower clasp loop */}
           <path
             d="M95 57 L114 64 C117 65.5 117.5 70 114.5 72.5 C111.5 75 104 75 97 70"
             stroke="#1F0F1E"
@@ -185,7 +178,6 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
             strokeLinejoin="round"
           />
 
-          {/* Tilted Oval NFC Capsule Module */}
           <g transform="rotate(22 96 39)">
             <rect
               x="81"
@@ -207,7 +199,6 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
               stroke="#1F0F1E"
               strokeWidth="2"
             />
-            {/* LazUs signature curved heart/capsule mark inside bracelet */}
             <path
               d="M96 45.5 C91.2 42 89.8 37.8 91.6 34.8 C93 32.5 95.2 33.4 96 35.1 C96.8 33.4 99 32.5 100.4 34.8 C102.2 37.8 100.8 42 96 45.5 Z"
               fill="#FF2E93"
@@ -223,18 +214,16 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
 }
 
 /**
- * Apple Tap-to-Pay inspired NFC reader scene adapted to LazUs visual identity:
- * 1. Full-bleed top `ViscousGlitterCrown` whose suspended glitter creeps slowly toward gyroscope tilt.
- * 2. Top contactless bracelet + phone indicator & "Acerca aquí tu pulsera" prompt.
- * 3. Centered `.glass-panel` card with LazUs brand lockup and clear instructions.
- * 4. Bottom circular `✕` close button + discreet digital fallback link (zero Web NFC API dependency).
+ * Apple Tap-to-Pay inspired NFC reader scene with a full-screen pink liquid-glass pane
+ * and visible specular glass edges sitting over the scene.
+ * Only the top viscous glitter crown and contactless indicator animate.
  */
 export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
   onClose,
   onOpenDigitalCode,
   onPostpone,
-  title = 'Vincular tu pulsera',
-  instruction = 'Mantén tu pulsera cerca del borde superior de tu teléfono hasta que aparezca la notificación del enlace y ábrela.',
+  title = 'Vincular pulsera',
+  instruction = 'Acércala al borde superior hasta que se abra el enlace.',
   topPrompt = 'Acerca aquí tu pulsera',
 }: NfcTapToPayRadarProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
@@ -247,71 +236,79 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.32, ease: EASE_SILK }}
+      style={{
+        background:
+          'linear-gradient(180deg, #FFB8DC 0%, #FFD6EA 42%, #FFF0F7 100%)',
+      }}
       className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pt-safe pb-safe select-none text-[#1F0F1E]"
     >
-      {/* 1. Full-bleed top Viscous Pink Slime + Gyroscope Glitter Crown */}
+      {/* Static soft pink light refraction pools behind the glass */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          background:
+            'radial-gradient(75% 42% at 50% 48%, rgba(255, 46, 147, 0.18) 0%, rgba(255, 98, 176, 0.06) 55%, rgba(255, 255, 255, 0) 100%), radial-gradient(55% 32% at 18% 82%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 100%)',
+        }}
+      />
+
+      {/* 1. Full-bleed top Viscous Pink Slime + Gyroscope Glitter Crown (the only moving background element) */}
       <ViscousGlitterCrown tiltRef={tiltRef} shouldReduceMotion={shouldReduceMotion} />
 
-      {/* 2. Top Contactless Indicator Zone ("Hold Here" region at top of phone) */}
+      {/* Glass Sheet Overlay sitting ABOVE the scene with visible specular glass edges & subtle frost */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-2 sm:inset-3 z-[5] rounded-[34px] border-[1.5px] border-white/85"
+        style={{
+          background:
+            'linear-gradient(148deg, rgba(255,255,255,0.34) 0%, rgba(255,228,242,0.14) 36%, rgba(255,255,255,0.06) 64%, rgba(255,255,255,0.28) 100%)',
+          backdropFilter: 'blur(4px) saturate(135%)',
+          WebkitBackdropFilter: 'blur(4px) saturate(135%)',
+          boxShadow:
+            'inset 0 2px 3px rgba(255,255,255,0.95), inset 0 -2px 5px rgba(255,46,147,0.18), inset 1.5px 0 3px rgba(255,255,255,0.65), inset -1.5px 0 3px rgba(255,255,255,0.45), 0 14px 36px rgba(31,15,30,0.10)',
+        }}
+      >
+        {/* Crisp top-edge glass bevel reflection */}
+        <div
+          className="absolute inset-x-5 top-0 h-[1.5px] rounded-full"
+          style={{
+            background:
+              'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.98) 50%, rgba(255,255,255,0) 100%)',
+          }}
+        />
+      </div>
+
+      {/* 2. Top Contactless Indicator Zone */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: -12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={
           shouldReduceMotion ? { duration: 0 } : { delay: 0.06, duration: 0.42, ease: EASE_SILK }
         }
-        className="relative z-10 w-full max-w-[390px] mx-auto pt-5 px-5 flex flex-col items-center text-center gap-2.5"
+        className="relative z-10 w-full max-w-[390px] mx-auto pt-7 px-6 flex flex-col items-center text-center gap-2"
       >
         <ContactlessBraceletEmblem shouldReduceMotion={shouldReduceMotion} />
 
-        <p className="font-brand-tagline text-[17px] font-semibold tracking-[-0.015em] text-[#1F0F1E] px-3.5 py-1 rounded-full bg-white/55 backdrop-blur-sm border border-white/75 shadow-[0_4px_14px_rgba(31,15,30,0.08)]">
+        <p className="font-brand-tagline text-[17px] font-semibold tracking-[-0.015em] text-[#1F0F1E] drop-shadow-[0_1px_8px_rgba(255,255,255,0.85)]">
           {topPrompt}
         </p>
       </motion.div>
 
-      {/* 3. Center `.glass-panel` Brand & Instructions Card (matching `distribucion.png`) */}
+      {/* 3. Minimal Center Copy directly on the glass (no card, no badges, no logo) */}
       <motion.div
-        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.95, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
+        initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
         transition={
           shouldReduceMotion ? { duration: 0 } : { delay: 0.12, duration: 0.44, ease: EASE_SILK }
         }
-        className="relative z-10 w-full max-w-[350px] mx-auto px-5 my-auto"
+        className="relative z-10 w-full max-w-[300px] mx-auto px-6 my-auto text-center space-y-2.5"
       >
-        <div className="glass-panel rounded-[28px] bg-white/72 border border-white/88 shadow-[0_20px_44px_rgba(31,15,30,0.13)] px-6 py-6 text-center space-y-4">
-          {/* LazUs Brand Lockup (Liquid Heart Icon + Wordmark) */}
-          <div className="flex flex-col items-center gap-2">
-            <div className="w-13 h-13 rounded-2xl overflow-hidden border border-white/90 bg-white/85 shadow-[0_8px_20px_rgba(255,46,147,0.18)] flex items-center justify-center">
-              <img
-                src={lazusLogo}
-                alt=""
-                aria-hidden="true"
-                decoding="async"
-                className="w-full h-full object-cover pointer-events-none"
-              />
-            </div>
-            <img
-              src={lazusWordmark}
-              alt="LazUs"
-              decoding="async"
-              className="h-[26px] w-auto object-contain opacity-95 drop-shadow-[0_4px_10px_rgba(24,24,27,0.12)] pointer-events-none"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <h2 className="font-brand-tagline text-[21px] font-semibold tracking-tight text-[#1F0F1E]">
-              {title}
-            </h2>
-            <p className="font-ui-soft text-[14px] leading-relaxed text-[#2A1829]/82">
-              {instruction}
-            </p>
-          </div>
-
-          <div className="pt-1">
-            <span className="inline-block rounded-full bg-[#FFE4F2]/75 border border-[#FF62B0]/25 px-3 py-1 text-[11.5px] font-medium text-[#7A2856]">
-              En algunos Android el lector está al centro trasero
-            </span>
-          </div>
-        </div>
+        <h2 className="font-brand-tagline text-[24px] font-semibold tracking-tight text-[#1F0F1E] drop-shadow-[0_1px_10px_rgba(255,255,255,0.7)]">
+          {title}
+        </h2>
+        <p className="font-ui-soft text-[14.5px] leading-relaxed text-[#2A1829]/82">
+          {instruction}
+        </p>
       </motion.div>
 
       {/* 4. Bottom Close (`✕`) & Discreet Secondary Fallback Links */}
@@ -321,13 +318,13 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
         transition={
           shouldReduceMotion ? { duration: 0 } : { delay: 0.18, duration: 0.4, ease: EASE_SILK }
         }
-        className="relative z-10 w-full max-w-[390px] mx-auto pb-6 px-5 flex flex-col items-center gap-3 text-center"
+        className="relative z-10 w-full max-w-[390px] mx-auto pb-7 px-6 flex flex-col items-center gap-3 text-center"
       >
         <button
           type="button"
           onClick={onClose}
           aria-label="Cerrar lector NFC y volver"
-          className="w-12 h-12 rounded-full bg-white/68 hover:bg-white/90 backdrop-blur-md border border-white/88 shadow-[0_10px_24px_rgba(31,15,30,0.14)] flex items-center justify-center text-[#1F0F1E] active:scale-95 transition-all cursor-pointer"
+          className="w-12 h-12 rounded-full bg-white/55 hover:bg-white/80 backdrop-blur-md border border-white/90 shadow-[inset_0_1px_2px_rgba(255,255,255,0.95),0_10px_24px_rgba(31,15,30,0.12)] flex items-center justify-center text-[#1F0F1E] active:scale-95 transition-all cursor-pointer"
         >
           <X className="w-5 h-5" strokeWidth={2.2} />
         </button>

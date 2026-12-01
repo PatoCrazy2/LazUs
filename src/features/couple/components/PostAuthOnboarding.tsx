@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import lazusWordmark from '../../../assets/lazus-wordmark.webp'
 import { LiquidChromeText } from '../../../components/ui/LiquidChromeText'
+import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
 import { LiquidSilkBackground } from '../../../components/ui/LiquidSilkBackground'
 import { requestGyroscopePermissionFromGesture } from '../hooks/useViscousGyroscope'
 import { NfcTapToPayRadar } from './NfcTapToPayRadar'
@@ -240,7 +241,8 @@ export function PostAuthOnboarding({
               transition={{ duration: 0.32, ease: 'easeOut' }}
               className="flex-1 flex flex-col justify-between py-6"
             >
-              <div className="liquid-crystal-card my-auto rounded-[32px] px-6 py-7 text-center space-y-5">
+              <LiquidCrystalCard radius={34} className="my-auto px-6 py-8 text-center">
+                <div className="space-y-5">
                 <div className="liquid-crystal-tile w-[68px] h-[68px] mx-auto rounded-[20px] flex items-center justify-center">
                   {effectiveStep === 'step_bracelet' ? (
                     <ContactlessWavesIcon className="w-9 h-9 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]" />
@@ -314,7 +316,8 @@ export function PostAuthOnboarding({
                     </span>
                   </button>
                 )}
-              </div>
+                </div>
+              </LiquidCrystalCard>
 
               {/* Secondary discreet link reserved for step 1+ */}
               <div className="pt-4 pb-2 flex flex-col items-center gap-2 text-center">
