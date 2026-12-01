@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { KeyRound, Sparkles } from 'lucide-react'
+import { KeyRound, ShoppingBag, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import lazusWordmark from '../../../assets/lazus-wordmark.webp'
@@ -62,6 +62,8 @@ export interface PostAuthOnboardingProps {
 }
 
 const EASE_SILK = [0.22, 1, 0.36, 1] as const
+const BRACELET_STORE_URL =
+  import.meta.env.VITE_BRACELET_STORE_URL || 'https://lazus.app/pulseras'
 
 /**
  * Post-Auth Onboarding Orchestrator mounted on `/` over the persistent
@@ -263,7 +265,7 @@ export function PostAuthOnboarding({
                   </h1>
                   <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[280px] mx-auto">
                     {effectiveStep === 'step_bracelet'
-                      ? 'Activa tu pulsera física LazUs acercándola a tu teléfono o ingresa un código digital si aún no la tienes a la mano.'
+                      ? 'Activa tu pulsera física LazUs acercándola a tu teléfono para empezar.'
                       : 'Acerca tu teléfono a la pulsera de tu pareja o comparte un código digital para unir su espacio.'}
                   </p>
                 </div>
@@ -288,14 +290,15 @@ export function PostAuthOnboarding({
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={onOpenDigitalCode}
+                    <a
+                      href={BRACELET_STORE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <KeyRound className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
-                      <span>Usar código digital</span>
-                    </button>
+                      <ShoppingBag className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
+                      <span>Conseguir pulsera</span>
+                    </a>
                   </div>
                 ) : (
                   <button
