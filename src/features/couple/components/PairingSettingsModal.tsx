@@ -224,11 +224,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                         decoding="async"
                         className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
                       />
-                      <span
-                        className={`relative z-10 flex items-center gap-2 transition-opacity ${
-                          inputCode.trim() ? 'opacity-100' : 'opacity-65'
-                        }`}
-                      >
+                      <span className="relative z-10 flex items-center gap-2">
                         <span>Unirme</span>
                         <ArrowRight className="w-4 h-4" strokeWidth={2.3} />
                       </span>
