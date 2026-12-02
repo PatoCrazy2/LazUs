@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { memo, useId } from 'react'
+import bgVincularPulsera from '../../../assets/bg-vincular-pulsera.webp'
 import { useViscousGyroscope } from '../hooks/useViscousGyroscope'
 import { ViscousGlitterCrown } from './ViscousGlitterCrown'
 
@@ -151,19 +152,14 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.32, ease: EASE_SILK }}
       style={{
-        background: 'linear-gradient(180deg, #FFD2EA 0%, #FFEBF5 48%, #FFF9FC 100%)',
+        backgroundColor: '#FFEBF5',
+        backgroundImage: `url(${bgVincularPulsera})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
       }}
       className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pt-safe pb-safe select-none text-[#1D0E1B]"
     >
-      {/* Subtle rose-pink caustic aura behind the top crystal visor */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0"
-        style={{
-          background:
-            'radial-gradient(85% 42% at 50% 16%, rgba(255, 110, 185, 0.24) 0%, rgba(255, 175, 220, 0.08) 55%, rgba(255, 249, 252, 0) 100%)',
-        }}
-      />
 
       {/* 1. Top Full-Width Crystal Visor (~34%) snug near the top NFC frame */}
       <motion.div
