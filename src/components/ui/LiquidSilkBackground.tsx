@@ -7,13 +7,12 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react'
-import authLiquidBgDesktop from '../../assets/auth-liquid-bg-desktop.webp'
-import authLiquidBgMobile from '../../assets/auth-liquid-bg.webp'
 import {
   liquidSilkBackdropStore,
   SILK_EPOCH_MS,
   type LiquidSilkBackdropSnapshot,
 } from '../../lib/liquidSilkBackdropStore'
+import { LIQUID_SILK_AMBIENT_GLSL } from '../../lib/liquidSilkShader'
 
 export interface LiquidSilkBackgroundProps {
   pulseActive?: boolean
@@ -35,54 +34,25 @@ const VERTEX_SHADER_SOURCE = `
 `
 
 const FRAGMENT_SHADER_SOURCE = `
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+  precision highp float;
+  #else
   precision mediump float;
+  #endif
 
-  uniform sampler2D u_texture;
   uniform float u_time;
   uniform vec2 u_resolution;
-  uniform vec2 u_imgSize;
   uniform float u_intensity;
 
   varying vec2 v_uv;
 
+  ${LIQUID_SILK_AMBIENT_GLSL}
+
   void main() {
-    // Compute object-fit: cover UVs so the texture never stretches on mobile or desktop
-    float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
-    float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
-
-    vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
-    if (screenAspect > imgAspect) {
-      float scale = imgAspect / screenAspect;
-      uv.y = (uv.y - 0.5) * scale + 0.5;
-    } else {
-      float scale = screenAspect / imgAspect;
-      uv.x = (uv.x - 0.5) * scale + 0.5;
-    }
-
-    // Slight overscan (1.10x) so wave displacement never hits texture borders
-    uv = (uv - 0.5) / 1.10 + 0.5;
-
-    float t = u_time;
-
-    // Slow, viscous, wide-wave liquid glass flow (serene silk folds, not choppy water)
-    float w1 = sin(uv.y * 2.6 + t * 0.34 + cos(uv.x * 2.1 - t * 0.22));
-    float w2 = cos(uv.x * 2.3 - t * 0.28 + sin(uv.y * 2.4 + t * 0.20));
-    float w3 = sin((uv.x * 0.7 + uv.y * 0.9) * 3.1 - t * 0.40);
-
-    vec2 ripple = vec2(
-      w1 * 0.018 + w3 * 0.008,
-      w2 * 0.018 - w3 * 0.007
-    ) * u_intensity;
-
-    vec2 warpedUv = clamp(uv + ripple, 0.002, 0.998);
-    vec4 color = texture2D(u_texture, warpedUv);
-
-    // Soft crystalline specular sheen gliding slowly along the wide liquid-glass crests
-    float crest = (w1 * 0.45 + w2 * 0.35 + w3 * 0.20) * 0.5 + 0.5;
-    float sheen = smoothstep(0.68, 1.0, crest) * 0.06 * u_intensity;
-    color.rgb = min(color.rgb + vec3(sheen), vec3(1.0));
-
-    gl_FragColor = vec4(color.rgb, 1.0);
+    // Top-down screen UV matching CSS & LiquidCrystalCard coordinate space
+    vec2 screenUv = vec2(v_uv.x, 1.0 - v_uv.y);
+    vec3 color = sampleAmbientLiquidSilk(screenUv, u_resolution, u_time, u_intensity);
+    gl_FragColor = vec4(color, 1.0);
   }
 `
 
@@ -98,19 +68,15 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   return shader
 }
 
-function getOrientationAsset(): string {
-  if (typeof window === 'undefined') return authLiquidBgMobile
-  return window.innerWidth > window.innerHeight ? authLiquidBgDesktop : authLiquidBgMobile
-}
-
 const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
   isMounted: false,
   pulseActive: false,
 }
 
 /**
- * Internal WebGL canvas renderer for the liquid silk waves.
- * Uses a ref for `pulseActive` so toggling pulse intensity never tears down the WebGL context.
+ * Internal 100% procedural WebGL canvas renderer for the pearl-pink liquid satin backdrop.
+ * Zero raster textures — boots on frame 0 synchronized with `SILK_EPOCH_MS`, and uses a ref
+ * for `pulseActive` so toggling pulse intensity never tears down the WebGL context.
  */
 const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
   function LiquidSilkCanvasLayer({ pulseActive = false }) {
@@ -148,7 +114,11 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       if (!vertexShader || !fragmentShader) return
 
       const program = gl.createProgram()
-      if (!program) return
+      if (!program) {
+        gl.deleteShader(vertexShader)
+        gl.deleteShader(fragmentShader)
+        return
+      }
 
       gl.attachShader(program, vertexShader)
       gl.attachShader(program, fragmentShader)
@@ -177,24 +147,15 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
 
       const uTime = gl.getUniformLocation(program, 'u_time')
       const uResolution = gl.getUniformLocation(program, 'u_resolution')
-      const uImgSize = gl.getUniformLocation(program, 'u_imgSize')
       const uIntensity = gl.getUniformLocation(program, 'u_intensity')
-
-      const texture = gl.createTexture()
-      gl.bindTexture(gl.TEXTURE_2D, texture)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
 
       let rafId = 0
       let isDisposed = false
       let isPaused = document.hidden
-      let hasStartedLoop = false
-      let currentSrc = ''
 
       const resize = () => {
         if (!canvas || isDisposed) return
+        // Match NFC visor 2.0x Retina DPR so fine specular silk ribbons stay razor-sharp
         const dpr = Math.min(window.devicePixelRatio || 1, 2)
         const width = Math.max(1, Math.floor(window.innerWidth * dpr))
         const height = Math.max(1, Math.floor(window.innerHeight * dpr))
@@ -210,46 +171,20 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         if (isDisposed || isPaused) return
         const elapsed = (now - SILK_EPOCH_MS) * 0.001
         gl.uniform1f(uTime, elapsed)
-        gl.uniform1f(uIntensity, pulseRef.current ? 1.25 : 1.0)
+        gl.uniform1f(uIntensity, pulseRef.current ? 1.2 : 1.0)
         gl.drawArrays(gl.TRIANGLES, 0, 6)
         rafId = window.requestAnimationFrame(renderFrame)
       }
 
-      const loadTextureForCurrentOrientation = () => {
-        const targetSrc = getOrientationAsset()
-        if (targetSrc === currentSrc) return
-        currentSrc = targetSrc
-
-        const image = new Image()
-        image.decoding = 'async'
-        image.onload = () => {
-          if (isDisposed || currentSrc !== targetSrc) return
-          const imgWidth = image.naturalWidth || 941
-          const imgHeight = image.naturalHeight || 1672
-          gl.bindTexture(gl.TEXTURE_2D, texture)
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
-          gl.uniform2f(uImgSize, imgWidth, imgHeight)
-          resize()
-
-          if (!hasStartedLoop) {
-            hasStartedLoop = true
-            setIsWebGLReady(true)
-            if (!isPaused) {
-              rafId = window.requestAnimationFrame(renderFrame)
-            }
-          }
-        }
-        image.src = targetSrc
-      }
-
-      const handleResize = () => {
-        resize()
-        loadTextureForCurrentOrientation()
+      resize()
+      setIsWebGLReady(true)
+      if (!isPaused) {
+        rafId = window.requestAnimationFrame(renderFrame)
       }
 
       const handleVisibilityChange = () => {
         isPaused = document.hidden
-        if (!isPaused && !isDisposed && hasStartedLoop) {
+        if (!isPaused && !isDisposed) {
           rafId = window.requestAnimationFrame(renderFrame)
         } else if (rafId) {
           window.cancelAnimationFrame(rafId)
@@ -257,17 +192,14 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         }
       }
 
-      loadTextureForCurrentOrientation()
-
-      window.addEventListener('resize', handleResize, { passive: true })
+      window.addEventListener('resize', resize, { passive: true })
       document.addEventListener('visibilitychange', handleVisibilityChange)
 
       return () => {
         isDisposed = true
         if (rafId) window.cancelAnimationFrame(rafId)
-        window.removeEventListener('resize', handleResize)
+        window.removeEventListener('resize', resize)
         document.removeEventListener('visibilitychange', handleVisibilityChange)
-        gl.deleteTexture(texture)
         gl.deleteBuffer(positionBuffer)
         gl.deleteProgram(program)
         gl.deleteShader(vertexShader)
@@ -279,23 +211,16 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       <div
         aria-hidden="true"
         data-testid="liquid-silk-backdrop"
-        className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden bg-[#FF9ED2]"
+        style={{
+          background:
+            'radial-gradient(75% 60% at 22% 24%, rgba(255, 242, 250, 0.92) 0%, rgba(255, 186, 226, 0.68) 46%, rgba(244, 89, 177, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(255, 232, 246, 0.88) 0%, rgba(255, 146, 208, 0.58) 52%, rgba(244, 89, 177, 0) 100%), linear-gradient(145deg, #FF9ED6 0%, #F45EB3 52%, #FFB8E2 100%)',
+        }}
+        className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden"
       >
-        {/* Instant frame-0 & reduced-motion responsive fallback */}
-        <picture>
-          <source media="(orientation: landscape)" srcSet={authLiquidBgDesktop} />
-          <img
-            src={authLiquidBgMobile}
-            alt=""
-            decoding="async"
-            className="absolute inset-0 w-full h-full object-cover object-center"
-          />
-        </picture>
-
-        {/* Real-time GPU liquid silk wave shader */}
+        {/* Real-time 100% procedural GPU liquid silk wave shader */}
         <canvas
           ref={canvasRef}
-          className={`absolute inset-0 w-full h-full block transition-opacity duration-500 ${
+          className={`absolute inset-0 w-full h-full block transition-opacity duration-300 ${
             isWebGLReady ? 'opacity-100' : 'opacity-0'
           }`}
         />

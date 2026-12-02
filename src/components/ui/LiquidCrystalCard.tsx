@@ -1,7 +1,9 @@
 import React, { memo, useEffect, useRef, useState } from 'react'
-import authLiquidBgDesktop from '../../assets/auth-liquid-bg-desktop.webp'
-import authLiquidBgMobile from '../../assets/auth-liquid-bg.webp'
-import { SILK_EPOCH_MS } from '../../lib/liquidSilkBackdropStore'
+import {
+  liquidSilkBackdropStore,
+  SILK_EPOCH_MS,
+} from '../../lib/liquidSilkBackdropStore'
+import { LIQUID_SILK_AMBIENT_GLSL } from '../../lib/liquidSilkShader'
 
 export interface LiquidCrystalCardProps {
   children: React.ReactNode
@@ -12,8 +14,6 @@ export interface LiquidCrystalCardProps {
 
 // Overscan around the card so diffused rose-plum drop shadow never clips
 const CARD_BLEED_PX = 30
-const POT_TEX_W = 512
-const POT_TEX_H = 1024
 
 const VERTEX_SHADER_SOURCE = `
   attribute vec2 a_position;
@@ -23,79 +23,43 @@ const VERTEX_SHADER_SOURCE = `
 `
 
 const FRAGMENT_SHADER_SOURCE = `
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
   precision highp float;
+  #else
+  precision mediump float;
+  #endif
 
-  uniform sampler2D u_silkTex;
   uniform vec2 u_canvasCss;
   uniform float u_dpr;
   uniform float u_bleed;
   uniform vec2 u_cardSize;
   uniform vec4 u_cardRect;
   uniform vec2 u_viewport;
-  uniform vec2 u_imgAspectVec;
   uniform float u_radius;
   uniform float u_time;
+  uniform float u_intensity;
+
+  ${LIQUID_SILK_AMBIENT_GLSL}
 
   float sdRoundedBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + vec2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
   }
 
-  // Exact live wave field synchronized with LiquidSilkBackground.tsx
-  vec3 sampleLiveSilk(vec2 screenUv, float mipBias) {
-    float screenAspect = u_viewport.x / max(u_viewport.y, 1.0);
-    float imgAspect = u_imgAspectVec.x / max(u_imgAspectVec.y, 1.0);
-
-    vec2 uv = clamp(screenUv, 0.0, 1.0);
-    if (screenAspect > imgAspect) {
-      float scale = imgAspect / screenAspect;
-      uv.y = (uv.y - 0.5) * scale + 0.5;
-    } else {
-      float scale = screenAspect / imgAspect;
-      uv.x = (uv.x - 0.5) * scale + 0.5;
-    }
-
-    uv = (uv - 0.5) / 1.10 + 0.5;
-
-    float t = u_time;
-    float w1 = sin(uv.y * 2.6 + t * 0.34 + cos(uv.x * 2.1 - t * 0.22));
-    float w2 = cos(uv.x * 2.3 - t * 0.28 + sin(uv.y * 2.4 + t * 0.20));
-    float w3 = sin((uv.x * 0.7 + uv.y * 0.9) * 3.1 - t * 0.40);
-
-    vec2 ripple = vec2(
-      w1 * 0.018 + w3 * 0.008,
-      w2 * 0.018 - w3 * 0.007
-    );
-
-    vec2 warpedUv = clamp(uv + ripple, 0.002, 0.998);
-    vec3 col = texture2D(u_silkTex, warpedUv, mipBias).rgb;
-
-    float crest = (w1 * 0.45 + w2 * 0.35 + w3 * 0.20) * 0.5 + 0.5;
-    float sheen = smoothstep(0.68, 1.0, crest) * 0.055;
-    return min(col + vec3(sheen), vec3(1.0));
-  }
-
-  // Light, crystalline 9-tap optical polish (near-clear glass center with silky micro-diffusion)
-  vec3 sampleClearCrystalSilk(vec2 centerUv, float radiusPx, float mipBias) {
+  // Light 5-tap crystalline optical polish in the card center; razor-sharp inside the 22px bevel
+  vec3 sampleClearCrystalSilk(vec2 centerUv, float radiusPx) {
+    vec3 centerCol = sampleAmbientLiquidSilk(centerUv, u_viewport, u_time, u_intensity);
     if (radiusPx <= 1.5) {
-      return sampleLiveSilk(centerUv, mipBias);
+      return centerCol;
     }
 
-    vec2 invVp = 1.0 / max(u_viewport, vec2(1.0));
-    vec3 acc = sampleLiveSilk(centerUv, mipBias) * 0.28;
-    float totalW = 0.28;
-
-    for (int i = 1; i <= 8; i++) {
-      float fi = float(i);
-      float rNorm = sqrt(fi / 8.5);
-      float theta = fi * 2.39996323;
-      vec2 offset = vec2(cos(theta), sin(theta)) * (rNorm * radiusPx) * invVp;
-      float w = 1.0 - rNorm * 0.35;
-      acc += sampleLiveSilk(centerUv + offset, mipBias) * w;
-      totalW += w;
-    }
-
-    return acc / totalW;
+    vec2 off = (vec2(radiusPx) / max(u_viewport, vec2(1.0))) * 0.75;
+    vec3 acc = centerCol * 0.44;
+    acc += sampleAmbientLiquidSilk(centerUv + vec2(off.x, off.y), u_viewport, u_time, u_intensity) * 0.14;
+    acc += sampleAmbientLiquidSilk(centerUv + vec2(-off.x, off.y), u_viewport, u_time, u_intensity) * 0.14;
+    acc += sampleAmbientLiquidSilk(centerUv + vec2(off.x, -off.y), u_viewport, u_time, u_intensity) * 0.14;
+    acc += sampleAmbientLiquidSilk(centerUv + vec2(-off.x, -off.y), u_viewport, u_time, u_intensity) * 0.14;
+    return acc;
   }
 
   void main() {
@@ -150,56 +114,51 @@ const FRAGMENT_SHADER_SOURCE = `
     vec2 refractPx = -N.xy * (48.0 * rimLensCurve + 5.0);
     vec2 refractUv = refractPx / max(u_viewport, vec2(1.0));
 
-    // Near-clear glass interior (~4.5px micro-blur), razor-sharp (1.0px) inside the refractive bevel
-    float blurPx = mix(1.0, 4.5, smoothstep(0.0, 0.85, u));
-    float mipBias = mix(0.0, 0.65, smoothstep(0.0, 0.85, u));
-
-    vec3 bg = sampleClearCrystalSilk(baseScreenUv + refractUv, blurPx, mipBias);
+    // Near-clear glass interior (~3.8px micro-blur), razor-sharp (1.0px) inside the refractive bevel
+    float blurPx = mix(1.0, 3.8, smoothstep(0.0, 0.85, u));
+    vec3 bg = sampleClearCrystalSilk(baseScreenUv + refractUv, blurPx);
 
     // Subtle prism chromatic dispersion right inside the curved glass bevel
     float prismAmt = (1.0 - u) * 0.16;
     if (prismAmt > 0.006) {
-      float rCh = sampleLiveSilk(baseScreenUv + refractUv * (1.0 - prismAmt), 0.0).r;
-      float bCh = sampleLiveSilk(baseScreenUv + refractUv * (1.0 + prismAmt), 0.0).b;
-      bg.r = mix(bg.r, rCh, (1.0 - u) * 0.50);
-      bg.b = mix(bg.b, bCh, (1.0 - u) * 0.50);
+      float rCh = sampleAmbientSilkBase(baseScreenUv + refractUv * (1.0 - prismAmt), u_viewport, u_time, u_intensity).r;
+      float bCh = sampleAmbientSilkBase(baseScreenUv + refractUv * (1.0 + prismAmt), u_viewport, u_time, u_intensity).b;
+      bg.r = mix(bg.r, rCh, (1.0 - u) * 0.45);
+      bg.b = mix(bg.b, bCh, (1.0 - u) * 0.45);
     }
 
-    // Minimal crystalline rose tint (keeps center ultra-transparent & vibrant, zero center sheen)
-    // Only compresses extreme >0.84 background whites slightly so wet white rim highlights gleam!
-    float bgLuma = dot(bg, vec3(0.299, 0.587, 0.114));
-    bg = mix(bg, vec3(0.97, 0.75, 0.88), smoothstep(0.80, 1.0, bgLuma) * 0.28);
-    vec3 glassColor = mix(bg, vec3(1.0, 0.83, 0.92), 0.075);
+    // Soft crystalline cushion tint inside card so dark plum typography stays ultra-legible
+    vec3 glassColor = mix(bg, vec3(1.0, 0.90, 0.96), 0.18);
 
-    // Subtle internal-reflection rose thickness crease (~4.6px inside edge) so rim thickness reads clearly
+    // Subtle internal-reflection rose thickness crease (~4.6px inside edge)
     float rimGroove = exp(-pow((inward - 4.6) / 2.6, 2.0));
-    glassColor = mix(glassColor, vec3(0.82, 0.39, 0.66), rimGroove * 0.22);
+    glassColor = mix(glassColor, vec3(0.84, 0.24, 0.58), rimGroove * 0.22);
 
-    // Dual-lobe "wet crystal" BRDF concentrated strictly on the top-left & bottom curved lips:
-    // 1. Top-left corner & upper curved lip
+    // Dual-lobe "wet crystal" BRDF confined strictly to the 22px curved bevel (zero center wash)
+    float rimMask = pow(1.0 - u, 1.40);
+    float rimCoreMask = pow(1.0 - u, 1.80);
+
     vec3 keyLight = normalize(vec3(-0.50, -0.76, 0.41));
     float ndlTop = max(dot(N, keyLight), 0.0);
-    float wetTopBroad = pow(ndlTop, 6.5) * (1.0 - u * 0.74);
-    float wetTopCore = pow(ndlTop, 22.0) * (1.0 - u * 0.85);
+    float wetTopBroad = pow(ndlTop, 6.0) * rimMask;
+    float wetTopCore = pow(ndlTop, 20.0) * rimCoreMask;
 
-    // 2. Bottom curved lip & bottom-right caustic catchlight
     vec3 rimLight = normalize(vec3(0.32, 0.84, 0.44));
     float ndlBot = max(dot(N, rimLight), 0.0);
-    float wetBotBroad = pow(ndlBot, 6.0) * (1.0 - u * 0.72);
-    float wetBotCore = pow(ndlBot, 20.0) * (1.0 - u * 0.84);
+    float wetBotBroad = pow(ndlBot, 5.5) * rimMask;
+    float wetBotCore = pow(ndlBot, 18.0) * rimCoreMask;
 
-    // 3. Delicate grazing catchlight on opposite corners so all 4 curves feel sculpted
     vec3 sideGlint = normalize(vec3(0.68, -0.52, 0.51));
-    float wetSide = pow(max(dot(N, sideGlint), 0.0), 18.0) * (1.0 - u * 0.88);
+    float wetSide = pow(max(dot(N, sideGlint), 0.0), 16.0) * rimCoreMask;
 
     vec3 wetHighlight =
       vec3(1.0, 0.96, 0.99) * (wetTopBroad * 0.56 + wetBotBroad * 0.50) +
-      vec3(1.0, 1.0, 1.0) * (wetTopCore * 0.72 + wetBotCore * 0.64 + wetSide * 0.30);
+      vec3(1.0, 1.0, 1.0) * (wetTopCore * 0.78 + wetBotCore * 0.68 + wetSide * 0.34);
 
     glassColor += wetHighlight;
 
-    // 4. Crisp, luminous 1.7px outer specular lip hugging the glass contour
-    float razorRim = exp(-pow(inward / 1.65, 1.85));
+    // Crisp, luminous 1.6px outer specular lip hugging the glass contour
+    float razorRim = exp(-pow(inward / 1.55, 1.90));
     float topBottomBoost = 0.68 + 0.32 * abs(outDir.y);
     vec3 outerLipColor = mix(vec3(1.0, 0.90, 0.96), vec3(1.0, 1.0, 1.0), topBottomBoost);
     glassColor = mix(glassColor, outerLipColor, clamp(razorRim * 0.95, 0.0, 0.97));
@@ -231,26 +190,10 @@ function compileShader(
   return shader
 }
 
-function getOrientationAsset(): string {
-  if (typeof window === 'undefined') return authLiquidBgMobile
-  return window.innerWidth > window.innerHeight ? authLiquidBgDesktop : authLiquidBgMobile
-}
-
-function buildPotMipSource(img: HTMLImageElement): HTMLCanvasElement | HTMLImageElement {
-  if (typeof document === 'undefined') return img
-  const offscreen = document.createElement('canvas')
-  offscreen.width = POT_TEX_W
-  offscreen.height = POT_TEX_H
-  const ctx = offscreen.getContext('2d')
-  if (!ctx) return img
-  ctx.drawImage(img, 0, 0, POT_TEX_W, POT_TEX_H)
-  return offscreen
-}
-
 /**
- * Real-time 3D WebGL SDF Optical Liquid Crystal Card (`vincula-screen.png` aesthetic).
- * Near-clear crystal interior (~4.5px micro-polish), strong 22px curved lens edge refraction,
- * clean reflection-free center, and intense wet specular highlights on top-left & bottom curves.
+ * Real-time 3D WebGL SDF Optical Liquid Crystal Card synchronized via `SILK_EPOCH_MS`
+ * with the procedural `LiquidSilkBackground` (`LIQUID_SILK_AMBIENT_GLSL`).
+ * Zero image textures — boots instantaneously on frame 0 with 22px curved lens edge refraction.
  */
 export const LiquidCrystalCard = memo(function LiquidCrystalCard({
   children,
@@ -326,21 +269,13 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
     const uCardSize = gl.getUniformLocation(program, 'u_cardSize')
     const uCardRect = gl.getUniformLocation(program, 'u_cardRect')
     const uViewport = gl.getUniformLocation(program, 'u_viewport')
-    const uImgAspectVec = gl.getUniformLocation(program, 'u_imgAspectVec')
     const uRadius = gl.getUniformLocation(program, 'u_radius')
     const uTime = gl.getUniformLocation(program, 'u_time')
-
-    const texture = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    const uIntensity = gl.getUniformLocation(program, 'u_intensity')
 
     let rafId = 0
     let isDisposed = false
     let isPaused = document.hidden
-    let hasStartedLoop = false
-    let currentSrc = ''
 
     const syncGeometryAndDraw = (now: number) => {
       if (isDisposed || isPaused) return
@@ -361,6 +296,7 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
       }
 
       const elapsed = (now - SILK_EPOCH_MS) * 0.001
+      const { pulseActive } = liquidSilkBackdropStore.getSnapshot()
 
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -376,49 +312,15 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
       )
       gl.uniform1f(uRadius, radius)
       gl.uniform1f(uTime, elapsed)
+      gl.uniform1f(uIntensity, pulseActive ? 1.2 : 1.0)
 
       gl.drawArrays(gl.TRIANGLES, 0, 6)
       rafId = window.requestAnimationFrame(syncGeometryAndDraw)
     }
 
-    const loadSilkTexture = () => {
-      const targetSrc = getOrientationAsset()
-      if (targetSrc === currentSrc) return
-      currentSrc = targetSrc
-
-      const img = new Image()
-      img.decoding = 'async'
-      img.onload = () => {
-        if (isDisposed || currentSrc !== targetSrc) return
-        const potSource = buildPotMipSource(img)
-        gl.bindTexture(gl.TEXTURE_2D, texture)
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, potSource)
-        if (potSource instanceof HTMLCanvasElement) {
-          gl.generateMipmap(gl.TEXTURE_2D)
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-        } else {
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-        }
-        gl.uniform2f(uImgAspectVec, img.naturalWidth || 941, img.naturalHeight || 1672)
-
-        if (!hasStartedLoop) {
-          hasStartedLoop = true
-          setIsWebGLReady(true)
-          if (!isPaused) {
-            rafId = window.requestAnimationFrame(syncGeometryAndDraw)
-          }
-        }
-      }
-      img.src = targetSrc
-    }
-
-    const handleWindowResize = () => {
-      loadSilkTexture()
-    }
-
     const handleVisibilityChange = () => {
       isPaused = document.hidden
-      if (!isPaused && !isDisposed && hasStartedLoop) {
+      if (!isPaused && !isDisposed) {
         rafId = window.requestAnimationFrame(syncGeometryAndDraw)
       } else if (rafId) {
         window.cancelAnimationFrame(rafId)
@@ -426,16 +328,16 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
       }
     }
 
-    loadSilkTexture()
-    window.addEventListener('resize', handleWindowResize, { passive: true })
+    setIsWebGLReady(true)
+    if (!isPaused) {
+      rafId = window.requestAnimationFrame(syncGeometryAndDraw)
+    }
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
       isDisposed = true
       if (rafId) window.cancelAnimationFrame(rafId)
-      window.removeEventListener('resize', handleWindowResize)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
-      gl.deleteTexture(texture)
       gl.deleteBuffer(positionBuffer)
       gl.deleteProgram(program)
       gl.deleteShader(vertexShader)
