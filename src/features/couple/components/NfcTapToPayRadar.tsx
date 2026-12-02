@@ -24,60 +24,54 @@ interface ContactlessBraceletEmblemProps {
 }
 
 /**
- * Vector recreation of `desing-refs/tap-to-pay/Contactless Payment with Fitness Band.png`
- * floating directly without any pill or badge container.
+ * Minimalist pure-white contactless NFC emblem:
+ * clean smartphone top silhouette, 3 sequential wave arcs, and a simple
+ * bracelet capsule gently approaching the top edge.
  */
 function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEmblemProps) {
   const phoneFadeId = useId()
 
   return (
-    <div className="relative inline-flex items-center justify-center drop-shadow-[0_4px_14px_rgba(255,255,255,0.65)]">
+    <div className="relative inline-flex items-center justify-center drop-shadow-[0_2px_12px_rgba(255,255,255,0.45)]">
       <svg
-        viewBox="0 0 156 108"
-        className="w-[118px] h-[82px] overflow-visible"
+        viewBox="0 0 144 96"
+        className="w-[116px] h-[78px] overflow-visible"
         fill="none"
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id={phoneFadeId} x1="48" y1="42" x2="42" y2="106" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#1F0F1E" stopOpacity="1" />
-            <stop offset="76%" stopColor="#1F0F1E" stopOpacity="0.88" />
-            <stop offset="100%" stopColor="#1F0F1E" stopOpacity="0" />
+          <linearGradient id={phoneFadeId} x1="48" y1="32" x2="44" y2="92" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
+            <stop offset="72%" stopColor="#FFFFFF" stopOpacity="0.82" />
+            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
           </linearGradient>
         </defs>
 
-        {/* Top bezel of smartphone */}
-        <g transform="rotate(-6 52 78)">
+        {/* Minimalist smartphone top bezel */}
+        <g transform="rotate(-6 50 68)">
           <path
-            d="M20 104 L24 58 C25.2 46.8 33.8 39 45 39 L74 39 C85.2 39 93.8 46.8 95 58 L91 104"
+            d="M22 92 L25.5 48 C26.6 37.5 34.8 30 45.5 30 L72.5 30 C83.2 30 91.4 37.5 92.5 48 L89 92"
             stroke={`url(#${phoneFadeId})`}
-            strokeWidth="3.2"
-            strokeLinecap="round"
-          />
-          <path
-            d="M25.5 103 L29.2 59.5 C30 50.8 36.6 44.5 45.4 44.5 L73.6 44.5 C82.4 44.5 89 50.8 89.8 59.5 L86.2 103"
-            stroke={`url(#${phoneFadeId})`}
-            strokeWidth="2.1"
+            strokeWidth="2.5"
             strokeLinecap="round"
           />
 
-          {/* 4 Concentric Contactless NFC Wave Arcs */}
+          {/* 3 Concentric Contactless NFC Wave Arcs */}
           {[
-            { d: 'M46 79 C49.5 75.5 49.5 69.5 46 66', delay: 0 },
-            { d: 'M52.5 83 C58 77.2 58 67.8 52.5 62', delay: 0.22 },
-            { d: 'M59 87 C66.8 78.8 66.8 66.2 59 58', delay: 0.44 },
-            { d: 'M65.5 91 C75.5 80.5 75.5 64.5 65.5 54', delay: 0.66 },
+            { d: 'M46 68 C49.4 64.5 49.4 58.5 46 55', delay: 0 },
+            { d: 'M52.5 72 C57.8 66.2 57.8 56.8 52.5 51', delay: 0.24 },
+            { d: 'M59 76 C66.4 68 66.4 55 59 47', delay: 0.48 },
           ].map((arc, idx) => (
             <motion.path
               key={idx}
               d={arc.d}
-              stroke={idx >= 2 ? '#D81B7A' : '#1F0F1E'}
-              strokeWidth="3.1"
+              stroke="#FFFFFF"
+              strokeWidth="2.4"
               strokeLinecap="round"
               animate={
                 shouldReduceMotion
-                  ? { opacity: 0.92 }
-                  : { opacity: [0.32, 1, 0.32] }
+                  ? { opacity: 0.9 }
+                  : { opacity: [0.28, 1, 0.28] }
               }
               transition={
                 shouldReduceMotion
@@ -93,55 +87,12 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
           ))}
         </g>
 
-        {/* 3 Proximity Tap Spark Lines */}
-        <motion.g
-          animate={
-            shouldReduceMotion
-              ? { opacity: 0.9 }
-              : { opacity: [0.25, 1, 0.25], scale: [0.94, 1.04, 0.94] }
-          }
-          transition={
-            shouldReduceMotion
-              ? undefined
-              : { duration: 2.6, repeat: Infinity, ease: 'easeInOut' }
-          }
-          style={{ transformOrigin: '68px 34px' }}
-        >
-          <line
-            x1="56"
-            y1="34"
-            x2="64"
-            y2="34"
-            stroke="#D81B7A"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-          />
-          <line
-            x1="59.5"
-            y1="25.5"
-            x2="66.5"
-            y2="29.5"
-            stroke="#1F0F1E"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-          />
-          <line
-            x1="66.5"
-            y1="19"
-            x2="70.5"
-            y2="26.2"
-            stroke="#D81B7A"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-          />
-        </motion.g>
-
-        {/* Approaching LazUs NFC Bracelet */}
+        {/* Minimalist approaching bracelet capsule (pure white, no strap/details) */}
         <motion.g
           animate={
             shouldReduceMotion
               ? { x: 0, y: 0 }
-              : { x: [4.5, -2.5, 4.5], y: [-4, 2.5, -4] }
+              : { x: [5, -3, 5], y: [-4, 2.5, -4] }
           }
           transition={
             shouldReduceMotion
@@ -149,60 +100,26 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
               : { duration: 2.6, repeat: Infinity, ease: 'easeInOut' }
           }
         >
-          <path
-            d="M97 16 C106 4 126 5 133 18 C139 29 133 52 123 67 L111 63 C119 49 124 31 120 22 C117 15 108 14 102 21"
-            fill="rgba(255,255,255,0.75)"
-            stroke="#1F0F1E"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {[27, 35, 43, 51].map((cy, idx) => (
-            <circle
-              key={idx}
-              cx={126 - idx * 2.1}
-              cy={cy}
-              r="1.9"
-              fill="#FFFFFF"
-              stroke="#1F0F1E"
-              strokeWidth="1.7"
-            />
-          ))}
-          <path
-            d="M95 57 L114 64 C117 65.5 117.5 70 114.5 72.5 C111.5 75 104 75 97 70"
-            stroke="#1F0F1E"
-            strokeWidth="2.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          <g transform="rotate(22 96 39)">
+          <g transform="rotate(24 103 34)">
             <rect
-              x="81"
-              y="14"
-              width="30"
-              height="50"
-              rx="15"
-              fill="#FFFFFF"
-              stroke="#1F0F1E"
-              strokeWidth="3.1"
+              x="90"
+              y="13"
+              width="26"
+              height="42"
+              rx="13"
+              fill="rgba(255,255,255,0.12)"
+              stroke="#FFFFFF"
+              strokeWidth="2.5"
             />
             <rect
-              x="85.2"
-              y="18.2"
-              width="21.6"
-              height="41.6"
-              rx="10.8"
-              fill="rgba(255, 228, 242, 0.55)"
-              stroke="#1F0F1E"
-              strokeWidth="2"
-            />
-            <path
-              d="M96 45.5 C91.2 42 89.8 37.8 91.6 34.8 C93 32.5 95.2 33.4 96 35.1 C96.8 33.4 99 32.5 100.4 34.8 C102.2 37.8 100.8 42 96 45.5 Z"
-              fill="#FF2E93"
-              stroke="#1F0F1E"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
+              x="95"
+              y="18.5"
+              width="16"
+              height="31"
+              rx="8"
+              stroke="#FFFFFF"
+              strokeOpacity="0.6"
+              strokeWidth="1.4"
             />
           </g>
         </motion.g>
