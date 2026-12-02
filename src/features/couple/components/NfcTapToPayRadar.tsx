@@ -32,7 +32,7 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
   const phoneFadeId = useId()
 
   return (
-    <div className="relative inline-flex items-center justify-center drop-shadow-[0_2px_12px_rgba(255,255,255,0.45)]">
+    <div className="relative inline-flex items-center justify-center drop-shadow-[0_2px_10px_rgba(145,25,90,0.36)]">
       <svg
         viewBox="0 0 144 96"
         className="w-[116px] h-[78px] overflow-visible"
@@ -151,61 +151,49 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.32, ease: EASE_SILK }}
       style={{
-        background: 'linear-gradient(180deg, #5C173C 0%, #2C0C20 48%, #160711 100%)',
+        background: 'linear-gradient(180deg, #FFD2EA 0%, #FFEBF5 48%, #FFF9FC 100%)',
       }}
-      className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pt-safe pb-safe select-none text-white"
+      className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pt-safe pb-safe select-none text-[#1D0E1B]"
     >
-      {/* Subtle magenta aura behind the top crystal visor */}
+      {/* Subtle rose-pink caustic aura behind the top crystal visor */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0"
         style={{
           background:
-            'radial-gradient(85% 40% at 50% 18%, rgba(255, 46, 147, 0.24) 0%, rgba(255, 46, 147, 0.05) 55%, rgba(22, 7, 17, 0) 100%)',
+            'radial-gradient(85% 42% at 50% 16%, rgba(255, 110, 185, 0.24) 0%, rgba(255, 175, 220, 0.08) 55%, rgba(255, 249, 252, 0) 100%)',
         }}
       />
 
-      {/* 1. Top Full-Width Crystal Visor (~34-38%) with Viscous Glitter Crown behind + NFC Indicator */}
+      {/* 1. Top Full-Width Crystal Visor (~34%) snug near the top NFC frame */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: -14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={
           shouldReduceMotion ? { duration: 0 } : { delay: 0.06, duration: 0.44, ease: EASE_SILK }
         }
-        className="relative z-10 w-full px-2.5 sm:px-3 pt-2.5 sm:pt-3"
+        className="relative z-10 w-full px-2.5 sm:px-3 pt-1.5 sm:pt-2"
       >
         <div
           data-testid="nfc-crystal-visor"
-          className="relative w-full min-h-[34dvh] rounded-[34px] overflow-hidden border border-white/40 flex flex-col items-center justify-center text-center px-6 py-7 gap-2.5"
-          style={{
-            background:
-              'linear-gradient(155deg, rgba(255,255,255,0.22) 0%, rgba(255,214,234,0.08) 45%, rgba(255,255,255,0.16) 100%)',
-            boxShadow:
-              'inset 0 2px 3px rgba(255,255,255,0.85), inset 0 -2px 6px rgba(255,46,147,0.25), 0 20px 46px rgba(10,2,8,0.55)',
-          }}
+          className="relative w-full min-h-[34dvh] rounded-[34px] flex flex-col items-center justify-center text-center px-6 py-7 gap-2.5"
         >
-          <ViscousGlitterCrown tiltRef={tiltRef} shouldReduceMotion={shouldReduceMotion} />
-
-          {/* Crisp top-edge specular crystal bevel */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-6 top-0 h-[1.5px] z-10 rounded-full"
-            style={{
-              background:
-                'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0) 100%)',
-            }}
+          <ViscousGlitterCrown
+            tiltRef={tiltRef}
+            shouldReduceMotion={shouldReduceMotion}
+            radius={34}
           />
 
           <div className="relative z-10 flex flex-col items-center gap-2">
             <ContactlessBraceletEmblem shouldReduceMotion={shouldReduceMotion} />
-            <p className="font-brand-tagline text-[17px] font-semibold tracking-[-0.015em] text-white drop-shadow-[0_2px_10px_rgba(20,5,14,0.65)]">
+            <p className="font-brand-tagline text-[17px] font-semibold tracking-[-0.015em] text-white drop-shadow-[0_2px_10px_rgba(145,25,90,0.38)]">
               {topPrompt}
             </p>
           </div>
         </div>
       </motion.div>
 
-      {/* 2. Clean Center Copy over the Deep Rose-Plum Gradient */}
+      {/* 2. Clean Center Copy over the Pastel-Pink Pearl Gradient */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -214,10 +202,10 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
         }
         className="relative z-10 w-full max-w-[290px] mx-auto px-6 my-auto text-center space-y-2.5"
       >
-        <h2 className="font-brand-tagline text-[25px] font-bold tracking-[-0.02em] text-white">
+        <h2 className="font-brand-tagline text-[25px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
           {title}
         </h2>
-        <p className="font-ui-soft text-[14.5px] leading-[1.55] text-white/75">
+        <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/82">
           {instruction}
         </p>
       </motion.div>
@@ -235,7 +223,7 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
           type="button"
           onClick={onClose}
           aria-label="Cerrar lector NFC y volver"
-          className="w-12 h-12 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/35 shadow-[inset_0_1px_2px_rgba(255,255,255,0.45),0_12px_28px_rgba(0,0,0,0.35)] flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer"
+          className="w-12 h-12 rounded-full bg-white/60 hover:bg-white/85 backdrop-blur-md border border-white/90 shadow-[inset_0_1px_2px_rgba(255,255,255,0.95),0_10px_24px_rgba(92,23,60,0.12)] flex items-center justify-center text-[#1D0E1B] active:scale-95 transition-all cursor-pointer"
         >
           <X className="w-5 h-5" strokeWidth={2.2} />
         </button>
@@ -244,12 +232,12 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
           <button
             type="button"
             onClick={onPostpone}
-            className="group inline-flex flex-col items-center gap-1.5 text-[14px] font-medium text-white/75 hover:text-white transition-colors cursor-pointer py-1"
+            className="group inline-flex flex-col items-center gap-1.5 text-[14px] font-medium text-[#4E2340] hover:text-[#1D0E1B] transition-colors cursor-pointer py-1"
           >
             <span>Hacerlo después</span>
             <span
               aria-hidden="true"
-              className="w-full h-[2px] rounded-full bg-gradient-to-r from-[#FF8CC8]/45 via-white/85 to-[#FF8CC8]/45 shadow-[0_1px_8px_rgba(255,140,200,0.45)] group-hover:opacity-100 opacity-80 transition-opacity"
+              className="w-full h-[2px] rounded-full bg-gradient-to-r from-[#FF8CC8]/55 via-white/90 to-[#FF8CC8]/55 shadow-[0_1px_6px_rgba(255,255,255,0.75)] group-hover:opacity-100 opacity-85 transition-opacity"
             />
           </button>
         )}
