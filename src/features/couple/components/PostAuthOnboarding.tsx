@@ -231,7 +231,6 @@ export function PostAuthOnboarding({
             <NfcTapToPayRadar
               key="nfc-radar"
               onClose={() => setIsNfcRadarOpen(false)}
-              onOpenDigitalCode={onOpenDigitalCode}
               onPostpone={onPostpone}
             />
           ) : (

@@ -152,7 +152,7 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     expect(html).not.toContain('Hacerlo después')
   })
 
-  it('renders NfcTapToPayRadar with viscous glitter crown, contactless emblem, glass sheet, and close/fallback controls', async () => {
+  it('renders NfcTapToPayRadar with top crystal visor, viscous glitter crown, contactless emblem, and close/postpone controls without digital code', async () => {
     expect(ViscousGlitterCrown).toBeDefined()
     expect(requiresExplicitGyroscopePermission()).toBe(false)
     await expect(requestGyroscopePermissionFromGesture()).resolves.toBe('unsupported')
@@ -160,17 +160,17 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     const html = renderToStaticMarkup(
       <NfcTapToPayRadar
         onClose={() => {}}
-        onOpenDigitalCode={() => {}}
         onPostpone={() => {}}
       />
     )
     expect(html).toContain('data-testid="nfc-tap-to-pay-radar"')
+    expect(html).toContain('data-testid="nfc-crystal-visor"')
     expect(html).toContain('data-testid="viscous-glitter-crown"')
     expect(html).toContain('Acerca aquí tu pulsera')
     expect(html).toContain('Vincular pulsera')
     expect(html).not.toContain('alt="LazUs"')
     expect(html).toContain('aria-label="Cerrar lector NFC y volver"')
-    expect(html).toContain('Usar código digital')
+    expect(html).not.toContain('Usar código digital')
     expect(html).toContain('Hacerlo después')
   })
 })
