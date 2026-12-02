@@ -230,12 +230,13 @@
 - [x] **Validación:** `pnpm run lint` (`0 errors`), `pnpm run build` y suites frontend/unit (`onboarding.ui.test.tsx`, `liquid-chrome-text.test.tsx`, `auth.ui.test.ts` y 21 suites unit/frontend, 125 tests) en verde.
 - *Commit sugerido:* `test(couple): verify Phase 2 chrome alphabet onboarding and update roadmap`
 
-#### ⏳ Fase 3: Paso 1 ("Vincula tu pulsera" + Animación Tap-to-Pay) y Refinamiento de `AutoClaimSuccess`
-- [ ] **Pantalla "Vincula tu pulsera":** Instrucción clara sobre el mismo `AuthLiquidBackground`, botón protagonista **"Vincular pulsera"** y enlace secundario discreto (*"Usar código digital / Hacerlo después"*).
-- [ ] **Animación NFC estilo Mercado Libre Tap-to-Pay:** Al presionar *"Vincular pulsera"*, el botón sale con transición fluida y despliega el radar visual de lectura sin contacto (silueta del móvil + ondas concéntricas rosa/magenta + pulsera aproximándose a la zona superior del teléfono) esperando la apertura nativa del enlace NFC.
-- [ ] **Refinamiento de `AutoClaimSuccess.tsx` y `LinkResolverPage.tsx`:** Conservar la animación de celebración actual al enlazar la pulsera, elevándola a la identidad visual vigente (`AuthLiquidBackground`, superficies `.glass-panel`, paleta `--brand-pink` / `--brand-magenta`, tipografía `Outfit`) y conectando su CTA directamente al Paso 2 (*"Vincula con tu pareja"*).
-- [ ] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` en verde.
-- *Commit sugerido:* `feat(couple): add tap-to-pay bracelet linking animation and refine AutoClaimSuccess`
+#### ⏳ Fase 3: Paso 1 ("Vincula tu pulsera" + Visor Tap-to-Pay), Fondo Silk Procedural y Refinamiento de `AutoClaimSuccess`
+- [x] **Pantalla "Vincula tu pulsera" (`PostAuthOnboarding.tsx`):** Tarjeta de cristal líquido sobre `LiquidSilkBackground` continuo, botón protagonista **"Vincular pulsera"**, botón secundario **"Conseguir pulsera"** (`VITE_BRACELET_STORE_URL`, reservando códigos `LZ-XXXXXX` para el Paso 2) y enlace discreto *"Hacerlo después"*.
+- [x] **Visor NFC Tap-to-Pay (`NfcTapToPayRadar.tsx` + `ViscousGlitterCrown.tsx`):** Dimmer *frosted plum*, visor superior de cristal líquido con shader procedural 100% WebGL de seda rosa perlada con físicas viscoelásticas por giroscopio (sin Web NFC API), emblema 3D cromado de 3 arcos supersampled (`lazus-chrome-matcap.png`), copy *"Acerca aquí tu pulsera"* / *"Vincula tu pulsera"* y botón único de cierre `✕`.
+- [x] **Unificación de Fondo y Cristal Procedural (`liquidSilkShader.ts`, `LiquidSilkBackground.tsx`, `LiquidCrystalCard.tsx`):** Reemplazo de texturas estáticas `auth-liquid-bg*.webp` por shader procedural isotrópico a resolución Retina (`dpr <= 2`) con animación continua `SILK_EPOCH_MS` y refracción óptica sincronizada (-302 KiB en precache PWA).
+- [ ] **Refinamiento de `AutoClaimSuccess.tsx` y `LinkResolverPage.tsx` (Bloque 3):** Elevar la pantalla de éxito al vincular la pulsera física (y los estados de `LinkResolverPage`) a la identidad visual vigente (`LiquidSilkBackground`, `LiquidCrystalCard`, cromado 3D y paleta rosa/magenta), conectando su CTA directo al Paso 2 (*"Vincula con tu pareja"*), más limpieza de los archivos huérfanos `src/assets/auth-liquid-bg*.webp`.
+- [ ] **Validación final de Fase 3:** `pnpm run build`, `pnpm run lint` y `pnpm test` en verde.
+- *Commit sugerido:* `feat(couple): refine AutoClaimSuccess and LinkResolverPage with liquid crystal identity`
 
 #### ⏳ Fase 4: Paso 2 ("Vincula con tu pareja") y Rediseño del Modal / Pantallas de Éxito
 - [ ] **Pantalla "Vincula con tu pareja":** Instrucción visual animada para acercar el teléfono a la pulsera de tu pareja (con escucha activa en tiempo real vía `useCoupleRealtime` por si la pareja escanea primero) + enlace secundario discreto (*"Usar código digital / Hacerlo después"*).
