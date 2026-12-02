@@ -168,11 +168,11 @@ const FRAGMENT_SHADER_SOURCE = `
     float r = min(u_radius, min(halfSize.x, halfSize.y) - 1.0);
     float d = sdRoundedBox(p, halfSize, r);
 
-    // Soft rose-pink ambient glow + subtle plum shadow onto the smoked dimmer below
-    vec2 shadowOffset = vec2(0.0, 10.0);
-    float dShadow = sdRoundedBox(p - shadowOffset, halfSize - vec2(3.0), max(4.0, r - 3.0));
-    float outerShadowAlpha = (1.0 - smoothstep(-6.0, 24.0, dShadow)) * 0.32;
-    vec3 shadowRgb = vec3(0.92, 0.30, 0.68);
+    // Tight, subtle contact shadow + delicate rose-plum edge aura (no blurry neon halo)
+    vec2 shadowOffset = vec2(0.0, 6.0);
+    float dShadow = sdRoundedBox(p - shadowOffset, halfSize - vec2(2.0), max(4.0, r - 2.0));
+    float outerShadowAlpha = (1.0 - smoothstep(-2.0, 13.0, dShadow)) * 0.22;
+    vec3 shadowRgb = vec3(0.18, 0.04, 0.13);
 
     if (d > 0.8) {
       gl_FragColor = vec4(shadowRgb * outerShadowAlpha, outerShadowAlpha);
@@ -191,16 +191,16 @@ const FRAGMENT_SHADER_SOURCE = `
     float gradLen = length(grad);
     vec2 outDir = gradLen > 0.0001 ? grad / gradLen : vec2(0.0, -1.0);
 
-    // Exact LiquidCrystalCard 22px curved crystal bevel + subtle lens dome
-    float bevelWidth = 22.0;
+    // Precision 20px curved crystal bevel
+    float bevelWidth = 20.0;
     float u = clamp(inward / bevelWidth, 0.0, 1.0);
-    float bevelSlope = pow(1.0 - u, 1.72) * 1.95;
-    vec2 domeTilt = (p / max(halfSize, vec2(1.0))) * 0.065;
+    float bevelSlope = pow(1.0 - u, 1.75) * 2.05;
+    vec2 domeTilt = (p / max(halfSize, vec2(1.0))) * 0.05;
     vec3 N = normalize(vec3(outDir * bevelSlope + domeTilt, 1.0));
 
-    // Strong Snell lens refraction in the 22px outer rim bending the pink liquid silk folds
-    float rimLensCurve = pow(1.0 - u, 1.35);
-    vec2 refractPx = -N.xy * (44.0 * rimLensCurve + 4.5);
+    // Crisp Snell lens refraction inside the clear glass wall bending the pink silk pleats
+    float rimLensCurve = pow(1.0 - u, 1.40);
+    vec2 refractPx = -N.xy * (50.0 * rimLensCurve + 4.0);
 
     vec2 invCard = 1.0 / max(u_cardSize, vec2(1.0));
     float aspect = u_cardSize.x * invCard.y;
@@ -209,48 +209,44 @@ const FRAGMENT_SHADER_SOURCE = `
 
     vec3 bg = sampleLiquidPinkSatin(baseUv + refractUv, aspect);
 
-    // Subtle prism chromatic dispersion right inside the 22px curved glass bevel
-    float prismAmt = (1.0 - u) * 0.14;
+    // Subtle prism chromatic dispersion right inside the curved glass wall
+    float prismAmt = (1.0 - u) * 0.13;
     if (prismAmt > 0.008) {
       float rCh = evalSilkBaseColor(baseUv + refractUv * (1.0 - prismAmt), aspect).r;
       float bCh = evalSilkBaseColor(baseUv + refractUv * (1.0 + prismAmt), aspect).b;
-      bg.r = mix(bg.r, rCh, (1.0 - u) * 0.40);
-      bg.b = mix(bg.b, bCh, (1.0 - u) * 0.40);
+      bg.r = mix(bg.r, rCh, (1.0 - u) * 0.36);
+      bg.b = mix(bg.b, bCh, (1.0 - u) * 0.36);
     }
 
-    // Ultra-clear transparent glass center (zero interior milkiness) + subtle rim thickness crease
+    // 100% transparent crystal center + crisp optical double-bevel structure (zero white edge blowout!)
     vec3 glassColor = bg;
-    float rimGroove = exp(-pow((inward - 4.6) / 2.6, 2.0));
-    glassColor = mix(glassColor, vec3(0.92, 0.30, 0.66), rimGroove * 0.18);
 
-    // Dual-lobe "wet crystal" BRDF strictly confined to the 22px curved bevel (zero center haze!)
-    float rimMask = pow(1.0 - u, 1.45);
-    float rimCoreMask = pow(1.0 - u, 1.85);
+    // 1. Subtle deep-rose internal refraction groove (~3.6px inside outer contour)
+    float outerGroove = exp(-pow((inward - 3.6) / 1.9, 2.0));
+    glassColor = mix(glassColor, vec3(0.84, 0.16, 0.56), outerGroove * 0.26);
 
-    vec3 keyLight = normalize(vec3(-0.50, -0.76, 0.41));
-    float ndlTop = max(dot(N, keyLight), 0.0);
-    float wetTopBroad = pow(ndlTop, 5.5) * rimMask;
-    float wetTopCore = pow(ndlTop, 18.0) * rimCoreMask;
+    // 2. Razor-thin secondary inner bevel ridge (~10.6px inside contour) defining thick sculpted glass
+    float innerBevelRidge = exp(-pow((inward - 10.6) / 1.25, 2.0));
+    float innerRidgeLight = 0.42 + 0.58 * max(0.0, dot(outDir, normalize(vec2(0.45, -0.65))));
+    glassColor = mix(glassColor, vec3(1.0, 0.94, 0.98), innerBevelRidge * innerRidgeLight * 0.46);
 
-    vec3 rimLight = normalize(vec3(0.32, 0.84, 0.44));
-    float ndlBot = max(dot(N, rimLight), 0.0);
-    float wetBotBroad = pow(ndlBot, 5.0) * rimMask;
-    float wetBotCore = pow(ndlBot, 16.0) * rimCoreMask;
+    // 3. Focused jewel catchlights strictly on the curved corners (top-left & bottom-right specular dots)
+    float bevelBand = exp(-pow((inward - 5.2) / 3.8, 2.0));
+    vec3 cornerTL = normalize(vec3(-0.66, -0.66, 0.36));
+    vec3 cornerBR = normalize(vec3(0.64, 0.68, 0.36));
+    vec3 topGrazing = normalize(vec3(-0.15, -0.88, 0.45));
 
-    vec3 sideGlint = normalize(vec3(0.68, -0.52, 0.51));
-    float wetSide = pow(max(dot(N, sideGlint), 0.0), 14.0) * rimCoreMask;
+    float glintTL = pow(max(dot(N, cornerTL), 0.0), 26.0) * bevelBand;
+    float glintBR = pow(max(dot(N, cornerBR), 0.0), 30.0) * bevelBand;
+    float glintTop = pow(max(dot(N, topGrazing), 0.0), 24.0) * exp(-pow((inward - 2.4) / 2.0, 2.0));
 
-    vec3 wetHighlight =
-      vec3(1.0, 0.96, 0.99) * (wetTopBroad * 0.58 + wetBotBroad * 0.54) +
-      vec3(1.0, 1.0, 1.0) * (wetTopCore * 0.86 + wetBotCore * 0.78 + wetSide * 0.42);
+    glassColor += vec3(1.0, 1.0, 1.0) * (glintTL * 0.92 + glintBR * 0.95 + glintTop * 0.48);
 
-    glassColor += wetHighlight;
-
-    // Crisp 1.8px luminous white outer specular lip hugging the rounded contour
-    float razorRim = exp(-pow(inward / 1.75, 1.85));
-    float topBottomBoost = 0.72 + 0.28 * abs(outDir.y);
-    vec3 outerLipColor = mix(vec3(1.0, 0.92, 0.97), vec3(1.0, 1.0, 1.0), topBottomBoost);
-    glassColor = mix(glassColor, outerLipColor, clamp(razorRim * 0.97, 0.0, 0.99));
+    // 4. Razor-sharp 1.25px outer crystal contour lip (no wide blurry white band)
+    float razorRim = exp(-pow(inward / 1.22, 2.0));
+    float cornerBoost = 0.76 + 0.24 * abs(outDir.x * outDir.y) * 2.0;
+    vec3 outerLipColor = mix(vec3(1.0, 0.88, 0.95), vec3(1.0, 1.0, 1.0), clamp(cornerBoost, 0.0, 1.0));
+    glassColor = mix(glassColor, outerLipColor, clamp(razorRim * 0.92, 0.0, 0.96));
 
     glassColor = clamp(glassColor, 0.0, 1.0);
 

@@ -290,18 +290,18 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
       }}
       className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pt-safe pb-safe select-none text-white"
     >
-      {/* 1. Top Full-Width Crystal Visor (~34%) snug near the top NFC frame */}
+      {/* 1. Top Full-Width Crystal Visor (~35%) snug near the top NFC frame */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: -14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={
           shouldReduceMotion ? { duration: 0 } : { delay: 0.06, duration: 0.44, ease: EASE_SILK }
         }
-        className="relative z-10 w-full px-2.5 sm:px-3 pt-1.5 sm:pt-2"
+        className="relative z-10 w-full px-1.5 sm:px-2.5 pt-1 sm:pt-1.5"
       >
         <div
           data-testid="nfc-crystal-visor"
-          className="relative w-full min-h-[34dvh] rounded-[34px] flex flex-col items-center justify-center text-center px-6 py-7 gap-2.5"
+          className="relative w-full min-h-[35dvh] rounded-[34px] flex flex-col items-center justify-center text-center px-6 py-7 gap-2.5"
         >
           <ViscousGlitterCrown
             tiltRef={tiltRef}
