@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { memo, useId } from 'react'
 import bgVincularPulsera from '../../../assets/bg-vincular-pulsera.webp'
+import { LiquidChromeText } from '../../../components/ui/LiquidChromeText'
 import { useViscousGyroscope } from '../hooks/useViscousGyroscope'
 import { ViscousGlitterCrown } from './ViscousGlitterCrown'
 
@@ -189,24 +190,30 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
         </div>
       </motion.div>
 
-      {/* 2. Clean Center Copy over the Pastel-Pink Pearl Gradient */}
+      {/* 2. 3D Liquid Chrome Title + Subtitle over the Pink Silk Backdrop */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={
           shouldReduceMotion ? { duration: 0 } : { delay: 0.12, duration: 0.44, ease: EASE_SILK }
         }
-        className="relative z-10 w-full max-w-[290px] mx-auto px-6 my-auto text-center space-y-2.5"
+        className="relative z-10 w-full max-w-[330px] mx-auto px-5 my-auto text-center space-y-3"
       >
-        <h2 className="font-brand-tagline text-[25px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
-          {title}
-        </h2>
-        <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/82">
+        <h2 className="sr-only">{title}</h2>
+        <div aria-hidden="true" className="flex flex-col items-center -space-y-1.5">
+          {title
+            .trim()
+            .split(/\s+/)
+            .map((word, idx) => (
+              <LiquidChromeText key={`${word}-${idx}`} text={word} maxHeightPx={56} />
+            ))}
+        </div>
+        <p className="font-ui-soft text-[15px] font-semibold leading-[1.45] text-[#7D3B5E] max-w-[270px] mx-auto">
           {instruction}
         </p>
       </motion.div>
 
-      {/* 3. Bottom Close (`✕`) & Postpone Link */}
+      {/* 3. Bottom Crystal Close Bubble (`✕`) & Crystal Pill Postpone Button */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
@@ -219,22 +226,18 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
           type="button"
           onClick={onClose}
           aria-label="Cerrar lector NFC y volver"
-          className="w-12 h-12 rounded-full bg-white/60 hover:bg-white/85 backdrop-blur-md border border-white/90 shadow-[inset_0_1px_2px_rgba(255,255,255,0.95),0_10px_24px_rgba(92,23,60,0.12)] flex items-center justify-center text-[#1D0E1B] active:scale-95 transition-all cursor-pointer"
+          className="w-14 h-14 rounded-full bg-white/55 hover:bg-white/75 backdrop-blur-md border border-white/90 shadow-[inset_0_2px_4px_rgba(255,255,255,0.98),inset_0_-2px_5px_rgba(235,106,181,0.18),0_10px_24px_rgba(173,51,117,0.14)] flex items-center justify-center text-[#8C3F68] active:scale-95 transition-all cursor-pointer"
         >
-          <X className="w-5 h-5" strokeWidth={2.2} />
+          <X className="w-5 h-5" strokeWidth={2.3} />
         </button>
 
         {onPostpone && (
           <button
             type="button"
             onClick={onPostpone}
-            className="group inline-flex flex-col items-center gap-1.5 text-[14px] font-medium text-[#4E2340] hover:text-[#1D0E1B] transition-colors cursor-pointer py-1"
+            className="liquid-crystal-pill px-7 h-[42px] rounded-full text-[14.5px] font-semibold text-[#8C3F68] hover:text-[#6B2B4E] cursor-pointer"
           >
-            <span>Hacerlo después</span>
-            <span
-              aria-hidden="true"
-              className="w-full h-[2px] rounded-full bg-gradient-to-r from-[#FF8CC8]/55 via-white/90 to-[#FF8CC8]/55 shadow-[0_1px_6px_rgba(255,255,255,0.75)] group-hover:opacity-100 opacity-85 transition-opacity"
-            />
+            Hacerlo después
           </button>
         )}
       </motion.div>
