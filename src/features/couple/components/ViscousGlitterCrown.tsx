@@ -8,7 +8,7 @@ export interface ViscousGlitterCrownProps {
   radius?: number
 }
 
-// Overscan around the visor so the soft rose-pink floating shadow never clips
+// Overscan around the visor so the soft ambient rose glow & shadow never clip
 const CARD_BLEED_PX = 28
 
 const VERTEX_SHADER_SOURCE = `
@@ -39,222 +39,112 @@ const FRAGMENT_SHADER_SOURCE = `
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
   }
 
-  float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-  }
-
-  vec2 hash22(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.xx + p3.yz) * p3.zy);
-  }
-
-  // C2-continuous quintic 2D value noise (zero grid artifacts on analytical specular normals)
-  float smoothNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-  }
-
-  float smoothAbs(float x, float k) {
-    return sqrt(x * x + k * k) - k;
-  }
-
-  //Bounded container deformation: gel compresses against the tilted crystal wall & stretches opposite
-  vec2 deformFluidCoords(vec2 uv, float aspect, vec2 slosh) {
+  // Bounded container deformation: liquid silk billows toward tilted wall & compresses softly at edges
+  vec2 deformSilkCoords(vec2 uv, float aspect, vec2 slosh) {
     vec2 centered = uv - 0.5;
-    vec2 wallCompliance = clamp(1.0 - centered * centered * 2.15, 0.20, 1.0);
-    vec2 displacedUv = uv - slosh * wallCompliance * 0.44;
-    return vec2((displacedUv.x - 0.5) * aspect, displacedUv.y);
+    vec2 wallCompliance = clamp(1.0 - centered * centered * 2.1, 0.22, 1.0);
+    vec2 displacedUv = uv - slosh * wallCompliance * 0.46;
+    return vec2((displacedUv.x - 0.5) * aspect, displacedUv.y - 0.5);
   }
 
-  // Sweeping S-curved viscous lip-gloss / slime fold topology (zero time clock, zero loop)
-  float evalSlimeHeight(vec2 aspectPos, vec2 creep) {
-    vec2 p = aspectPos * 1.38 - creep;
+  // C-infinity harmonic domain-warped liquid satin height field (zero grain, zero glitter, zero loops)
+  // Sweeps diagonally from top-left toward bottom-right with nested C-shaped silk pleats
+  float evalSilkDrape(vec2 aspectPos, vec2 creep, vec2 slosh) {
+    vec2 p = aspectPos * 2.25 - creep;
 
-    vec2 warp = vec2(
-      smoothNoise(p * 0.82 + vec2(3.7, 8.2)),
-      smoothNoise(p * 0.82 + vec2(12.4, 2.6))
-    ) - 0.5;
+    // Stage 1: Broad sweeping S-curve drape
+    vec2 w1 = vec2(
+      sin(p.y * 2.05 - p.x * 0.95 + 0.65),
+      cos(p.x * 1.85 + p.y * 0.85 + 1.25)
+    );
+    vec2 q = p + w1 * 0.56 + slosh * 0.28;
 
-    vec2 q = p + warp * 1.42;
+    // Stage 2: Nested C-shaped satin lobes & side folds
+    vec2 w2 = vec2(
+      sin(q.y * 3.15 + q.x * 1.55 + 2.10),
+      cos(q.x * 2.70 - q.y * 1.65 + 0.45)
+    );
+    vec2 r = q + w2 * 0.34;
 
-    float w1 = sin(q.x * 2.45 + q.y * 1.85 + smoothNoise(q * 1.35) * 2.15);
-    float w2 = sin(-q.x * 1.65 + q.y * 2.75 + smoothNoise(q * 1.70 + vec2(6.1, 4.3)) * 1.85);
+    // Primary top-left -> bottom-right diagonal satin folds + secondary cross-pleats
+    float mainDrape = sin(r.x * 2.15 - r.y * 1.60 + 0.35);
+    float sideLobe = cos(r.x * 1.55 + r.y * 2.65 + 1.80);
+    float silkPleat = sin(r.x * 3.55 - r.y * 2.75 + mainDrape * 1.15);
 
-    // Smooth glossy domes separated by narrow pinched viscous creases
-    float fold1 = 1.0 - smoothAbs(w1, 0.17);
-    float fold2 = 1.0 - smoothAbs(w2, 0.23);
-    float cushion = smoothNoise(q * 2.05 + vec2(9.4, 5.1));
-
-    return fold1 * 0.52 + fold2 * 0.33 + cushion * 0.15;
+    float raw = mainDrape * 0.50 + sideLobe * 0.34 + silkPleat * 0.16;
+    return raw * 0.5 + 0.5;
   }
 
-  // Sparse tiny trapped air bubbles suspended inside the clear-pink gel
-  vec4 evalTrappedBubble(vec2 aspectPos, vec2 creep, vec2 tilt) {
-    vec2 g = (aspectPos - creep * 0.72) * 5.2;
-    vec2 cell = floor(g);
-    vec2 local = fract(g) - 0.5;
+  // Base chromatic silk color (also used for subtle prism dispersion inside the 22px crystal bevel)
+  vec3 evalSilkBaseColor(vec2 uv, float aspect) {
+    vec2 pos = deformSilkCoords(uv, aspect, u_slosh);
+    float h = evalSilkDrape(pos, u_creep, u_slosh);
 
-    vec2 h = hash22(cell);
-    // Spawn bubbles in ~20% of cells so they stay subtle & organic like real slime
-    if (h.x < 0.80) {
-      return vec4(0.0);
-    }
+    vec3 vividHotPink = vec3(0.985, 0.290, 0.675);   // #FB4AAC saturated hot-rose satin crease
+    vec3 candyRose = vec3(1.000, 0.475, 0.765);      // #FF79C3 vibrant candy-pink mid-fold
+    vec3 pastelSilk = vec3(1.000, 0.685, 0.865);     // #FFAFDC creamy pastel-pink slope
+    vec3 pearlBlush = vec3(1.000, 0.885, 0.955);     // #FFE2F4 pearlescent crest blush
 
-    vec2 h2 = hash22(cell + vec2(23.1, 11.7));
-    vec2 center = (h2 - 0.5) * 0.52;
-    vec2 d = local - center;
-    float bubbleR = mix(0.042, 0.088, h2.x);
-    float rNorm = length(d) / bubbleR;
-
-    if (rNorm >= 1.08) {
-      return vec4(0.0);
-    }
-
-    float mask = 1.0 - smoothstep(0.88, 1.06, rNorm);
-    float z = sqrt(max(0.0, 1.0 - min(1.0, rNorm * rNorm)));
-
-    // Thin rose-pink refractive rim + crisp upper-left white specular dot
-    float rimDark = pow(min(rNorm, 1.0), 3.2);
-    vec2 specPos = vec2(-0.34 + tilt.x * 0.14, -0.36 - tilt.y * 0.14) * bubbleR;
-    float specDot = 1.0 - smoothstep(bubbleR * 0.14, bubbleR * 0.36, length(d - specPos));
-    float lowerCaustic = smoothstep(0.45, 0.92, rNorm) * max(0.0, d.y / max(bubbleR, 0.001));
-
-    vec3 bubbleCol = mix(vec3(0.985, 0.67, 0.86), vec3(0.85, 0.36, 0.66), rimDark * 0.65);
-    bubbleCol = mix(bubbleCol, vec3(1.0, 0.88, 0.95), (z * 0.25 + lowerCaustic * 0.45));
-    bubbleCol = mix(bubbleCol, vec3(1.0, 1.0, 1.0), specDot * 0.95);
-
-    return vec4(bubbleCol, mask * 0.82);
-  }
-
-  // Ultra-fine cosmetic sugar-glitter layer (1-2px crisp micro-crystals reacting strictly to angle)
-  vec3 evalMicroGlitter(
-    vec2 aspectPos,
-    float scale,
-    vec2 parallaxCreep,
-    vec3 surfaceNormal,
-    vec2 tilt,
-    float grainRadius,
-    float baseSugarAmt,
-    float glintBoost
-  ) {
-    vec2 g = aspectPos * scale - parallaxCreep;
-    vec2 cell = floor(g);
-    vec2 local = fract(g) - 0.5;
-
-    vec2 h = hash22(cell);
-    vec2 h2 = hash22(cell + vec2(19.7, 7.3));
-
-    vec2 center = (h - 0.5) * 0.68;
-    float dist = length(local - center);
-    float r = grainRadius * mix(0.68, 1.22, h2.x);
-    float grainMask = 1.0 - smoothstep(r * 0.32, r, dist);
-
-    // Fixed 3D crystal orientation tumbling gently only when fluid actually creeps
-    float azimuth = h.x * 6.28318 + (parallaxCreep.x * 0.55 - parallaxCreep.y * 0.45);
-    float tiltSpread = 0.22 + h2.y * 0.68;
-    vec3 facetN = normalize(vec3(
-      cos(azimuth) * tiltSpread + surfaceNormal.x * 0.35,
-      sin(azimuth) * tiltSpread + surfaceNormal.y * 0.35,
-      0.86
-    ));
-
-    vec3 lightHalf = normalize(vec3(tilt.x * 0.95 - 0.12, -tilt.y * 0.95 - 0.18, 1.0));
-    float spec = max(dot(facetN, lightHalf), 0.0);
-
-    float shimmer = pow(spec, 12.0);
-    float pinprick = pow(spec, 32.0);
-
-    vec3 sugarTint = mix(vec3(1.0, 0.80, 0.92), vec3(1.0, 0.98, 1.0), h2.y);
-    float lum = grainMask * (baseSugarAmt + shimmer * 0.55 + pinprick * glintBoost);
-    return sugarTint * lum;
-  }
-
-  // Pastel bubblegum-pink base color (sampled directly + for 22px crystal bevel prism dispersion)
-  vec3 evalBubblegumBase(vec2 uv, float aspect) {
-    vec2 aspectPos = deformFluidCoords(uv, aspect, u_slosh);
-    float h = evalSlimeHeight(aspectPos, u_creep);
-
-    // Exact luminous bubblegum cotton-candy pink palette from lazus-glitter-slime.webp (zero dark plum)
-    vec3 creasePink = vec3(0.910, 0.408, 0.710);   // #E868B5 soft deeper pink fold crease
-    vec3 bodyPink = vec3(0.961, 0.522, 0.780);     // #F585C7 main bubblegum pink body
-    vec3 swellPink = vec3(0.988, 0.651, 0.851);    // #FCA6D9 milky rose-pink swell
-    vec3 translucentPink = vec3(1.000, 0.776, 0.910); // #FFC6E8 pearlescent crest subsurface
-
-    vec3 col = mix(creasePink, bodyPink, smoothstep(0.18, 0.54, h));
-    col = mix(col, swellPink, smoothstep(0.50, 0.80, h));
-    col = mix(col, translucentPink, smoothstep(0.76, 0.96, h) * 0.62);
+    vec3 col = mix(vividHotPink, candyRose, smoothstep(0.14, 0.48, h));
+    col = mix(col, pastelSilk, smoothstep(0.44, 0.76, h));
+    col = mix(col, pearlBlush, smoothstep(0.72, 0.96, h));
     return col;
   }
 
-  // Full physical slime + wet studio gloss + trapped micro-bubbles + 3-layer sugar glitter
-  vec3 samplePhysicalGlitterSlime(vec2 uv, float aspect) {
-    vec2 aspectPos = deformFluidCoords(uv, aspect, u_slosh);
+  // Full 3D anisotropic pearl-pink liquid satin scene behind the crystal lens
+  vec3 sampleLiquidPinkSatin(vec2 uv, float aspect) {
+    vec2 pos = deformSilkCoords(uv, aspect, u_slosh);
 
-    // Analytical finite-difference 3D surface normal of the viscous folds
-    float eps = 0.012;
-    float hC = evalSlimeHeight(aspectPos, u_creep);
-    float hX = evalSlimeHeight(aspectPos + vec2(eps, 0.0), u_creep);
-    float hY = evalSlimeHeight(aspectPos + vec2(0.0, eps), u_creep);
-    vec3 gelN = normalize(vec3(-(hX - hC) * 0.24 / eps, -(hY - hC) * 0.24 / eps, 1.0));
+    // Smooth central-difference 3D surface normal of the draped silk folds
+    float eps = 0.014;
+    float hX1 = evalSilkDrape(pos - vec2(eps, 0.0), u_creep, u_slosh);
+    float hX2 = evalSilkDrape(pos + vec2(eps, 0.0), u_creep, u_slosh);
+    float hY1 = evalSilkDrape(pos - vec2(0.0, eps), u_creep, u_slosh);
+    float hY2 = evalSilkDrape(pos + vec2(0.0, eps), u_creep, u_slosh);
+    float hC = (hX1 + hX2 + hY1 + hY2) * 0.25;
 
-    // 1. Luminous bubblegum-pink translucent gel body
-    vec3 creasePink = vec3(0.910, 0.408, 0.710);
-    vec3 bodyPink = vec3(0.961, 0.522, 0.780);
-    vec3 swellPink = vec3(0.988, 0.651, 0.851);
-    vec3 translucentPink = vec3(1.000, 0.776, 0.910);
+    vec3 silkN = normalize(vec3(
+      -(hX2 - hX1) * (0.21 / (2.0 * eps)),
+      -(hY2 - hY1) * (0.21 / (2.0 * eps)),
+      1.0
+    ));
 
-    vec3 col = mix(creasePink, bodyPink, smoothstep(0.18, 0.54, hC));
-    col = mix(col, swellPink, smoothstep(0.50, 0.80, hC));
-    col = mix(col, translucentPink, smoothstep(0.76, 0.96, hC) * 0.62);
+    // 1. Luminous hot-pink to pearl-blush satin base
+    vec3 vividHotPink = vec3(0.980, 0.275, 0.665);   // #FA46AA deep luminous rose valley
+    vec3 candyRose = vec3(1.000, 0.465, 0.760);      // #FF77C2 rich candy-pink body
+    vec3 pastelSilk = vec3(1.000, 0.680, 0.865);     // #FFADDC silky rose-blush
+    vec3 pearlBlush = vec3(1.000, 0.880, 0.952);     // #FFE0F3 pearlescent highlight base
 
-    // Subtle fold crease self-shading (pure pink saturation, never muddy or dark)
-    float slopeMag = length(gelN.xy);
-    col = mix(col, vec3(0.885, 0.365, 0.680), smoothstep(0.28, 0.65, slopeMag) * 0.22);
+    vec3 col = mix(vividHotPink, candyRose, smoothstep(0.14, 0.48, hC));
+    col = mix(col, pastelSilk, smoothstep(0.44, 0.76, hC));
+    col = mix(col, pearlBlush, smoothstep(0.72, 0.96, hC));
 
-    // 2. Dense 3-depth cosmetic micro-glitter suspended inside the gel
-    vec3 fineSugar = evalMicroGlitter(
-      aspectPos, 142.0, u_creep * 52.0, gelN, u_tilt, 0.34, 0.11, 0.95
-    );
-    vec3 midSparkle = evalMicroGlitter(
-      aspectPos + vec2(4.3, 2.7), 94.0, u_creep * 68.0, gelN, u_tilt, 0.28, 0.07, 1.45
-    );
-    vec3 frontPinpricks = evalMicroGlitter(
-      aspectPos + vec2(9.1, 6.4), 60.0, u_creep * 84.0, gelN, u_tilt, 0.22, 0.03, 2.15
-    );
-    col = min(col + fineSugar + midSparkle + frontPinpricks, vec3(1.0));
+    // Self-reflection saturation inside steep silk pleats (vivid pink, never dark or muddy)
+    float slope = length(silkN.xy);
+    float valleyCrease = smoothstep(0.26, 0.72, slope) * (1.0 - smoothstep(0.35, 0.78, hC));
+    col = mix(col, vec3(0.965, 0.235, 0.640), valleyCrease * 0.42);
 
-    // 3. Sparse trapped clear-pink micro air bubbles
-    vec4 bubble = evalTrappedBubble(aspectPos, u_creep, u_tilt);
-    col = mix(col, bubble.rgb, bubble.a);
+    // 2. Dual-softbox creamy satin sheen reacting smoothly to gyroscope tilt
+    vec3 halfKey = normalize(vec3(0.24 + u_tilt.x * 0.52, -0.44 - u_tilt.y * 0.48, 0.86));
+    float ndhKey = max(dot(silkN, halfKey), 0.0);
+    float broadPearl = pow(ndhKey, 4.2);
+    float silkyWhite = pow(ndhKey, 15.0);
 
-    // 4. Crisp wet lip-gloss studio reflections (#FFFFFF solid specular ribbons along fold ridges)
-    vec3 studioHalf1 = normalize(vec3(-0.28 + u_tilt.x * 0.48, -0.40 - u_tilt.y * 0.44, 0.88));
-    float ndh1 = max(dot(gelN, studioHalf1), 0.0);
-    float softGloss = pow(ndh1, 8.0) * 0.18;
-    float sharpRibbon1 = smoothstep(0.956, 0.984, ndh1);
+    vec3 halfFill = normalize(vec3(-0.46 - u_tilt.x * 0.38, 0.34 - u_tilt.y * 0.36, 0.82));
+    float ndhFill = max(dot(silkN, halfFill), 0.0);
+    float counterPearl = pow(ndhFill, 5.5);
+    float counterWhite = pow(ndhFill, 18.0);
 
-    vec3 studioHalf2 = normalize(vec3(0.36 - u_tilt.x * 0.38, 0.32 - u_tilt.y * 0.34, 0.87));
-    float ndh2 = max(dot(gelN, studioHalf2), 0.0);
-    float sharpRibbon2 = smoothstep(0.966, 0.990, ndh2) * 0.78;
+    // Grazing satin fiber rim glow along folded edges
+    float satinRim = pow(clamp(slope * 1.18, 0.0, 1.0), 2.4) * smoothstep(0.42, 0.88, hC);
 
-    // Keep center behind white NFC emblem slightly calmer so white strokes stay crisp
-    vec2 emblemDelta = (uv - vec2(0.5, 0.48)) * vec2(1.0, 1.35);
-    float centerCalm = mix(0.35, 1.0, smoothstep(0.10, 0.36, length(emblemDelta)));
+    // Keep center behind chrome NFC icon & white text balanced so both pop effortlessly
+    vec2 centerDelta = (uv - vec2(0.5, 0.50)) * vec2(1.0, 1.35);
+    float centerBalance = mix(0.52, 1.0, smoothstep(0.08, 0.34, length(centerDelta)));
 
-    col += vec3(1.0, 0.88, 0.95) * softGloss;
-    float whiteGloss = clamp((sharpRibbon1 + sharpRibbon2) * centerCalm, 0.0, 0.94);
-    col = mix(col, vec3(1.0, 1.0, 1.0), whiteGloss);
+    col = mix(col, vec3(1.0, 0.92, 0.97), clamp((broadPearl * 0.48 + counterPearl * 0.32 + satinRim * 0.30), 0.0, 0.78));
+    float pureSilkCrest = clamp((silkyWhite * 0.82 + counterWhite * 0.56) * centerBalance, 0.0, 0.92);
+    col = mix(col, vec3(1.0, 0.99, 1.0), pureSilkCrest);
 
     return clamp(col, 0.0, 1.0);
   }
@@ -273,11 +163,11 @@ const FRAGMENT_SHADER_SOURCE = `
     float r = min(u_radius, min(halfSize.x, halfSize.y) - 1.0);
     float d = sdRoundedBox(p, halfSize, r);
 
-    // Soft rose-pink floating drop shadow harmonized for the luminous pink-pearl backdrop
-    vec2 shadowOffset = vec2(0.0, 12.0);
-    float dShadow = sdRoundedBox(p - shadowOffset, halfSize - vec2(4.0), max(4.0, r - 4.0));
-    float outerShadowAlpha = (1.0 - smoothstep(-6.0, 24.0, dShadow)) * 0.20;
-    vec3 shadowRgb = vec3(0.68, 0.20, 0.46);
+    // Soft rose-pink ambient glow + subtle plum shadow onto the smoked dimmer below
+    vec2 shadowOffset = vec2(0.0, 10.0);
+    float dShadow = sdRoundedBox(p - shadowOffset, halfSize - vec2(3.0), max(4.0, r - 3.0));
+    float outerShadowAlpha = (1.0 - smoothstep(-6.0, 24.0, dShadow)) * 0.32;
+    vec3 shadowRgb = vec3(0.92, 0.30, 0.68);
 
     if (d > 0.8) {
       gl_FragColor = vec4(shadowRgb * outerShadowAlpha, outerShadowAlpha);
@@ -303,7 +193,7 @@ const FRAGMENT_SHADER_SOURCE = `
     vec2 domeTilt = (p / max(halfSize, vec2(1.0))) * 0.065;
     vec3 N = normalize(vec3(outDir * bevelSlope + domeTilt, 1.0));
 
-    // Strong Snell lens refraction in the 22px outer rim magnifying the pink glitter slime
+    // Strong Snell lens refraction in the 22px outer rim bending the pink liquid silk folds
     float rimLensCurve = pow(1.0 - u, 1.35);
     vec2 refractPx = -N.xy * (44.0 * rimLensCurve + 4.5);
 
@@ -312,51 +202,51 @@ const FRAGMENT_SHADER_SOURCE = `
     vec2 baseUv = cardPos * invCard;
     vec2 refractUv = refractPx * invCard;
 
-    vec3 bg = samplePhysicalGlitterSlime(baseUv + refractUv, aspect);
+    vec3 bg = sampleLiquidPinkSatin(baseUv + refractUv, aspect);
 
     // Subtle prism chromatic dispersion right inside the 22px curved glass bevel
     float prismAmt = (1.0 - u) * 0.14;
     if (prismAmt > 0.008) {
-      float rCh = evalBubblegumBase(baseUv + refractUv * (1.0 - prismAmt), aspect).r;
-      float bCh = evalBubblegumBase(baseUv + refractUv * (1.0 + prismAmt), aspect).b;
-      bg.r = mix(bg.r, rCh, (1.0 - u) * 0.42);
-      bg.b = mix(bg.b, bCh, (1.0 - u) * 0.42);
+      float rCh = evalSilkBaseColor(baseUv + refractUv * (1.0 - prismAmt), aspect).r;
+      float bCh = evalSilkBaseColor(baseUv + refractUv * (1.0 + prismAmt), aspect).b;
+      bg.r = mix(bg.r, rCh, (1.0 - u) * 0.40);
+      bg.b = mix(bg.b, bCh, (1.0 - u) * 0.40);
     }
 
-    // Internal-reflection rose thickness crease (~4.6px inside edge) matching LiquidCrystalCard
-    vec3 glassColor = mix(bg, vec3(1.0, 0.90, 0.96), 0.045);
+    // Luminous crystalline polish & subtle internal-reflection rose crease (~4.6px inside edge)
+    vec3 glassColor = mix(bg, vec3(1.0, 0.93, 0.97), 0.04);
     float rimGroove = exp(-pow((inward - 4.6) / 2.6, 2.0));
-    glassColor = mix(glassColor, vec3(0.80, 0.34, 0.62), rimGroove * 0.22);
+    glassColor = mix(glassColor, vec3(0.92, 0.34, 0.68), rimGroove * 0.20);
 
-    // Dual-lobe "wet crystal" BRDF on top-left & bottom curved lips
+    // Dual-lobe "wet crystal" BRDF on top-left, bottom, and corner curves
     vec3 keyLight = normalize(vec3(-0.50, -0.76, 0.41));
     float ndlTop = max(dot(N, keyLight), 0.0);
-    float wetTopBroad = pow(ndlTop, 6.5) * (1.0 - u * 0.74);
-    float wetTopCore = pow(ndlTop, 22.0) * (1.0 - u * 0.85);
+    float wetTopBroad = pow(ndlTop, 6.0) * (1.0 - u * 0.72);
+    float wetTopCore = pow(ndlTop, 20.0) * (1.0 - u * 0.84);
 
     vec3 rimLight = normalize(vec3(0.32, 0.84, 0.44));
     float ndlBot = max(dot(N, rimLight), 0.0);
-    float wetBotBroad = pow(ndlBot, 6.0) * (1.0 - u * 0.72);
-    float wetBotCore = pow(ndlBot, 20.0) * (1.0 - u * 0.84);
+    float wetBotBroad = pow(ndlBot, 5.5) * (1.0 - u * 0.70);
+    float wetBotCore = pow(ndlBot, 18.0) * (1.0 - u * 0.82);
 
     vec3 sideGlint = normalize(vec3(0.68, -0.52, 0.51));
-    float wetSide = pow(max(dot(N, sideGlint), 0.0), 18.0) * (1.0 - u * 0.88);
+    float wetSide = pow(max(dot(N, sideGlint), 0.0), 16.0) * (1.0 - u * 0.86);
 
     vec3 wetHighlight =
-      vec3(1.0, 0.96, 0.99) * (wetTopBroad * 0.56 + wetBotBroad * 0.50) +
-      vec3(1.0, 1.0, 1.0) * (wetTopCore * 0.74 + wetBotCore * 0.64 + wetSide * 0.30);
+      vec3(1.0, 0.96, 0.99) * (wetTopBroad * 0.62 + wetBotBroad * 0.58) +
+      vec3(1.0, 1.0, 1.0) * (wetTopCore * 0.82 + wetBotCore * 0.74 + wetSide * 0.38);
 
     glassColor += wetHighlight;
 
-    // Crisp 1.7px luminous outer specular lip hugging the 34px rounded contour
-    float razorRim = exp(-pow(inward / 1.65, 1.85));
-    float topBottomBoost = 0.68 + 0.32 * abs(outDir.y);
+    // Crisp 1.8px luminous white outer specular lip hugging the rounded contour
+    float razorRim = exp(-pow(inward / 1.75, 1.85));
+    float topBottomBoost = 0.72 + 0.28 * abs(outDir.y);
     vec3 outerLipColor = mix(vec3(1.0, 0.92, 0.97), vec3(1.0, 1.0, 1.0), topBottomBoost);
-    glassColor = mix(glassColor, outerLipColor, clamp(razorRim * 0.96, 0.0, 0.98));
+    glassColor = mix(glassColor, outerLipColor, clamp(razorRim * 0.97, 0.0, 0.99));
 
     glassColor = clamp(glassColor, 0.0, 1.0);
 
-    // Composite outer floating shadow behind anti-aliased crystal silhouette
+    // Composite soft rose ambient glow behind anti-aliased crystal silhouette
     float outAlpha = glassAlpha + outerShadowAlpha * (1.0 - glassAlpha);
     vec3 outPremul =
       glassColor * glassAlpha + shadowRgb * outerShadowAlpha * (1.0 - glassAlpha);
@@ -382,10 +272,10 @@ function compileShader(
 }
 
 /**
- * Physical viscoelastic bubblegum-pink glitter gel encapsulated inside a 3D SDF
+ * 100% procedural WebGL pearl-pink liquid silk / satin encapsulated inside a 3D SDF
  * `LiquidCrystalCard` lens (22px refractive bevel + wet specular lips).
- * Zero clock loops, zero `wrapPeriod` resets, zero raster textures: settles naturally
- * to rest when still and sloshes/sparkles strictly from gyroscope or touch/pointer tilt.
+ * Zero glitter, zero bubbles, zero clock loops, zero raster textures: settles naturally
+ * to rest when still and drapes/flows strictly from gyroscope or touch/pointer tilt.
  */
 export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
   tiltRef,
@@ -464,17 +354,15 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
     let isPaused = document.hidden
     let lastNow = performance.now()
 
-    // Overdamped Kelvin-Voigt viscoelastic fluid state (settles to true physical rest; never wraps!)
-    // Seeded with a subtle initial entry impulse so opening the visor gently settles the gel.
+    // Overdamped Kelvin-Voigt viscoelastic silk state (settles to true physical rest; never wraps!)
     let smoothTiltX = 0
     let smoothTiltY = 0
-    let sloshX = -0.06
-    let sloshY = 0.08
-    let sloshVelX = 0.12
-    let sloshVelY = -0.16
-    // Start far away from 0 without any modulo wrapping so noise never snaps or resets
-    let creepX = 32.0
-    let creepY = 18.0
+    let sloshX = -0.05
+    let sloshY = 0.07
+    let sloshVelX = 0.11
+    let sloshVelY = -0.14
+    let creepX = 14.2
+    let creepY = 8.6
 
     // Touch fallback for mobile emulators / tablets without hardware gyroscope
     let touchTiltX = 0
@@ -491,7 +379,7 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
     const syncGeometry = () => {
       if (isDisposed || !container || !canvas) return
       const rect = container.getBoundingClientRect()
-      const cardW = Math.max(1, rect.width || window.innerWidth - 20)
+      const cardW = Math.max(1, rect.width || window.innerWidth - 16)
       const cardH = Math.max(1, rect.height || 260)
       const canvasCssW = cardW + CARD_BLEED_PX * 2
       const canvasCssH = cardH + CARD_BLEED_PX * 2
@@ -529,8 +417,8 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       // 2. Overdamped viscoelastic container slosh (k = 3.2, c = 4.6 > 2*sqrt(k) => zero bounce!)
       const kSpring = 3.2
       const cDamp = 4.6
-      const targetSloshX = smoothTiltX * 0.34
-      const targetSloshY = smoothTiltY * 0.30
+      const targetSloshX = smoothTiltX * 0.36
+      const targetSloshY = smoothTiltY * 0.32
 
       const accX = (targetSloshX - sloshX) * kSpring - sloshVelX * cDamp
       const accY = (targetSloshY - sloshY) * kSpring - sloshVelY * cDamp
@@ -539,12 +427,12 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       sloshX += sloshVelX * dt
       sloshY += sloshVelY * dt
 
-      // 3. Slow viscous shear creep driven strictly by active slosh velocity + sustained tilt
+      // 3. Smooth silk drape flow driven strictly by active slosh velocity + sustained tilt
       // (Zero motion when phone rests flat; softly bounded via tanh so float precision never degrades)
-      creepX += (sloshVelX * 0.55 + smoothTiltX * 0.022) * dt
-      creepY += (sloshVelY * 0.55 + smoothTiltY * 0.022) * dt
-      creepX = 32.0 + Math.tanh((creepX - 32.0) / 14.0) * 14.0
-      creepY = 18.0 + Math.tanh((creepY - 18.0) / 14.0) * 14.0
+      creepX += (sloshVelX * 0.65 + smoothTiltX * 0.028) * dt
+      creepY += (sloshVelY * 0.65 + smoothTiltY * 0.028) * dt
+      creepX = 14.2 + Math.tanh((creepX - 14.2) / 12.0) * 12.0
+      creepY = 8.6 + Math.tanh((creepY - 8.6) / 12.0) * 12.0
 
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -607,21 +495,21 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       data-testid="viscous-glitter-crown"
       className="absolute inset-0 pointer-events-none select-none z-0"
     >
-      {/* Pure CSS bubblegum-pink gloss fallback (SSR, non-WebGL, or reduced motion) */}
+      {/* Pure CSS pearl-pink liquid satin fallback (SSR, non-WebGL, or reduced motion) */}
       <div
         style={{
           borderRadius: `${radius}px`,
           background:
-            'radial-gradient(75% 65% at 26% 24%, rgba(255, 224, 243, 0.85) 0%, rgba(250, 156, 210, 0.65) 45%, rgba(235, 106, 181, 0.85) 100%), linear-gradient(155deg, #FCA6D9 0%, #F584C6 54%, #EA6AB6 100%)',
+            'radial-gradient(68% 62% at 24% 28%, rgba(255, 245, 251, 0.92) 0%, rgba(255, 178, 224, 0.72) 45%, rgba(255, 92, 180, 0) 100%), radial-gradient(60% 55% at 78% 36%, rgba(255, 236, 247, 0.85) 0%, rgba(255, 128, 200, 0.55) 55%, rgba(250, 70, 170, 0) 100%), linear-gradient(135deg, #FF79C3 0%, #FA46AA 48%, #FF9ED6 100%)',
           boxShadow:
-            'inset 0 2px 3px rgba(255,255,255,0.95), inset 0 -2px 6px rgba(220,75,155,0.28), 0 12px 28px rgba(173,51,117,0.20)',
+            'inset 0 2px 3px rgba(255,255,255,0.96), inset 0 -2px 6px rgba(255,255,255,0.65), 0 10px 26px rgba(235,76,174,0.32)',
         }}
-        className={`absolute inset-0 border border-white/80 transition-opacity duration-300 ${
+        className={`absolute inset-0 border border-white/85 transition-opacity duration-300 ${
           isWebGLReady && !shouldReduceMotion ? 'opacity-0' : 'opacity-100'
         }`}
       />
 
-      {/* Unified single-pass WebGL physical bubblegum glitter gel + 22px SDF crystal lens */}
+      {/* Unified single-pass WebGL pearl-pink liquid satin + 22px SDF crystal lens */}
       {!shouldReduceMotion && (
         <canvas
           ref={canvasRef}
