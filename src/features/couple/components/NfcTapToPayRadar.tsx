@@ -190,28 +190,26 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
         </div>
       </motion.div>
 
-      {/* 2. 3D Liquid Chrome Title + Subtitle over the Pink Silk Backdrop */}
-      <motion.div
-        initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={
-          shouldReduceMotion ? { duration: 0 } : { delay: 0.12, duration: 0.44, ease: EASE_SILK }
-        }
-        className="relative z-10 w-full max-w-[330px] mx-auto px-5 my-auto text-center space-y-3"
-      >
+      {/* 2. Fixed 3D Liquid Chrome Title + Subtitle over the Pink Silk Backdrop */}
+      <div className="relative z-10 w-full max-w-[330px] mx-auto px-5 my-auto text-center space-y-3">
         <h2 className="sr-only">{title}</h2>
         <div aria-hidden="true" className="flex flex-col items-center -space-y-1.5">
           {title
             .trim()
             .split(/\s+/)
             .map((word, idx) => (
-              <LiquidChromeText key={`${word}-${idx}`} text={word} maxHeightPx={56} />
+              <LiquidChromeText
+                key={`${word}-${idx}`}
+                text={word}
+                maxHeightPx={56}
+                disableFloat={true}
+              />
             ))}
         </div>
         <p className="font-ui-soft text-[15px] font-semibold leading-[1.45] text-[#7D3B5E] max-w-[270px] mx-auto">
           {instruction}
         </p>
-      </motion.div>
+      </div>
 
       {/* 3. Bottom Crystal Close Bubble (`✕`) & Crystal Pill Postpone Button */}
       <motion.div

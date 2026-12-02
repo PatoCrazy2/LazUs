@@ -13,6 +13,8 @@ export interface LiquidChromeTextProps {
   className?: string
   /** Optional target CSS height cap in pixels (defaults to responsive scaling by length). */
   maxHeightPx?: number
+  /** Disables the continuous idle levitation animation when true. */
+  disableFloat?: boolean
 }
 
 // Start decoding the 3D chrome WebP atlas immediately on client import (0ms work on T_POP!)
@@ -38,6 +40,7 @@ export const LiquidChromeText: React.FC<LiquidChromeTextProps> = memo(function L
   text,
   className = '',
   maxHeightPx,
+  disableFloat = false,
 }) {
   const displayText = text.trim() || 'Amor'
   const shouldReduceMotion = Boolean(useReducedMotion())
@@ -161,16 +164,16 @@ export const LiquidChromeText: React.FC<LiquidChromeTextProps> = memo(function L
         </span>
       )}
 
-      {/* Crisp Retina 3D Chrome Alphabet Canvas with subtle living levitation */}
+      {/* Crisp Retina 3D Chrome Alphabet Canvas with optional subtle living levitation */}
       <motion.div
         aria-hidden="true"
         animate={
-          showAtlasCanvas && !shouldReduceMotion
+          showAtlasCanvas && !shouldReduceMotion && !disableFloat
             ? { y: [0, -2.5, 0] }
             : undefined
         }
         transition={
-          showAtlasCanvas && !shouldReduceMotion
+          showAtlasCanvas && !shouldReduceMotion && !disableFloat
             ? { repeat: Infinity, duration: 4.2, ease: 'easeInOut' }
             : undefined
         }

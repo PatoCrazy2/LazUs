@@ -168,6 +168,7 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     expect(html).toContain('data-testid="viscous-glitter-crown"')
     expect(html).toContain('Acerca aquí tu pulsera')
     expect(html).toContain('Vincular pulsera')
+    expect(html).not.toContain('<img')
     expect(html).not.toContain('alt="LazUs"')
     expect(html).toContain('aria-label="Cerrar lector NFC y volver"')
     expect(html).not.toContain('Usar código digital')
