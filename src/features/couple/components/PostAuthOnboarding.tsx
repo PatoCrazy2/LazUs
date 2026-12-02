@@ -127,7 +127,7 @@ export function PostAuthOnboarding({
 
   return (
     <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[#1F0F1E] select-none pt-safe pb-safe">
-      {!showNfcRadar && <LiquidSilkBackground />}
+      <LiquidSilkBackground />
 
       <main className="relative z-10 w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between px-5 py-8">
         {/* Discreet top wordmark hidden while the full-bleed Tap-to-Pay crown is active */}

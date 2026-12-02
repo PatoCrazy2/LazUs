@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import { X } from 'lucide-react'
-import { memo, useId } from 'react'
-import bgVincularPulsera from '../../../assets/bg-vincular-pulsera.webp'
+import { memo, useEffect, useRef } from 'react'
+import lazusChromeMatcapSrc from '../../../assets/lazus-chrome-matcap.png'
 import { useViscousGyroscope } from '../hooks/useViscousGyroscope'
 import { ViscousGlitterCrown } from './ViscousGlitterCrown'
 
@@ -18,111 +18,197 @@ export interface NfcTapToPayRadarProps {
 
 const EASE_SILK = [0.22, 1, 0.36, 1] as const
 
-interface ContactlessBraceletEmblemProps {
-  shouldReduceMotion: boolean
+const CHROME_WAVES_CSS_W = 44
+const CHROME_WAVES_CSS_H = 38
+
+let cachedMatcapPixels: { data: Uint8ClampedArray; w: number; h: number } | null = null
+
+function sampleMatcapBilinear(
+  matcap: { data: Uint8ClampedArray; w: number; h: number } | null,
+  nx: number,
+  ny: number,
+  nz: number
+): [number, number, number] {
+  if (matcap) {
+    const u = Math.min(0.995, Math.max(0.005, nx * 0.49 + 0.5)) * (matcap.w - 1)
+    const v = Math.min(0.995, Math.max(0.005, ny * 0.49 + 0.5)) * (matcap.h - 1)
+    const x0 = Math.floor(u)
+    const y0 = Math.floor(v)
+    const x1 = Math.min(matcap.w - 1, x0 + 1)
+    const y1 = Math.min(matcap.h - 1, y0 + 1)
+    const fx = u - x0
+    const fy = v - y0
+
+    const i00 = (y0 * matcap.w + x0) * 4
+    const i10 = (y0 * matcap.w + x1) * 4
+    const i01 = (y1 * matcap.w + x0) * 4
+    const i11 = (y1 * matcap.w + x1) * 4
+
+    const r =
+      (matcap.data[i00] * (1 - fx) + matcap.data[i10] * fx) * (1 - fy) +
+      (matcap.data[i01] * (1 - fx) + matcap.data[i11] * fx) * fy
+    const g =
+      (matcap.data[i00 + 1] * (1 - fx) + matcap.data[i10 + 1] * fx) * (1 - fy) +
+      (matcap.data[i01 + 1] * (1 - fx) + matcap.data[i11 + 1] * fx) * fy
+    const b =
+      (matcap.data[i00 + 2] * (1 - fx) + matcap.data[i10 + 2] * fx) * (1 - fy) +
+      (matcap.data[i01 + 2] * (1 - fx) + matcap.data[i11 + 2] * fx) * fy
+    return [r, g, b]
+  }
+
+  // Analytical studio obsidian-steel-ice chrome matching lazus-chrome-matcap.png before decode
+  const keyBox = Math.exp(-Math.pow((nx + 0.28) * 2.5, 2) - Math.pow((ny + 0.28) * 2.5, 2))
+  const fillBox = Math.exp(-Math.pow((nx - 0.42) * 2.3, 2) - Math.pow((ny - 0.4) * 2.3, 2))
+  const fres = Math.pow(1 - Math.min(1, Math.max(0, nz)), 2.8)
+  const t1 = Math.min(1, Math.max(0, fillBox * 0.9 + fres * 0.7))
+  const t2 = Math.min(1, Math.max(0, keyBox * 0.85 + fillBox * 0.45))
+  const t3 = keyBox <= 0.42 ? 0 : keyBox >= 0.9 ? 1 : (keyBox - 0.42) / 0.48
+  const k3 = t3 * t3 * (3 - 2 * t3)
+
+  let r = 4 + (61 - 4) * t1
+  let g = 8 + (107 - 8) * t1
+  let b = 18 + (179 - 18) * t1
+  r += (179 - r) * t2
+  g += (219 - g) * t2
+  b += (255 - b) * t2
+  r += (253 - r) * k3
+  g += (254 - g) * k3
+  b += (255 - b) * k3
+  return [r, g, b]
 }
 
 /**
- * Minimalist pure-white contactless NFC emblem:
- * clean smartphone top silhouette, 3 sequential wave arcs, and a simple
- * bracelet capsule gently approaching the top edge.
+ * Compact static 3-arc contactless NFC waves sculpted as true 3D inflated tubes
+ * sampled from `lazus-chrome-matcap.png` (exact same obsidian-steel-ice chrome as `LiquidChromeText`).
  */
-function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEmblemProps) {
-  const phoneFadeId = useId()
+function ContactlessChromeWaves() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return
+    let cancelled = false
+
+    const paint = (matcap: { data: Uint8ClampedArray; w: number; h: number } | null) => {
+      if (cancelled) return
+      const canvas = canvasRef.current
+      if (!canvas) return
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 3)
+      const pw = Math.round(CHROME_WAVES_CSS_W * dpr)
+      const ph = Math.round(CHROME_WAVES_CSS_H * dpr)
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw
+        canvas.height = ph
+      }
+
+      const imgData = ctx.createImageData(pw, ph)
+      const out = imgData.data
+
+      // 3 concentric inflated chrome tubes centered visually inside 44x38 CSS box
+      const cx = 5.2
+      const cy = CHROME_WAVES_CSS_H * 0.5
+      const arcs = [
+        { r: 10.5, halfAng: 0.62 },
+        { r: 18.2, halfAng: 0.64 },
+        { r: 26.0, halfAng: 0.66 },
+      ]
+      const tubeRadius = 2.35
+      const aaWidth = 0.65 / dpr
+
+      for (let py = 0; py < ph; py++) {
+        const y = (py + 0.5) / dpr
+        for (let px = 0; px < pw; px++) {
+          const x = (px + 0.5) / dpr
+
+          let bestDist = 1e9
+          let bestVx = 0
+          let bestVy = 0
+
+          const dx = x - cx
+          const dy = y - cy
+          const ang = Math.atan2(dy, dx)
+
+          for (let i = 0; i < 3; i++) {
+            const arc = arcs[i]
+            const ca = Math.max(-arc.halfAng, Math.min(arc.halfAng, ang))
+            const ax = cx + Math.cos(ca) * arc.r
+            const ay = cy + Math.sin(ca) * arc.r
+            const vx = x - ax
+            const vy = y - ay
+            const dist = Math.hypot(vx, vy)
+            if (dist < bestDist) {
+              bestDist = dist
+              bestVx = vx
+              bestVy = vy
+            }
+          }
+
+          if (bestDist >= tubeRadius + aaWidth) continue
+
+          const alpha = Math.min(1, Math.max(0, (tubeRadius + aaWidth - bestDist) / (aaWidth * 2)))
+          const invR = 1 / tubeRadius
+          let nx = bestVx * invR
+          let ny = bestVy * invR
+          const len2 = nx * nx + ny * ny
+          if (len2 > 1) {
+            const invLen = 1 / Math.sqrt(len2)
+            nx *= invLen
+            ny *= invLen
+          }
+          const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx * nx + ny * ny)))
+
+          const [r, g, b] = sampleMatcapBilinear(matcap, nx, ny, nz)
+          const idx = (py * pw + px) * 4
+          out[idx] = Math.round(r)
+          out[idx + 1] = Math.round(g)
+          out[idx + 2] = Math.round(b)
+          out[idx + 3] = Math.round(alpha * 255)
+        }
+      }
+
+      ctx.putImageData(imgData, 0, 0)
+    }
+
+    paint(cachedMatcapPixels)
+
+    if (!cachedMatcapPixels) {
+      const img = new Image()
+      img.decoding = 'async'
+      img.onload = () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          const off = document.createElement('canvas')
+          off.width = img.naturalWidth
+          off.height = img.naturalHeight
+          const offCtx = off.getContext('2d')
+          if (offCtx) {
+            offCtx.drawImage(img, 0, 0)
+            cachedMatcapPixels = {
+              data: offCtx.getImageData(0, 0, off.width, off.height).data,
+              w: off.width,
+              h: off.height,
+            }
+            paint(cachedMatcapPixels)
+          }
+        }
+      }
+      img.src = lazusChromeMatcapSrc
+    }
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   return (
-    <div className="relative inline-flex items-center justify-center drop-shadow-[0_2px_10px_rgba(145,25,90,0.36)]">
-      <svg
-        viewBox="0 0 144 96"
-        className="w-[116px] h-[78px] overflow-visible"
-        fill="none"
+    <div className="relative inline-flex items-center justify-center drop-shadow-[0_5px_10px_rgba(24,8,28,0.28)]">
+      <canvas
+        ref={canvasRef}
         aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={phoneFadeId} x1="48" y1="32" x2="44" y2="92" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
-            <stop offset="72%" stopColor="#FFFFFF" stopOpacity="0.82" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-
-        {/* Minimalist smartphone top bezel */}
-        <g transform="rotate(-6 50 68)">
-          <path
-            d="M22 92 L25.5 48 C26.6 37.5 34.8 30 45.5 30 L72.5 30 C83.2 30 91.4 37.5 92.5 48 L89 92"
-            stroke={`url(#${phoneFadeId})`}
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-
-          {/* 3 Concentric Contactless NFC Wave Arcs */}
-          {[
-            { d: 'M46 68 C49.4 64.5 49.4 58.5 46 55', delay: 0 },
-            { d: 'M52.5 72 C57.8 66.2 57.8 56.8 52.5 51', delay: 0.24 },
-            { d: 'M59 76 C66.4 68 66.4 55 59 47', delay: 0.48 },
-          ].map((arc, idx) => (
-            <motion.path
-              key={idx}
-              d={arc.d}
-              stroke="#FFFFFF"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              animate={
-                shouldReduceMotion
-                  ? { opacity: 0.9 }
-                  : { opacity: [0.28, 1, 0.28] }
-              }
-              transition={
-                shouldReduceMotion
-                  ? undefined
-                  : {
-                      duration: 1.9,
-                      repeat: Infinity,
-                      delay: arc.delay,
-                      ease: 'easeInOut',
-                    }
-              }
-            />
-          ))}
-        </g>
-
-        {/* Minimalist approaching bracelet capsule (pure white, no strap/details) */}
-        <motion.g
-          animate={
-            shouldReduceMotion
-              ? { x: 0, y: 0 }
-              : { x: [5, -3, 5], y: [-4, 2.5, -4] }
-          }
-          transition={
-            shouldReduceMotion
-              ? undefined
-              : { duration: 2.6, repeat: Infinity, ease: 'easeInOut' }
-          }
-        >
-          <g transform="rotate(24 103 34)">
-            <rect
-              x="90"
-              y="13"
-              width="26"
-              height="42"
-              rx="13"
-              fill="rgba(255,255,255,0.12)"
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
-            />
-            <rect
-              x="95"
-              y="18.5"
-              width="16"
-              height="31"
-              rx="8"
-              stroke="#FFFFFF"
-              strokeOpacity="0.6"
-              strokeWidth="1.4"
-            />
-          </g>
-        </motion.g>
-      </svg>
+        style={{ width: `${CHROME_WAVES_CSS_W}px`, height: `${CHROME_WAVES_CSS_H}px` }}
+        className="block pointer-events-none select-none"
+      />
     </div>
   )
 }
@@ -147,17 +233,15 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
       initial={shouldReduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.32, ease: EASE_SILK }}
+      transition={{ duration: 0.34, ease: EASE_SILK }}
       style={{
-        backgroundColor: '#FFEBF5',
-        backgroundImage: `url(${bgVincularPulsera})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
+        background:
+          'linear-gradient(180deg, rgba(28, 12, 23, 0.72) 0%, rgba(22, 9, 18, 0.78) 55%, rgba(16, 7, 13, 0.84) 100%)',
+        backdropFilter: 'blur(20px) saturate(115%)',
+        WebkitBackdropFilter: 'blur(20px) saturate(115%)',
       }}
-      className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pt-safe pb-safe select-none text-[#1D0E1B]"
+      className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pt-safe pb-safe select-none text-white"
     >
-
       {/* 1. Top Full-Width Crystal Visor (~34%) snug near the top NFC frame */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: -14 }}
@@ -178,7 +262,7 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
           />
 
           <div className="relative z-10 flex flex-col items-center gap-2">
-            <ContactlessBraceletEmblem shouldReduceMotion={shouldReduceMotion} />
+            <ContactlessChromeWaves />
             <p className="font-brand-tagline text-[17px] font-semibold tracking-[-0.015em] text-white drop-shadow-[0_2px_10px_rgba(145,25,90,0.38)]">
               {topPrompt}
             </p>
@@ -186,12 +270,12 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
         </div>
       </motion.div>
 
-      {/* 2. Fixed Editorial Title + Subtitle over the Pink Silk Backdrop */}
+      {/* 2. Fixed Editorial Title + Subtitle over Pure Black Backdrop */}
       <div className="relative z-10 w-full max-w-[320px] mx-auto px-5 my-auto text-center space-y-3">
-        <h2 className="font-brand-tagline text-[36px] leading-[1.08] font-bold tracking-[-0.025em] text-[#4A1835]">
+        <h2 className="font-brand-tagline text-[36px] leading-[1.08] font-bold tracking-[-0.025em] text-white">
           {title}
         </h2>
-        <p className="font-ui-soft text-[15px] font-medium leading-[1.5] text-[#7D3B5E] max-w-[270px] mx-auto">
+        <p className="font-ui-soft text-[15px] font-medium leading-[1.5] text-white/75 max-w-[270px] mx-auto">
           {instruction}
         </p>
       </div>
@@ -209,7 +293,7 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
           type="button"
           onClick={onClose}
           aria-label="Cerrar lector NFC y volver"
-          className="w-14 h-14 rounded-full bg-white/55 hover:bg-white/75 backdrop-blur-md border border-white/90 shadow-[inset_0_2px_4px_rgba(255,255,255,0.98),inset_0_-2px_5px_rgba(235,106,181,0.18),0_10px_24px_rgba(173,51,117,0.14)] flex items-center justify-center text-[#8C3F68] active:scale-95 transition-all cursor-pointer"
+          className="w-14 h-14 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/30 shadow-[inset_0_1px_2px_rgba(255,255,255,0.4),0_10px_24px_rgba(0,0,0,0.45)] flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer"
         >
           <X className="w-5 h-5" strokeWidth={2.3} />
         </button>
