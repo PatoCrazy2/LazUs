@@ -47,56 +47,61 @@ const FRAGMENT_SHADER_SOURCE = `
     return vec2((displacedUv.x - 0.5) * aspect, displacedUv.y - 0.5);
   }
 
-  // C-infinity harmonic domain-warped liquid satin height field (zero grain, zero glitter, zero loops)
-  // Sweeps diagonally from top-left toward bottom-right with nested C-shaped silk pleats
+  // C-infinity trochoidal wave shaping: taut, crisp silk pleats without hard kinks
+  float trochoid(float x) {
+    return sin(x + 0.54 * sin(x));
+  }
+
+  // C-infinity harmonic domain-warped liquid satin height field (zero grain, zero loops)
+  // Sweeps diagonally from top-left toward bottom-right with crisp nested silk pleats
   float evalSilkDrape(vec2 aspectPos, vec2 creep, vec2 slosh) {
-    vec2 p = aspectPos * 2.25 - creep;
+    vec2 p = aspectPos * 2.35 - creep;
 
     // Stage 1: Broad sweeping S-curve drape
     vec2 w1 = vec2(
-      sin(p.y * 2.05 - p.x * 0.95 + 0.65),
-      cos(p.x * 1.85 + p.y * 0.85 + 1.25)
+      sin(p.y * 2.15 - p.x * 0.95 + 0.65),
+      cos(p.x * 1.90 + p.y * 0.90 + 1.25)
     );
-    vec2 q = p + w1 * 0.56 + slosh * 0.28;
+    vec2 q = p + w1 * 0.58 + slosh * 0.28;
 
-    // Stage 2: Nested C-shaped satin lobes & side folds
+    // Stage 2: Nested C-shaped satin lobes & fluid cross-folds
     vec2 w2 = vec2(
-      sin(q.y * 3.15 + q.x * 1.55 + 2.10),
-      cos(q.x * 2.70 - q.y * 1.65 + 0.45)
+      sin(q.y * 3.25 + q.x * 1.65 + 2.10),
+      cos(q.x * 2.80 - q.y * 1.75 + 0.45)
     );
-    vec2 r = q + w2 * 0.34;
+    vec2 r = q + w2 * 0.36;
 
-    // Primary top-left -> bottom-right diagonal satin folds + secondary cross-pleats
-    float mainDrape = sin(r.x * 2.15 - r.y * 1.60 + 0.35);
-    float sideLobe = cos(r.x * 1.55 + r.y * 2.65 + 1.80);
-    float silkPleat = sin(r.x * 3.55 - r.y * 2.75 + mainDrape * 1.15);
+    // Stage 3: Taut primary diagonal drape + curved lobes + fine nested silk pleats
+    float mainDrape = trochoid(r.x * 2.15 - r.y * 1.55 + 0.35);
+    float sideLobe = trochoid(r.x * 1.65 + r.y * 2.60 + 1.85);
+    float finePleat = sin(r.x * 4.10 - r.y * 3.15 + mainDrape * 1.55);
 
-    float raw = mainDrape * 0.50 + sideLobe * 0.34 + silkPleat * 0.16;
+    float raw = mainDrape * 0.48 + sideLobe * 0.34 + finePleat * 0.18;
     return raw * 0.5 + 0.5;
   }
 
-  // Base chromatic silk color (also used for subtle prism dispersion inside the 22px crystal bevel)
+  // Base chromatic silk color (also used for prism dispersion inside the 22px crystal bevel)
   vec3 evalSilkBaseColor(vec2 uv, float aspect) {
     vec2 pos = deformSilkCoords(uv, aspect, u_slosh);
     float h = evalSilkDrape(pos, u_creep, u_slosh);
 
-    vec3 vividHotPink = vec3(0.985, 0.290, 0.675);   // #FB4AAC saturated hot-rose satin crease
-    vec3 candyRose = vec3(1.000, 0.475, 0.765);      // #FF79C3 vibrant candy-pink mid-fold
-    vec3 pastelSilk = vec3(1.000, 0.685, 0.865);     // #FFAFDC creamy pastel-pink slope
-    vec3 pearlBlush = vec3(1.000, 0.885, 0.955);     // #FFE2F4 pearlescent crest blush
+    vec3 deepFuchsia = vec3(0.860, 0.145, 0.555);    // #DB258E crisp deep rose-fuchsia crease
+    vec3 vividHotPink = vec3(0.985, 0.305, 0.680);   // #FB4EAD luminous hot-pink satin body
+    vec3 pastelSilk = vec3(1.000, 0.635, 0.840);     // #FFA2D6 creamy pastel-pink slope
+    vec3 pearlBlush = vec3(1.000, 0.870, 0.948);     // #FFDEF2 pearlescent silk crest
 
-    vec3 col = mix(vividHotPink, candyRose, smoothstep(0.14, 0.48, h));
-    col = mix(col, pastelSilk, smoothstep(0.44, 0.76, h));
-    col = mix(col, pearlBlush, smoothstep(0.72, 0.96, h));
+    vec3 col = mix(deepFuchsia, vividHotPink, smoothstep(0.10, 0.42, h));
+    col = mix(col, pastelSilk, smoothstep(0.40, 0.74, h));
+    col = mix(col, pearlBlush, smoothstep(0.72, 0.95, h));
     return col;
   }
 
-  // Full 3D anisotropic pearl-pink liquid satin scene behind the crystal lens
+  // Full 3D high-gloss pearl-pink liquid satin with crisp studio clearcoat reflections
   vec3 sampleLiquidPinkSatin(vec2 uv, float aspect) {
     vec2 pos = deformSilkCoords(uv, aspect, u_slosh);
 
-    // Smooth central-difference 3D surface normal of the draped silk folds
-    float eps = 0.014;
+    // High-definition central-difference 3D surface normal of the taut silk pleats
+    float eps = 0.011;
     float hX1 = evalSilkDrape(pos - vec2(eps, 0.0), u_creep, u_slosh);
     float hX2 = evalSilkDrape(pos + vec2(eps, 0.0), u_creep, u_slosh);
     float hY1 = evalSilkDrape(pos - vec2(0.0, eps), u_creep, u_slosh);
@@ -104,47 +109,47 @@ const FRAGMENT_SHADER_SOURCE = `
     float hC = (hX1 + hX2 + hY1 + hY2) * 0.25;
 
     vec3 silkN = normalize(vec3(
-      -(hX2 - hX1) * (0.21 / (2.0 * eps)),
-      -(hY2 - hY1) * (0.21 / (2.0 * eps)),
+      -(hX2 - hX1) * (0.36 / (2.0 * eps)),
+      -(hY2 - hY1) * (0.36 / (2.0 * eps)),
       1.0
     ));
 
-    // 1. Luminous hot-pink to pearl-blush satin base
-    vec3 vividHotPink = vec3(0.980, 0.275, 0.665);   // #FA46AA deep luminous rose valley
-    vec3 candyRose = vec3(1.000, 0.465, 0.760);      // #FF77C2 rich candy-pink body
-    vec3 pastelSilk = vec3(1.000, 0.680, 0.865);     // #FFADDC silky rose-blush
-    vec3 pearlBlush = vec3(1.000, 0.880, 0.952);     // #FFE0F3 pearlescent highlight base
+    // 1. Rich high-contrast rose-fuchsia to pearl-blush satin base
+    vec3 deepFuchsia = vec3(0.845, 0.135, 0.545);    // #D7228B sharp fold-valley occlusion
+    vec3 vividHotPink = vec3(0.985, 0.295, 0.675);   // #FB4BAC vibrant hot-pink satin body
+    vec3 pastelSilk = vec3(1.000, 0.625, 0.835);     // #FF9FD5 luminous rose-pink mid-slope
+    vec3 pearlBlush = vec3(1.000, 0.865, 0.945);     // #FFDDF1 silky pearlescent highlight base
 
-    vec3 col = mix(vividHotPink, candyRose, smoothstep(0.14, 0.48, hC));
-    col = mix(col, pastelSilk, smoothstep(0.44, 0.76, hC));
-    col = mix(col, pearlBlush, smoothstep(0.72, 0.96, hC));
+    vec3 col = mix(deepFuchsia, vividHotPink, smoothstep(0.10, 0.42, hC));
+    col = mix(col, pastelSilk, smoothstep(0.40, 0.74, hC));
+    col = mix(col, pearlBlush, smoothstep(0.72, 0.95, hC));
 
-    // Self-reflection saturation inside steep silk pleats (vivid pink, never dark or muddy)
+    // Crisp dark-fuchsia contact crease along steep fold valleys so pleats separate sharply
     float slope = length(silkN.xy);
-    float valleyCrease = smoothstep(0.26, 0.72, slope) * (1.0 - smoothstep(0.35, 0.78, hC));
-    col = mix(col, vec3(0.965, 0.235, 0.640), valleyCrease * 0.42);
+    float creaseOcclusion = smoothstep(0.28, 0.74, slope) * (1.0 - smoothstep(0.26, 0.68, hC));
+    col = mix(col, vec3(0.790, 0.105, 0.495), creaseOcclusion * 0.56);
 
-    // 2. Dual-softbox creamy satin sheen reacting smoothly to gyroscope tilt
-    vec3 halfKey = normalize(vec3(0.24 + u_tilt.x * 0.52, -0.44 - u_tilt.y * 0.48, 0.86));
+    // 2. Crisp wet studio clearcoat reflections (tight bright white ribbons along curved folds)
+    vec3 halfKey = normalize(vec3(0.26 + u_tilt.x * 0.50, -0.44 - u_tilt.y * 0.46, 0.86));
     float ndhKey = max(dot(silkN, halfKey), 0.0);
-    float broadPearl = pow(ndhKey, 4.2);
-    float silkyWhite = pow(ndhKey, 15.0);
+    float keySoft = pow(ndhKey, 8.0);
+    float keySharp = smoothstep(0.28, 0.68, pow(ndhKey, 40.0));
 
-    vec3 halfFill = normalize(vec3(-0.46 - u_tilt.x * 0.38, 0.34 - u_tilt.y * 0.36, 0.82));
+    vec3 halfFill = normalize(vec3(-0.48 - u_tilt.x * 0.38, 0.34 - u_tilt.y * 0.36, 0.81));
     float ndhFill = max(dot(silkN, halfFill), 0.0);
-    float counterPearl = pow(ndhFill, 5.5);
-    float counterWhite = pow(ndhFill, 18.0);
+    float fillSoft = pow(ndhFill, 10.0);
+    float fillSharp = smoothstep(0.32, 0.72, pow(ndhFill, 48.0));
 
-    // Grazing satin fiber rim glow along folded edges
-    float satinRim = pow(clamp(slope * 1.18, 0.0, 1.0), 2.4) * smoothstep(0.42, 0.88, hC);
+    // Razor-thin Fresnel wet clearcoat edge on steep upward-curving silk folds
+    float fresnelEdge = pow(1.0 - clamp(silkN.z, 0.0, 1.0), 2.6) * smoothstep(0.36, 0.84, hC);
 
-    // Keep center behind chrome NFC icon & white text balanced so both pop effortlessly
+    // Subtle center balance so both chrome NFC waves and white prompt stay effortlessly legible
     vec2 centerDelta = (uv - vec2(0.5, 0.50)) * vec2(1.0, 1.35);
-    float centerBalance = mix(0.52, 1.0, smoothstep(0.08, 0.34, length(centerDelta)));
+    float centerBalance = mix(0.56, 1.0, smoothstep(0.08, 0.32, length(centerDelta)));
 
-    col = mix(col, vec3(1.0, 0.92, 0.97), clamp((broadPearl * 0.48 + counterPearl * 0.32 + satinRim * 0.30), 0.0, 0.78));
-    float pureSilkCrest = clamp((silkyWhite * 0.82 + counterWhite * 0.56) * centerBalance, 0.0, 0.92);
-    col = mix(col, vec3(1.0, 0.99, 1.0), pureSilkCrest);
+    col = mix(col, vec3(1.0, 0.90, 0.96), clamp(keySoft * 0.26 + fillSoft * 0.18 + fresnelEdge * 0.42, 0.0, 0.64));
+    float wetRibbons = clamp((keySharp * 0.88 + fillSharp * 0.66) * centerBalance, 0.0, 0.94);
+    col = mix(col, vec3(1.0, 0.995, 1.0), wetRibbons);
 
     return clamp(col, 0.0, 1.0);
   }
@@ -213,28 +218,31 @@ const FRAGMENT_SHADER_SOURCE = `
       bg.b = mix(bg.b, bCh, (1.0 - u) * 0.40);
     }
 
-    // Luminous crystalline polish & subtle internal-reflection rose crease (~4.6px inside edge)
-    vec3 glassColor = mix(bg, vec3(1.0, 0.93, 0.97), 0.04);
+    // Ultra-clear transparent glass center (zero interior milkiness) + subtle rim thickness crease
+    vec3 glassColor = bg;
     float rimGroove = exp(-pow((inward - 4.6) / 2.6, 2.0));
-    glassColor = mix(glassColor, vec3(0.92, 0.34, 0.68), rimGroove * 0.20);
+    glassColor = mix(glassColor, vec3(0.92, 0.30, 0.66), rimGroove * 0.18);
 
-    // Dual-lobe "wet crystal" BRDF on top-left, bottom, and corner curves
+    // Dual-lobe "wet crystal" BRDF strictly confined to the 22px curved bevel (zero center haze!)
+    float rimMask = pow(1.0 - u, 1.45);
+    float rimCoreMask = pow(1.0 - u, 1.85);
+
     vec3 keyLight = normalize(vec3(-0.50, -0.76, 0.41));
     float ndlTop = max(dot(N, keyLight), 0.0);
-    float wetTopBroad = pow(ndlTop, 6.0) * (1.0 - u * 0.72);
-    float wetTopCore = pow(ndlTop, 20.0) * (1.0 - u * 0.84);
+    float wetTopBroad = pow(ndlTop, 5.5) * rimMask;
+    float wetTopCore = pow(ndlTop, 18.0) * rimCoreMask;
 
     vec3 rimLight = normalize(vec3(0.32, 0.84, 0.44));
     float ndlBot = max(dot(N, rimLight), 0.0);
-    float wetBotBroad = pow(ndlBot, 5.5) * (1.0 - u * 0.70);
-    float wetBotCore = pow(ndlBot, 18.0) * (1.0 - u * 0.82);
+    float wetBotBroad = pow(ndlBot, 5.0) * rimMask;
+    float wetBotCore = pow(ndlBot, 16.0) * rimCoreMask;
 
     vec3 sideGlint = normalize(vec3(0.68, -0.52, 0.51));
-    float wetSide = pow(max(dot(N, sideGlint), 0.0), 16.0) * (1.0 - u * 0.86);
+    float wetSide = pow(max(dot(N, sideGlint), 0.0), 14.0) * rimCoreMask;
 
     vec3 wetHighlight =
-      vec3(1.0, 0.96, 0.99) * (wetTopBroad * 0.62 + wetBotBroad * 0.58) +
-      vec3(1.0, 1.0, 1.0) * (wetTopCore * 0.82 + wetBotCore * 0.74 + wetSide * 0.38);
+      vec3(1.0, 0.96, 0.99) * (wetTopBroad * 0.58 + wetBotBroad * 0.54) +
+      vec3(1.0, 1.0, 1.0) * (wetTopCore * 0.86 + wetBotCore * 0.78 + wetSide * 0.42);
 
     glassColor += wetHighlight;
 
