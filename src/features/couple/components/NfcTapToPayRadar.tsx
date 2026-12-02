@@ -2,15 +2,12 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { memo, useId } from 'react'
 import bgVincularPulsera from '../../../assets/bg-vincular-pulsera.webp'
-import { LiquidChromeText } from '../../../components/ui/LiquidChromeText'
 import { useViscousGyroscope } from '../hooks/useViscousGyroscope'
 import { ViscousGlitterCrown } from './ViscousGlitterCrown'
 
 export interface NfcTapToPayRadarProps {
   /** Closes the active NFC reader view and returns to the decision step. */
   onClose: () => void
-  /** Optional discreet postpone callback if rendered standalone. */
-  onPostpone?: () => void
   /** Customizes headline (reusable for Step 1 or Step 2). */
   title?: string
   /** Customizes short instruction text. */
@@ -137,8 +134,7 @@ function ContactlessBraceletEmblem({ shouldReduceMotion }: ContactlessBraceletEm
  */
 export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
   onClose,
-  onPostpone,
-  title = 'Vincular pulsera',
+  title = 'Vincula tu pulsera',
   instruction = 'Acércala al borde superior hasta que se abra el enlace.',
   topPrompt = 'Acerca aquí tu pulsera',
 }: NfcTapToPayRadarProps) {
@@ -190,35 +186,24 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
         </div>
       </motion.div>
 
-      {/* 2. Fixed 3D Liquid Chrome Title + Subtitle over the Pink Silk Backdrop */}
-      <div className="relative z-10 w-full max-w-[330px] mx-auto px-5 my-auto text-center space-y-3">
-        <h2 className="sr-only">{title}</h2>
-        <div aria-hidden="true" className="flex flex-col items-center -space-y-1.5">
-          {title
-            .trim()
-            .split(/\s+/)
-            .map((word, idx) => (
-              <LiquidChromeText
-                key={`${word}-${idx}`}
-                text={word}
-                maxHeightPx={56}
-                disableFloat={true}
-              />
-            ))}
-        </div>
-        <p className="font-ui-soft text-[15px] font-semibold leading-[1.45] text-[#7D3B5E] max-w-[270px] mx-auto">
+      {/* 2. Fixed Editorial Title + Subtitle over the Pink Silk Backdrop */}
+      <div className="relative z-10 w-full max-w-[320px] mx-auto px-5 my-auto text-center space-y-3">
+        <h2 className="font-brand-tagline text-[36px] leading-[1.08] font-bold tracking-[-0.025em] text-[#4A1835]">
+          {title}
+        </h2>
+        <p className="font-ui-soft text-[15px] font-medium leading-[1.5] text-[#7D3B5E] max-w-[270px] mx-auto">
           {instruction}
         </p>
       </div>
 
-      {/* 3. Bottom Crystal Close Bubble (`✕`) & Crystal Pill Postpone Button */}
+      {/* 3. Bottom Crystal Close Bubble (`✕`) */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={
           shouldReduceMotion ? { duration: 0 } : { delay: 0.18, duration: 0.4, ease: EASE_SILK }
         }
-        className="relative z-10 w-full max-w-[390px] mx-auto pb-7 px-6 flex flex-col items-center gap-3.5 text-center"
+        className="relative z-10 w-full max-w-[390px] mx-auto pb-8 px-6 flex flex-col items-center text-center"
       >
         <button
           type="button"
@@ -228,16 +213,6 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
         >
           <X className="w-5 h-5" strokeWidth={2.3} />
         </button>
-
-        {onPostpone && (
-          <button
-            type="button"
-            onClick={onPostpone}
-            className="liquid-crystal-pill px-7 h-[42px] rounded-full text-[14.5px] font-semibold text-[#8C3F68] hover:text-[#6B2B4E] cursor-pointer"
-          >
-            Hacerlo después
-          </button>
-        )}
       </motion.div>
     </motion.div>
   )
