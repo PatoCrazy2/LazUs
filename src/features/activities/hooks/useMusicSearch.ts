@@ -23,6 +23,11 @@ export function useMusicSearch(rawQuery: string) {
   return {
     tracks: searchQuery.data?.tracks ?? [],
     isSearching: searchQuery.isFetching,
+    isError: searchQuery.isError,
     error: searchQuery.error,
+    hasSearched: searchQuery.isSuccess,
+    retry: () => {
+      void searchQuery.refetch()
+    },
   }
 }

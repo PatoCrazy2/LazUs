@@ -51,7 +51,13 @@ export function ActivityInputs({
   const [photoCaption, setPhotoCaption] = useState('')
   const [recordedVoice, setRecordedVoice] = useState<RecordedVoiceNote | null>(null)
 
-  const { tracks, isSearching } = useMusicSearch(musicQuery)
+  const {
+    tracks,
+    isSearching,
+    isError,
+    hasSearched,
+    retry: retryMusicSearch,
+  } = useMusicSearch(musicQuery)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -312,6 +318,30 @@ export function ActivityInputs({
 
               {isSearching && (
                 <p className="text-xs text-zinc-400 px-1">Buscando canciones...</p>
+              )}
+
+              {isError && !isSearching && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2"
+                >
+                  <p className="text-xs text-red-700">
+                    No pudimos buscar canciones. Revisa tu conexión e inténtalo de nuevo.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={retryMusicSearch}
+                    className="text-xs font-medium text-red-700 underline cursor-pointer shrink-0"
+                  >
+                    Reintentar
+                  </button>
+                </div>
+              )}
+
+              {hasSearched && !isError && !isSearching && tracks.length === 0 && (
+                <p className="text-xs text-zinc-500 px-1">
+                  Sin resultados. Prueba con otro título o artista.
+                </p>
               )}
 
               {tracks.length > 0 && (
