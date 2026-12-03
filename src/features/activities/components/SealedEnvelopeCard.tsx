@@ -3,7 +3,7 @@ import type { RefObject } from 'react'
 import { LiquidChromeHeartBubble } from '../../../components/ui'
 
 export const ENVELOPE_SEAL_SIZE_PX = 84
-export const ENVELOPE_HEIGHT_PX = 196
+export const ENVELOPE_HEIGHT_PX = 200
 
 export interface SealedEnvelopeCardProps {
   mode: 'waiting' | 'ready_to_open'
@@ -23,9 +23,9 @@ export interface SealedEnvelopeCardProps {
 }
 
 /**
- * Contenido del sobre Liquid Glass. NO dibuja fondo propio: el cristal lo aporta la
- * `LiquidCrystalCard` padre, que se comprime hasta convertirse en el sobre.
- * Solo contiene la solapa trazada con líneas de luz y el sello de corazón cromado.
+ * Sobre blanco esmerilado: la `LiquidCrystalCard` padre aporta el cristal líquido
+ * blanco lechoso (`frosted`), y aquí se dibujan de borde a borde las 4 facetas en X,
+ * las costuras blancas luminosas y el sello cromado centrado en la intersección.
  */
 export function SealedEnvelopeCard({
   mode,
@@ -47,66 +47,79 @@ export function SealedEnvelopeCard({
 
   const drawTransition = shouldReduceMotion
     ? { duration: 0 }
-    : { duration: 0.55, ease: 'easeOut' as const, delay: 0.1 }
+    : { duration: 0.5, ease: 'easeOut' as const, delay: 0.08 }
 
   return (
     <div
       data-testid="sealed-envelope"
       style={{ height: `${ENVELOPE_HEIGHT_PX}px` }}
-      className="relative w-full select-none"
+      className="relative w-full rounded-[34px] overflow-hidden select-none"
     >
-      {/* Solapa y pliegues: solo líneas de luz sobre el cristal líquido (sin relleno) */}
+      {/* 4 facetas en X de esquina a esquina + líneas blancas nítidas */}
       <svg
-        viewBox="0 0 320 196"
+        viewBox="0 0 320 200"
         preserveAspectRatio="none"
         aria-hidden="true"
-        className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
+        className="absolute inset-0 w-full h-full pointer-events-none"
       >
         <defs>
-          <linearGradient id="lazus-fold-light" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.25" />
-            <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.98" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.25" />
+          <linearGradient id="lazus-env-top-flap" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.40" />
+            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.10" />
           </linearGradient>
-          <linearGradient id="lazus-fold-rose" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#FF62B0" stopOpacity="0.05" />
-            <stop offset="50%" stopColor="#FF2E93" stopOpacity="0.38" />
-            <stop offset="100%" stopColor="#FF62B0" stopOpacity="0.05" />
+          <linearGradient id="lazus-env-bot-flap" x1="0%" y1="100%" x2="0%" y2="0%">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.30" />
+            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.06" />
           </linearGradient>
+          <filter id="lazus-env-flap-shadow" x="-10%" y="-10%" width="120%" height="140%">
+            <feDropShadow
+              dx="0"
+              dy="3"
+              stdDeviation="3.5"
+              floodColor="#9A1C60"
+              floodOpacity="0.12"
+            />
+          </filter>
         </defs>
 
-        {/* Relieve sutil del pliegue (sombra rosada bajo la línea de luz) */}
+        {/* Faceta inferior */}
         <motion.path
-          d="M 16 24 L 150 112 Q 160 118 170 112 L 304 24"
+          d="M 0 200 L 160 100 L 320 200 Z"
+          fill="url(#lazus-env-bot-flap)"
+          initial={{ opacity: shouldReduceMotion ? 1 : 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.35 }}
+        />
+
+        {/* Faceta superior (solapa doblada encima) */}
+        <motion.path
+          d="M 0 0 L 320 0 L 160 102 Z"
+          fill="url(#lazus-env-top-flap)"
+          filter="url(#lazus-env-flap-shadow)"
+          initial={{ opacity: shouldReduceMotion ? 1 : 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.35 }}
+        />
+
+        {/* Líneas blancas diagonales inferiores */}
+        <motion.path
+          d="M 0 200 L 160 100 L 320 200"
           fill="none"
-          stroke="url(#lazus-fold-rose)"
-          strokeWidth="5"
+          stroke="rgba(255,255,255,0.84)"
+          strokeWidth="1.5"
           strokeLinecap="round"
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
-          style={{ filter: 'blur(2.5px)' }}
           initial={{ pathLength: shouldReduceMotion ? 1 : 0, opacity: 0 }}
           animate={{ pathLength: 1, opacity: 1 }}
-          transition={drawTransition}
-        />
-        <motion.path
-          d="M 16 182 L 120 112 M 304 182 L 200 112"
-          fill="none"
-          stroke="url(#lazus-fold-rose)"
-          strokeWidth="4"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-          style={{ filter: 'blur(2px)' }}
-          initial={{ pathLength: shouldReduceMotion ? 1 : 0, opacity: 0 }}
-          animate={{ pathLength: 1, opacity: 0.8 }}
-          transition={{ ...drawTransition, delay: shouldReduceMotion ? 0 : 0.25 }}
+          transition={{ ...drawTransition, delay: shouldReduceMotion ? 0 : 0.18 }}
         />
 
-        {/* Línea de luz principal de la solapa */}
+        {/* Líneas blancas diagonales superiores (solapa principal) */}
         <motion.path
-          d="M 16 22 L 150 110 Q 160 116 170 110 L 304 22"
+          d="M 0 0 L 160 102 L 320 0"
           fill="none"
-          stroke="url(#lazus-fold-light)"
+          stroke="rgba(255,255,255,0.95)"
           strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -115,25 +128,13 @@ export function SealedEnvelopeCard({
           animate={{ pathLength: 1, opacity: 1 }}
           transition={drawTransition}
         />
-        {/* Pliegues inferiores */}
-        <motion.path
-          d="M 16 180 L 120 110 M 304 180 L 200 110"
-          fill="none"
-          stroke="url(#lazus-fold-light)"
-          strokeWidth="1.3"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-          initial={{ pathLength: shouldReduceMotion ? 1 : 0, opacity: 0 }}
-          animate={{ pathLength: 1, opacity: 0.75 }}
-          transition={{ ...drawTransition, delay: shouldReduceMotion ? 0 : 0.25 }}
-        />
       </svg>
 
-      {/* Slot central del sello de lacre cromado (vértice de la solapa) */}
+      {/* Slot central del sello de lacre cromado (intersección exacta de la X) */}
       <div
         ref={sealSlotRef}
         style={sealStyle}
-        className="absolute left-1/2 top-[57%] -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
+        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
       >
         {isReadyToOpen && isSealVisible && !shouldReduceMotion && (
           <motion.span

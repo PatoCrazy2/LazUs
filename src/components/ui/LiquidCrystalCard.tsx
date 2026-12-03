@@ -10,6 +10,8 @@ export interface LiquidCrystalCardProps {
   className?: string
   /** Corner radius in CSS pixels (default 34px, matching vincula-screen.png). */
   radius?: number
+  /** Frosted milky-white glass interior (used for the sealed envelope). Animated smoothly without recreating WebGL. */
+  frosted?: boolean
 }
 
 // Overscan around the card so diffused rose-plum drop shadow never clips
@@ -38,6 +40,7 @@ const FRAGMENT_SHADER_SOURCE = `
   uniform float u_radius;
   uniform float u_time;
   uniform float u_intensity;
+  uniform float u_frost;
 
   ${LIQUID_SILK_AMBIENT_GLSL}
 
@@ -114,8 +117,8 @@ const FRAGMENT_SHADER_SOURCE = `
     vec2 refractPx = -N.xy * (48.0 * rimLensCurve + 5.0);
     vec2 refractUv = refractPx / max(u_viewport, vec2(1.0));
 
-    // Near-clear glass interior (~3.8px micro-blur), razor-sharp (1.0px) inside the refractive bevel
-    float blurPx = mix(1.0, 3.8, smoothstep(0.0, 0.85, u));
+    // Near-clear glass interior (~3.8px micro-blur), deeper milky frost (~11px) when u_frost -> 1
+    float blurPx = mix(1.0, mix(3.8, 11.0, u_frost), smoothstep(0.0, 0.85, u));
     vec3 bg = sampleClearCrystalSilk(baseScreenUv + refractUv, blurPx);
 
     // Subtle prism chromatic dispersion right inside the curved glass bevel
@@ -127,12 +130,14 @@ const FRAGMENT_SHADER_SOURCE = `
       bg.b = mix(bg.b, bCh, (1.0 - u) * 0.45);
     }
 
-    // Soft crystalline cushion tint inside card so dark plum typography stays ultra-legible
-    vec3 glassColor = mix(bg, vec3(1.0, 0.90, 0.96), 0.18);
+    // Soft crystalline cushion tint (or frosted milky-white glass when u_frost -> 1)
+    vec3 clearTint = vec3(1.0, 0.90, 0.96);
+    vec3 frostTint = vec3(1.0, 0.985, 0.995);
+    vec3 glassColor = mix(bg, mix(clearTint, frostTint, u_frost), mix(0.18, 0.68, u_frost));
 
     // Subtle internal-reflection rose thickness crease (~4.6px inside edge)
     float rimGroove = exp(-pow((inward - 4.6) / 2.6, 2.0));
-    glassColor = mix(glassColor, vec3(0.84, 0.24, 0.58), rimGroove * 0.22);
+    glassColor = mix(glassColor, vec3(0.84, 0.24, 0.58), rimGroove * mix(0.22, 0.08, u_frost));
 
     // Dual-lobe "wet crystal" BRDF confined strictly to the 22px curved bevel (zero center wash)
     float rimMask = pow(1.0 - u, 1.40);
@@ -199,10 +204,16 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
   children,
   className = '',
   radius = 34,
+  frosted = false,
 }: LiquidCrystalCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const frostedRef = useRef(frosted)
   const [isWebGLReady, setIsWebGLReady] = useState(false)
+
+  useEffect(() => {
+    frostedRef.current = frosted
+  }, [frosted])
 
   useEffect(() => {
     const cardEl = cardRef.current
@@ -272,10 +283,12 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
     const uRadius = gl.getUniformLocation(program, 'u_radius')
     const uTime = gl.getUniformLocation(program, 'u_time')
     const uIntensity = gl.getUniformLocation(program, 'u_intensity')
+    const uFrost = gl.getUniformLocation(program, 'u_frost')
 
     let rafId = 0
     let isDisposed = false
     let isPaused = document.hidden
+    let currentFrost = frostedRef.current ? 1.0 : 0.0
 
     const syncGeometryAndDraw = (now: number) => {
       if (isDisposed || isPaused) return
@@ -297,6 +310,11 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
 
       const elapsed = (now - SILK_EPOCH_MS) * 0.001
       const { pulseActive } = liquidSilkBackdropStore.getSnapshot()
+      const targetFrost = frostedRef.current ? 1.0 : 0.0
+      currentFrost += (targetFrost - currentFrost) * 0.14
+      if (Math.abs(targetFrost - currentFrost) < 0.002) {
+        currentFrost = targetFrost
+      }
 
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -313,6 +331,7 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
       gl.uniform1f(uRadius, radius)
       gl.uniform1f(uTime, elapsed)
       gl.uniform1f(uIntensity, pulseActive ? 1.2 : 1.0)
+      gl.uniform1f(uFrost, currentFrost)
 
       gl.drawArrays(gl.TRIANGLES, 0, 6)
       rafId = window.requestAnimationFrame(syncGeometryAndDraw)
@@ -349,7 +368,7 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
     <div
       ref={cardRef}
       style={{ borderRadius: `${radius}px` }}
-      className={`relative ${isWebGLReady ? '' : 'liquid-crystal-card'} ${className}`}
+      className={`relative ${isWebGLReady ? '' : frosted ? 'liquid-crystal-card bg-white/75 backdrop-blur-md' : 'liquid-crystal-card'} ${className}`}
     >
       <canvas
         ref={canvasRef}

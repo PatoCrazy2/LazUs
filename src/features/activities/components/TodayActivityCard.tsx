@@ -252,9 +252,9 @@ export function TodayActivityCard({
 
   return (
     <div className="w-full space-y-4">
-      <LiquidCrystalCard radius={34} className="w-full text-left">
+      <LiquidCrystalCard radius={34} frosted={isEnvelopeMode} className="w-full text-left">
         <AnimatedHeight>
-          <div className={isEnvelopeMode ? 'p-3' : 'p-5 sm:p-6'}>
+          <div className={isEnvelopeMode ? 'p-0' : 'p-5 sm:p-6'}>
             <AnimatePresence mode="wait" initial={false}>
               {isEnvelopeMode ? (
                 <motion.div
