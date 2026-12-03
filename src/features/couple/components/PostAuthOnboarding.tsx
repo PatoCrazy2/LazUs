@@ -322,7 +322,7 @@ export function PostAuthOnboarding({
                       <button
                         type="button"
                         onClick={handleOpenNfcRadar}
-                        className="relative w-full h-[52px] px-5 rounded-full overflow-hidden text-white text-[15px] font-semibold leading-none tracking-tight flex items-center justify-center cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
+                        className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
                       >
                         <img
                           src={lazusChromeButton}
@@ -331,16 +331,16 @@ export function PostAuthOnboarding({
                           decoding="async"
                           className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
                         />
-                        <span className="relative z-10 inline-flex items-center justify-center gap-2 whitespace-nowrap">
+                        <span className="relative z-10 flex items-center gap-2 whitespace-nowrap">
                           <Sparkles className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-                          <span>Vincular pareja</span>
+                          <span>Vincular con tu pareja</span>
                         </span>
                       </button>
 
                       <button
                         type="button"
                         onClick={onOpenDigitalCode}
-                        className="liquid-crystal-pill w-full h-[52px] px-5 rounded-full text-[#1D0E1B] text-[15px] font-semibold leading-none tracking-tight flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                        className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                       >
                         <Ticket className="w-4 h-4 shrink-0 text-[#4B2340]" strokeWidth={2.1} />
                         <span>Vincular con código</span>
