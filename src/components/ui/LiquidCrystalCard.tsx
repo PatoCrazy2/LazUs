@@ -12,6 +12,8 @@ export interface LiquidCrystalCardProps {
   radius?: number
   /** Frosted milky-white glass interior (used for the sealed envelope). Animated smoothly without recreating WebGL. */
   frosted?: boolean
+  /** Pauses the rAF loop while keeping the WebGL context alive (e.g. inactive tab). */
+  paused?: boolean
 }
 
 // Overscan around the card so diffused rose-plum drop shadow never clips
@@ -205,15 +207,25 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
   className = '',
   radius = 34,
   frosted = false,
+  paused = false,
 }: LiquidCrystalCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const frostedRef = useRef(frosted)
+  const pausedRef = useRef(paused)
+  const resumeRafRef = useRef<(() => void) | null>(null)
   const [isWebGLReady, setIsWebGLReady] = useState(false)
 
   useEffect(() => {
     frostedRef.current = frosted
   }, [frosted])
+
+  useEffect(() => {
+    pausedRef.current = paused
+    if (!paused) {
+      resumeRafRef.current?.()
+    }
+  }, [paused])
 
   useEffect(() => {
     const cardEl = cardRef.current
@@ -287,11 +299,14 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
 
     let rafId = 0
     let isDisposed = false
-    let isPaused = document.hidden
+    let isPaused = document.hidden || pausedRef.current
     let currentFrost = frostedRef.current ? 1.0 : 0.0
 
     const syncGeometryAndDraw = (now: number) => {
-      if (isDisposed || isPaused) return
+      if (isDisposed || document.hidden || pausedRef.current) {
+        rafId = 0
+        return
+      }
 
       const rect = cardEl.getBoundingClientRect()
       const cardW = Math.max(1, rect.width)
@@ -337,24 +352,31 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
       rafId = window.requestAnimationFrame(syncGeometryAndDraw)
     }
 
+    const scheduleDraw = () => {
+      if (isDisposed || document.hidden || pausedRef.current || rafId !== 0) return
+      rafId = window.requestAnimationFrame(syncGeometryAndDraw)
+    }
+
     const handleVisibilityChange = () => {
-      isPaused = document.hidden
-      if (!isPaused && !isDisposed) {
-        rafId = window.requestAnimationFrame(syncGeometryAndDraw)
+      isPaused = document.hidden || pausedRef.current
+      if (!isPaused) {
+        scheduleDraw()
       } else if (rafId) {
         window.cancelAnimationFrame(rafId)
         rafId = 0
       }
     }
 
+    resumeRafRef.current = scheduleDraw
     setIsWebGLReady(true)
     if (!isPaused) {
-      rafId = window.requestAnimationFrame(syncGeometryAndDraw)
+      scheduleDraw()
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
       isDisposed = true
+      resumeRafRef.current = null
       if (rafId) window.cancelAnimationFrame(rafId)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       gl.deleteBuffer(positionBuffer)

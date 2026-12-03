@@ -17,6 +17,7 @@ interface MatcapBuffer {
 let cachedMatcap: MatcapBuffer | null = null
 let matcapLoading = false
 const matcapWaiters = new Set<(buf: MatcapBuffer) => void>()
+const bubbleRenderCache = new Map<string, HTMLCanvasElement>()
 
 function ensureHeartMatcap(onReady: (buf: MatcapBuffer) => void): () => void {
   if (cachedMatcap) {
@@ -233,6 +234,14 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
         canvas.height = ph
       }
 
+      const cacheKey = `${size}:${outDpr}:${matcap ? 'matcap' : 'fallback'}`
+      const cachedCanvas = bubbleRenderCache.get(cacheKey)
+      if (cachedCanvas) {
+        ctx.clearRect(0, 0, pw, ph)
+        ctx.drawImage(cachedCanvas, 0, 0)
+        return
+      }
+
       const imgData = ctx.createImageData(pw, ph)
       const out = imgData.data
       const cx = size * 0.5
@@ -274,6 +283,12 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
       }
 
       ctx.putImageData(imgData, 0, 0)
+
+      const offscreen = document.createElement('canvas')
+      offscreen.width = pw
+      offscreen.height = ph
+      offscreen.getContext('2d')?.drawImage(canvas, 0, 0)
+      bubbleRenderCache.set(cacheKey, offscreen)
     }
 
     paint(cachedMatcap)

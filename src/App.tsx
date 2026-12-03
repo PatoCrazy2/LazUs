@@ -155,6 +155,13 @@ function PairedAppShellContent({
   const [isPushModalOpen, setIsPushModalOpen] = useState(false)
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
   const [autoRevealLatched, setAutoRevealLatched] = useState(false)
+  const activeTab = resolveActiveTab(pathname)
+  const [mountedTabs, setMountedTabs] = useState<{ moments: boolean; us: boolean }>({
+    moments: activeTab === 'moments',
+    us: activeTab === 'us',
+  })
+  const showMoments = mountedTabs.moments || activeTab === 'moments'
+  const showUs = mountedTabs.us || activeTab === 'us'
 
   useEffect(() => {
     if (!tapIntent) return
@@ -173,21 +180,22 @@ function PairedAppShellContent({
     })
   }, [tapIntent, navigate])
 
-  const activeTab = resolveActiveTab(pathname)
-
   const handleSelectTab = (tab: AppNavTab) => {
     if (tab === activeTab) return
     if (tab === 'today') {
       void navigate({ to: '/', search: {} })
     } else if (tab === 'moments') {
+      setMountedTabs((prev) => (prev.moments ? prev : { ...prev, moments: true }))
       void navigate({ to: '/moments', search: {} })
     } else {
+      setMountedTabs((prev) => (prev.us ? prev : { ...prev, us: true }))
       void navigate({ to: '/us' })
     }
   }
 
   const shellContextValue = useMemo(
     () => ({
+      activeTab,
       openPushModal: () => setIsPushModalOpen(true),
       openPairingModal: () => setIsPairingModalOpen(true),
       sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => {
@@ -199,7 +207,7 @@ function PairedAppShellContent({
       isSendingAffection,
       autoRevealLatched: autoRevealLatched || tapIntent === 'reveal',
     }),
-    [setIsPairingModalOpen, sendAffection, isSendingAffection, autoRevealLatched, tapIntent]
+    [activeTab, setIsPairingModalOpen, sendAffection, isSendingAffection, autoRevealLatched, tapIntent]
   )
 
   return (
@@ -220,6 +228,19 @@ function PairedAppShellContent({
         />
 
         <main className="relative z-10 flex flex-col items-center px-5 pt-4 pb-28 max-w-md mx-auto w-full flex-1">
+          <div className={activeTab === 'today' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
+            <TodayPage />
+          </div>
+          {showMoments && (
+            <div className={activeTab === 'moments' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
+              <MomentsPage />
+            </div>
+          )}
+          {showUs && (
+            <div className={activeTab === 'us' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
+              <UsPage />
+            </div>
+          )}
           <Outlet />
         </main>
 
@@ -242,11 +263,12 @@ function PairedAppShellContent({
   )
 }
 
-// Assign layout and tab page components to TanStack Router routes
+// Assign layout and route placeholders (views stay mounted in PairedAppShellContent for 0ms tab switches)
+const EmptyRouteSlot = () => null
 authenticatedLayoutRoute.update({ component: AuthenticatedAppShell })
-authenticatedRoute.update({ component: TodayPage })
-momentsRoute.update({ component: MomentsPage })
-usRoute.update({ component: UsPage })
+authenticatedRoute.update({ component: EmptyRouteSlot })
+momentsRoute.update({ component: EmptyRouteSlot })
+usRoute.update({ component: EmptyRouteSlot })
 
 /**
  * AppRouter orchestrates router context injection and listens reactively to auth state.

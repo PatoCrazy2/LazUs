@@ -79,11 +79,13 @@ function AnimatedHeight({ children }: { children: ReactNode }) {
 
 export interface TodayActivityCardProps {
   autoReveal?: boolean
+  paused?: boolean
   waitingFooterSlot?: ReactNode
 }
 
 export function TodayActivityCard({
   autoReveal = false,
+  paused = false,
   waitingFooterSlot,
 }: TodayActivityCardProps = {}) {
   const { partner } = useCouple()
@@ -231,7 +233,12 @@ export function TodayActivityCard({
 
   return (
     <div className="w-full space-y-4">
-      <LiquidCrystalCard radius={34} frosted={isEnvelopeMode} className="w-full text-left">
+      <LiquidCrystalCard
+        radius={34}
+        frosted={isEnvelopeMode}
+        paused={paused}
+        className="w-full text-left"
+      >
         <AnimatedHeight>
           <div className={isEnvelopeMode ? 'p-0' : 'p-5 sm:p-6'}>
             <AnimatePresence mode="wait" initial={false}>

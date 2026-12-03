@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { BookHeart, Images } from 'lucide-react'
 import { useAppShell } from '../components/layout/AppShellContext'
@@ -6,12 +6,12 @@ import { ChromeButton, GlassPanel } from '../components/ui'
 import { ActivityHistoryList } from '../features/activities/components'
 import { useCouple } from '../features/couple/hooks/useCouple'
 import { MomentsGallery } from '../features/media'
-import { momentsRoute, type MomentsTab } from '../router'
+import type { MomentsTab } from '../router'
 
 export function MomentsPage() {
   const { partner } = useCouple()
   const { openPairingModal } = useAppShell()
-  const { tab } = momentsRoute.useSearch()
+  const { tab } = useSearch({ strict: false }) as { tab?: MomentsTab }
   const navigate = useNavigate()
 
   const activeTab: MomentsTab = tab === 'album' ? 'album' : 'history'

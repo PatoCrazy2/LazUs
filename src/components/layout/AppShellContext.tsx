@@ -1,6 +1,8 @@
 import { createContext, useContext } from 'react'
+import type { AppNavTab } from './FloatingBottomNav'
 
 export interface AppShellContextValue {
+  activeTab: AppNavTab
   openPushModal: () => void
   openPairingModal: () => void
   sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => void

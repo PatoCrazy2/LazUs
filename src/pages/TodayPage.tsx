@@ -25,8 +25,13 @@ export function TodayPage() {
   const { user } = useAuth()
   const { partner } = useCouple()
   const { activity } = useTodayActivity()
-  const { openPairingModal, sendQuickAffection, isSendingAffection, autoRevealLatched } =
-    useAppShell()
+  const {
+    activeTab,
+    openPairingModal,
+    sendQuickAffection,
+    isSendingAffection,
+    autoRevealLatched,
+  } = useAppShell()
 
   const [isNfcTipDismissed, setIsNfcTipDismissed] = useState<boolean>(() =>
     readTipDismissed(user?.id)
@@ -79,6 +84,7 @@ export function TodayPage() {
 
       <TodayActivityCard
         autoReveal={autoRevealLatched}
+        paused={activeTab !== 'today'}
         waitingFooterSlot={
           <ContextualPushPrompt partnerName={partner.display_name} variant="post_submission" />
         }
