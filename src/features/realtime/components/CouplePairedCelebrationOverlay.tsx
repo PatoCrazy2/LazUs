@@ -57,7 +57,7 @@ export function CouplePairedCelebrationOverlay({
         <PairingSuccessScene
           key={celebration.id}
           partnerFirstName={partnerFirstName}
-          burstMode="center_check"
+          burstMode="center_check_synced"
           burstAnchor={centerAnchor}
           standaloneBackdrop={true}
           skipBurst={skipBurst}

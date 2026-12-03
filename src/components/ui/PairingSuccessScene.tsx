@@ -12,8 +12,8 @@ import { LiquidSilkBackground } from './LiquidSilkBackground'
 
 export interface PairingSuccessSceneProps {
   partnerFirstName: string
-  /** `'button_morph'` for the confirming user (button -> droplet -> check -> pop), or `'center_check'` for the realtime partner. */
-  burstMode: 'button_morph' | 'center_check'
+  /** `'button_morph'` for the confirming user, or `'center_check'` / `'center_check_synced'` for the realtime partner. */
+  burstMode: 'button_morph' | 'center_check' | 'center_check_synced'
   burstAnchor: LiquidChromeAnchor
   /** Renders an inline silk backdrop at this z-index so opaque pages (like PairedDashboard) never bleed through. */
   standaloneBackdrop?: boolean

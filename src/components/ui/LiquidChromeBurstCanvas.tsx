@@ -18,10 +18,12 @@ export interface LiquidChromeDockTarget {
 export interface LiquidChromeBurstCanvasProps {
   anchor: LiquidChromeAnchor
   /**
-   * `'button_morph'` (default, Login/Register), `'center_check'` (Paso 1 auto-claim),
+   * `'button_morph'` (default, Login/Register & Pairing accept CTA),
+   * `'center_check'` (Paso 1 auto-claim),
+   * `'center_check_synced'` (realtime partner celebration synced 1:1 with `button_morph` pop time),
    * or `'center_heart'` (Paso 2 partner pairing ritual with organic LazUs heart).
    */
-  mode?: 'button_morph' | 'center_check' | 'center_heart'
+  mode?: 'button_morph' | 'center_check' | 'center_check_synced' | 'center_heart'
   /**
    * Optional dock-target getter: when provided, the bubble does NOT pop—instead it glides smoothly
    * from viewport center into the target slot `(x, y, radius)` and cross-fades cleanly into the resting bubble.
@@ -50,7 +52,7 @@ const T_POP = 2620 // Subtle +7% thin-film soap inhalation -> POP!
 const T_FILM_GONE = 2765 // 145ms crisp soap-film capillary unzip across the medallion
 const T_END = 2900 // Sparkling chrome-prism micro-mist finishes evaporating cleanly
 const T_DOCK_END = T_HOLD_END + 640 // Smooth glide from center into resting card slot
-const T_DOCK_FADE_END = T_DOCK_END + 140 // Seamless cross-fade into resting LiquidChromeHeartBubble
+const T_DOCK_FADE_END = T_DOCK_END + 180 // Pixel-locked cross-fade into resting LiquidChromeHeartBubble
 
 interface CachedChromeImages {
   buttonImg: HTMLImageElement | null
@@ -344,8 +346,8 @@ const FRAGMENT_SHADER_SOURCE = `
 
         vec3 N = normalize(vec3(-dhdx, -dhdy, 1.0));
 
-        // Subtle living tilt of the studio reflection rig as the liquid moves
-        float envRot = sin(u_timeSec * 1.35) * 0.075;
+        // Subtle living tilt of the studio reflection rig as the liquid moves (relaxes to 0 when docked)
+        float envRot = sin(u_timeSec * 1.35) * 0.075 * clamp(u_internalWaveAmp, 0.0, 1.0);
         float cr = cos(envRot);
         float sr = sin(envRot);
         vec2 rotN = vec2(N.x * cr - N.y * sr, N.x * sr + N.y * cr);
@@ -735,13 +737,20 @@ export function LiquidChromeBurstCanvas({
       onCompleteRef.current()
     }
 
-    const isCenterMode = mode === 'center_check' || mode === 'center_heart'
+    const isCenterSynced = mode === 'center_check_synced'
+    const isCenterMode =
+      mode === 'center_check' || mode === 'center_check_synced' || mode === 'center_heart'
     const glyphType = mode === 'center_heart' ? 1.0 : 0.0
 
     const render = (now: number) => {
       if (isDisposed) return
       const rawElapsed = Math.max(0, now - startTime)
-      const elapsed = isCenterMode ? T_CONTRACT_END + rawElapsed : rawElapsed
+      // `center_check_synced` stays on the full 2.62s button_morph timeline (offset +100ms for WS transit)
+      const elapsed = isCenterSynced
+        ? rawElapsed + 100
+        : isCenterMode
+          ? T_CONTRACT_END + rawElapsed
+          : rawElapsed
       const dt = Math.min(Math.max((now - prevTime) / 1000, 0), 0.04)
       prevTime = now
       const timeSec = elapsed / 1000
@@ -786,7 +795,19 @@ export function LiquidChromeBurstCanvas({
       let thinFilm = 0.0
       let popHole = 0.0
 
-      if (elapsed < T_CONTRACT_END) {
+      if (isCenterSynced && elapsed < T_RISE_END) {
+        // SYNCED CENTER BLOOM (0 -> 1780ms): slow organic inflation matching partner's button_morph pop
+        const uBloom = clamp01(elapsed / T_RISE_END)
+        const inflate = easeOutCubic(uBloom)
+        baseR = Math.max(6, medallionR * inflate)
+        heroAlpha = smoothstep01(uBloom / 0.16)
+        dropMode = 0.0
+        rimWaveAmp = 0.35 + 0.65 * smoothstep01(uBloom)
+        internalWaveAmp = 0.95
+        const bloomBreath = Math.sin(uBloom * Math.PI) * 0.032
+        stretchX = 1.0 + bloomBreath
+        stretchY = 1.0 - bloomBreath
+      } else if (elapsed < T_CONTRACT_END) {
         // BEAT 1 (0 -> 1100ms): Calm, steady sine contraction from capsule -> living Frame-01 droplet
         const uSpine = easeInOutSine(clamp01(elapsed / T_SPINE_COLLAPSE))
         spineHalfLen = initialSpine * (1 - uSpine)
@@ -858,7 +879,7 @@ export function LiquidChromeBurstCanvas({
         heroX = targetX + (dockTarget.x - targetX) * dockU
         heroY = targetY + (dockTarget.y - targetY) * dockU
         baseR = medallionR + (dockTarget.radius - medallionR) * dockU
-        rimWaveAmp = 1.0 + (0.62 - 1.0) * dockU
+        rimWaveAmp = 1.0 - dockU
         internalWaveAmp = 0.85 * (1.0 - dockU)
 
         // Gentle vertical elongation mid-flight that relaxes on arrival
