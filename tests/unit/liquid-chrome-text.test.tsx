@@ -15,8 +15,10 @@ describe('Native LazUs 3D Chrome Alphabet Atlas — LiquidSilkBackground & Liqui
 
       const html = renderToStaticMarkup(<LiquidSilkBackground pulseActive={true} />)
       expect(html).toContain('aria-hidden="true"')
-      expect(html).toContain('<picture>')
+      expect(html).toContain('data-testid="liquid-silk-backdrop"')
+      expect(html).toContain('radial-gradient')
       expect(html).toContain('<canvas')
+      expect(html).not.toContain('<picture>')
     })
   })
 
