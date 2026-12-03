@@ -37,7 +37,7 @@ export function MomentsGalleryView({
     <section className="w-full space-y-3 text-left">
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
-          <Images className="w-4 h-4 text-[#FF5C7A]" />
+          <Images className="w-4 h-4 text-[var(--brand-magenta)]" />
           <h3 className="text-sm font-semibold text-[#18181B]">Nuestros Momentos</h3>
         </div>
 
@@ -175,7 +175,7 @@ export function MomentsGalleryView({
                       {isRendering ? (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-[#FF5C7A]" />
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
                       )}
                       <span>
                         {isRendering ? 'Creando collage HD...' : 'Generar collage 9:16'}

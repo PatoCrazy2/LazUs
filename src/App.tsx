@@ -164,7 +164,7 @@ function PairedDashboardContent({
 
       <header className="w-full max-w-md mx-auto flex justify-between items-center px-5 py-4 border-b border-[#EAEAEA] text-xs text-zinc-500 relative z-10 bg-white/80 backdrop-blur-md">
         <span className="font-semibold tracking-wider text-[#18181B] flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4 text-[#FF5C7A]" /> LazUs
+          <Sparkles className="w-4 h-4 text-[var(--brand-magenta)]" /> LazUs
         </span>
 
         <div className="flex items-center gap-2">
@@ -185,7 +185,7 @@ function PairedDashboardContent({
             {(pushUiState === 'prompt' || pushUiState === 'ios_needs_install') && (
               <span
                 aria-hidden="true"
-                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#FF5C7A]"
+                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--brand-magenta)]"
               />
             )}
           </button>
@@ -216,7 +216,7 @@ function PairedDashboardContent({
         {/* Saludo y estado de pareja */}
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#EAEAEA] text-xs text-zinc-600">
-            <User className="w-3.5 h-3.5 text-[#FF5C7A]" />
+            <User className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
             <span>
               Hola, <strong className="text-[#18181B] font-medium">{user?.displayName || 'Amor'}</strong>
             </span>
@@ -224,7 +224,7 @@ function PairedDashboardContent({
 
           {partner ? (
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#EAEAEA] text-xs text-zinc-600">
-              <Users className="w-3.5 h-3.5 text-[#FF5C7A]" />
+              <Users className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
               <span>
                 Con <strong className="text-[#18181B] font-medium">{partner.display_name}</strong>
               </span>

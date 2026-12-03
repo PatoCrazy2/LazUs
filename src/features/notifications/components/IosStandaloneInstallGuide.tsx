@@ -16,7 +16,7 @@ export function IosStandaloneInstallGuide({ compact = false }: IosStandaloneInst
       }`}
     >
       <div className="flex items-start gap-2.5">
-        <div className="w-7 h-7 rounded-lg bg-white border border-pink-100 flex items-center justify-center shrink-0 text-[#FF5C7A]">
+        <div className="w-7 h-7 rounded-lg bg-white border border-pink-100 flex items-center justify-center shrink-0 text-[var(--brand-magenta)]">
           <Smartphone className="w-3.5 h-3.5" />
         </div>
         <div className="space-y-0.5">
@@ -35,7 +35,7 @@ export function IosStandaloneInstallGuide({ compact = false }: IosStandaloneInst
           <span className="w-4 h-4 rounded-full bg-[#18181B] text-white text-[10px] font-semibold flex items-center justify-center shrink-0">
             1
           </span>
-          <Share className="w-3.5 h-3.5 text-[#FF5C7A] shrink-0" />
+          <Share className="w-3.5 h-3.5 text-[var(--brand-magenta)] shrink-0" />
           <span>
             Toca el ícono <strong>Compartir</strong> en la barra de Safari.
           </span>
@@ -44,7 +44,7 @@ export function IosStandaloneInstallGuide({ compact = false }: IosStandaloneInst
           <span className="w-4 h-4 rounded-full bg-[#18181B] text-white text-[10px] font-semibold flex items-center justify-center shrink-0">
             2
           </span>
-          <PlusSquare className="w-3.5 h-3.5 text-[#FF5C7A] shrink-0" />
+          <PlusSquare className="w-3.5 h-3.5 text-[var(--brand-magenta)] shrink-0" />
           <span>
             Elige <strong>&ldquo;Agregar a inicio&rdquo;</strong> y ábrela desde ahí.
           </span>

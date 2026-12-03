@@ -152,7 +152,7 @@ export function TodayActivityCard({
               disabled={isSendingAffection}
               className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-rose-50/80 hover:bg-rose-100/80 border border-rose-200/80 text-xs font-medium text-rose-700 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
             >
-              <Heart className="w-3.5 h-3.5 text-[#FF5C7A] fill-[#FF5C7A]" />
+              <Heart className="w-3.5 h-3.5 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
               <span>Enviar toque de afecto a {partnerName}</span>
             </button>
           )}

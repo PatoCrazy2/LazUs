@@ -37,7 +37,7 @@ export function AffectionHeartOverlay({ pulse, partnerName }: AffectionHeartOver
             className="flex flex-col items-center gap-2.5"
           >
             <div className="relative flex items-center justify-center w-20 h-20 rounded-full bg-rose-50/90 border border-rose-200/80 shadow-lg shadow-rose-500/15 backdrop-blur-md">
-              <Heart className="w-10 h-10 text-[#FF5C7A] fill-[#FF5C7A]" />
+              <Heart className="w-10 h-10 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
             </div>
 
             <div className="px-3.5 py-1.5 rounded-full bg-white/95 border border-[#EAEAEA] shadow-sm text-xs font-medium text-[#18181B]">

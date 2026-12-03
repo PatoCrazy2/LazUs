@@ -6,6 +6,8 @@
     --brand-pink: #ff62b0;
     --brand-magenta: #ff2e93;
     --brand-blush: #ffe4f2;
+    --brand-text: #1d0e1b;
+    --brand-text-muted: #351b30;
     --brand-ink: #18181b;
     --brand-muted: #71717a;
     --glass-surface: rgba(255, 255, 255, 0.72);
@@ -206,17 +208,26 @@
   transform: scale(0.985);
 }
 
+.glass-chip {
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 6px 18px -8px rgba(154, 28, 96, 0.16);
+}
+
 .glass-input {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.78);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(234, 234, 234, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.7), 0 4px 14px -8px rgba(154, 28, 96, 0.14);
   transition: all 0.2s ease-in-out;
 }
 
 .glass-input:focus {
-  border-color: rgba(24, 24, 27, 0.4);
-  background-color: #ffffff;
+  border-color: rgba(255, 46, 147, 0.45);
+  background-color: rgba(255, 255, 255, 0.94);
   outline: none;
 }
 

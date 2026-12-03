@@ -108,7 +108,7 @@ export function ContextualPushPrompt({
       </button>
 
       <div className="flex items-start gap-2.5 pr-5">
-        <div className="w-7 h-7 rounded-lg bg-white border border-[#EAEAEA] flex items-center justify-center shrink-0 text-[#FF5C7A]">
+        <div className="w-7 h-7 rounded-lg bg-white border border-[#EAEAEA] flex items-center justify-center shrink-0 text-[var(--brand-magenta)]">
           <Bell className="w-3.5 h-3.5" />
         </div>
         <div className="space-y-0.5">

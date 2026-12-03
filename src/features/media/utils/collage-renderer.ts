@@ -163,13 +163,13 @@ export async function renderWeeklyCollageCanvas(
     throw new Error('No se pudo inicializar Canvas 2D para generar el collage')
   }
 
-  // 1. Fondo + halo ambiental LazUs (#FF5C7A + #8B5CF6)
+  // 1. Fondo + halo ambiental LazUs (#FF2E93 + #8B5CF6)
   ctx.fillStyle = isNight ? '#111115' : '#FFFFFF'
   ctx.fillRect(0, 0, COLLAGE_WIDTH, COLLAGE_HEIGHT)
 
   const roseGlow = ctx.createRadialGradient(180, 220, 40, 180, 220, 620)
-  roseGlow.addColorStop(0, isNight ? 'rgba(255, 92, 122, 0.24)' : 'rgba(255, 92, 122, 0.14)')
-  roseGlow.addColorStop(1, 'rgba(255, 92, 122, 0)')
+  roseGlow.addColorStop(0, isNight ? 'rgba(255, 46, 147, 0.24)' : 'rgba(255, 46, 147, 0.14)')
+  roseGlow.addColorStop(1, 'rgba(255, 46, 147, 0)')
   ctx.fillStyle = roseGlow
   ctx.fillRect(0, 0, COLLAGE_WIDTH, COLLAGE_HEIGHT)
 
@@ -186,7 +186,7 @@ export async function renderWeeklyCollageCanvas(
 
   // 2. Cabecera editorial
   const padX = 76
-  ctx.fillStyle = '#FF5C7A'
+  ctx.fillStyle = '#FF2E93'
   ctx.font = '600 26px system-ui, -apple-system, sans-serif'
   ctx.fillText('LAZUS · NUESTROS MOMENTOS', padX, 126)
 
@@ -284,7 +284,7 @@ export async function renderWeeklyCollageCanvas(
     ctx.restore()
 
     // Prompt
-    ctx.fillStyle = '#FF5C7A'
+    ctx.fillStyle = '#FF2E93'
     ctx.font = '600 24px system-ui, -apple-system, sans-serif'
     const afterPromptY = drawWrappedText(
       ctx,

@@ -18,7 +18,7 @@ export const AmbientRibbons: React.FC<AmbientRibbonsProps> = ({ pulseActive = fa
         }`}
       />
       <div
-        className={`mesh-glow absolute top-1/3 -left-28 w-80 h-80 rounded-full bg-gradient-to-tr from-[#FF5C7A]/12 via-[#FF4D8D]/08 to-transparent blur-3xl transition-opacity duration-500 ${
+        className={`mesh-glow absolute top-1/3 -left-28 w-80 h-80 rounded-full bg-gradient-to-tr from-[var(--brand-pink)]/12 via-[#FF4D8D]/08 to-transparent blur-3xl transition-opacity duration-500 ${
           pulseActive ? 'opacity-90 scale-110' : 'opacity-70'
         }`}
       />
@@ -33,7 +33,7 @@ export const AmbientRibbons: React.FC<AmbientRibbonsProps> = ({ pulseActive = fa
       >
         <defs>
           <linearGradient id="threadGradA" x1="20" y1="90" x2="370" y2="460" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FF5C7A" stopOpacity="0.85" />
+            <stop offset="0%" stopColor="var(--brand-pink)" stopOpacity="0.85" />
             <stop offset="55%" stopColor="#FF4D8D" stopOpacity="0.75" />
             <stop offset="100%" stopColor="#8B5CF6" stopOpacity="0.6" />
           </linearGradient>
@@ -41,7 +41,7 @@ export const AmbientRibbons: React.FC<AmbientRibbonsProps> = ({ pulseActive = fa
           <linearGradient id="threadGradB" x1="380" y1="200" x2="10" y2="650" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#8B5CF6" stopOpacity="0.75" />
             <stop offset="48%" stopColor="#FF4D8D" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#FF5C7A" stopOpacity="0.8" />
+            <stop offset="100%" stopColor="var(--brand-pink)" stopOpacity="0.8" />
           </linearGradient>
 
           <filter id="ribbonSoftBlur" x="-30%" y="-30%" width="160%" height="160%">

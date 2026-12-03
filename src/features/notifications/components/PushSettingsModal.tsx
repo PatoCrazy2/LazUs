@@ -50,7 +50,7 @@ export function PushSettingsModal({ isOpen, onClose, partnerName }: PushSettings
         {/* Header */}
         <div className="flex justify-between items-center pb-2 border-b border-[#EAEAEA]/80">
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-pink-50 text-[#FF5C7A]">
+            <div className="p-1.5 rounded-lg bg-pink-50 text-[var(--brand-magenta)]">
               <Bell className="w-4 h-4" />
             </div>
             <h2 className="text-[17px] font-bold tracking-tight">Avisos Privados</h2>
@@ -164,12 +164,12 @@ export function PushSettingsModal({ isOpen, onClose, partnerName }: PushSettings
                 >
                   {testCountdown !== null ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF5C7A]" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--brand-magenta)]" />
                       <span>Bloquea tu pantalla ahora ({testCountdown}s)...</span>
                     </>
                   ) : (
                     <>
-                      <Send className="w-3.5 h-3.5 text-[#FF5C7A]" />
+                      <Send className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
                       <span>Enviar aviso de prueba (en 3s)</span>
                     </>
                   )}
