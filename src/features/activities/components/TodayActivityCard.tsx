@@ -2,7 +2,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { CheckCircle2, Sparkles } from 'lucide-react'
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -27,7 +26,6 @@ import { SubmissionPreview } from './SubmissionPreview'
 type SealingPhase = 'idle' | 'loading' | 'morphing' | 'docked'
 
 const SEAL_MIN_SHIMMER_MS = 380
-const LOCKED_HINT_MS = 2400
 
 function computeAnchorFromButton(buttonEl: HTMLButtonElement | null): LiquidChromeAnchor {
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 390
@@ -96,30 +94,11 @@ export function TodayActivityCard({
   const [sealingPhase, setSealingPhase] = useState<SealingPhase>('idle')
   const [burstAnchor, setBurstAnchor] = useState<LiquidChromeAnchor | null>(null)
   const [isSealRevealed, setIsSealRevealed] = useState(true)
-  const [lockedHintVisible, setLockedHintVisible] = useState(false)
-  const [shakeTick, setShakeTick] = useState(0)
 
   const submitButtonRef = useRef<HTMLButtonElement | null>(null)
   const sealSlotRef = useRef<HTMLDivElement | null>(null)
-  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const isRevealedOpen = hasTappedReveal || autoReveal
-
-  useEffect(() => {
-    return () => {
-      if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
-    }
-  }, [])
-
-  const handleLockedTap = useCallback(() => {
-    setShakeTick((tick) => tick + 1)
-    setLockedHintVisible(true)
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(12)
-    }
-    if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
-    hintTimerRef.current = setTimeout(() => setLockedHintVisible(false), LOCKED_HINT_MS)
-  }, [])
 
   const getDockTarget = useCallback((): LiquidChromeDockTarget | null => {
     const slot = sealSlotRef.current
@@ -269,9 +248,6 @@ export function TodayActivityCard({
                     sealSlotRef={sealSlotRef}
                     isSealVisible={isSealRevealed}
                     onOpen={() => setHasTappedReveal(true)}
-                    onLockedTap={handleLockedTap}
-                    lockedHintVisible={lockedHintVisible}
-                    shakeTick={shakeTick}
                   />
                 </motion.div>
               ) : (

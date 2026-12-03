@@ -1,9 +1,10 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import type { RefObject } from 'react'
+import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'framer-motion'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { LiquidChromeHeartBubble } from '../../../components/ui'
 
 export const ENVELOPE_SEAL_SIZE_PX = 84
 export const ENVELOPE_HEIGHT_PX = 200
+const LOCKED_HINT_MS = 2400
 
 export interface SealedEnvelopeCardProps {
   mode: 'waiting' | 'ready_to_open'
@@ -14,12 +15,8 @@ export interface SealedEnvelopeCardProps {
   isSealVisible?: boolean
   /** Estado `ready_to_open`: abre el sobre y revela ambas respuestas. */
   onOpen?: () => void
-  /** Estado `waiting`: el usuario tocó el sello pero la pareja aún no responde. */
-  onLockedTap?: () => void
-  /** Muestra la píldora temporal "Se abrirá cuando [pareja] conteste". */
+  /** Fuerza la visibilidad de la píldora (útil para pruebas deterministas). */
   lockedHintVisible?: boolean
-  /** Incrementa en cada toque bloqueado para re-disparar la sacudida del sello. */
-  shakeTick?: number
 }
 
 /**
@@ -33,12 +30,40 @@ export function SealedEnvelopeCard({
   sealSlotRef,
   isSealVisible = true,
   onOpen,
-  onLockedTap,
   lockedHintVisible = false,
-  shakeTick = 0,
 }: SealedEnvelopeCardProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
   const isReadyToOpen = mode === 'ready_to_open'
+
+  const [internalHintVisible, setInternalHintVisible] = useState(false)
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const shakeControls = useAnimationControls()
+
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+    }
+  }, [])
+
+  const handleLockedTap = useCallback(() => {
+    if (!shouldReduceMotion) {
+      void shakeControls.start({
+        rotate: [0, -6, 6, -4, 3, 0],
+        scale: [1, 0.97, 1],
+        transition: { duration: 0.34, ease: 'easeInOut' },
+      })
+    }
+
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(12)
+    }
+
+    setInternalHintVisible(true)
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+    hintTimerRef.current = setTimeout(() => setInternalHintVisible(false), LOCKED_HINT_MS)
+  }, [shouldReduceMotion, shakeControls])
+
+  const showLockedHint = Boolean(lockedHintVisible || internalHintVisible)
 
   const sealStyle = {
     width: `${ENVELOPE_SEAL_SIZE_PX}px`,
@@ -145,19 +170,10 @@ export function SealedEnvelopeCard({
           />
         )}
 
-        <motion.div
-          key={shakeTick}
-          style={sealStyle}
-          animate={
-            shakeTick > 0 && !shouldReduceMotion
-              ? { rotate: [0, -6, 6, -4, 3, 0], scale: [1, 0.97, 1] }
-              : { rotate: 0 }
-          }
-          transition={{ duration: 0.34, ease: 'easeInOut' }}
-        >
+        <motion.div style={sealStyle} animate={shakeControls}>
           <motion.button
             type="button"
-            onClick={isReadyToOpen ? onOpen : onLockedTap}
+            onClick={isReadyToOpen ? onOpen : handleLockedTap}
             aria-label={
               isReadyToOpen
                 ? 'Tocar el sello para abrir el sobre y revelar respuestas'
@@ -175,17 +191,17 @@ export function SealedEnvelopeCard({
         </motion.div>
       </div>
 
-      {/* Píldora temporal que avisa que aún no se puede abrir */}
+      {/* Píldora temporal animada solo con opacity + translateY (evita recomponer backdrop-filter) */}
       <AnimatePresence>
-        {!isReadyToOpen && lockedHintVisible && (
+        {!isReadyToOpen && showLockedHint && (
           <motion.div
             key="locked-hint"
             role="status"
-            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
-            className="glass-chip absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap max-w-[92%] truncate rounded-full px-4 py-2 text-xs font-semibold font-ui-soft text-[var(--brand-text)]"
+            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="glass-chip absolute bottom-3 left-1/2 -translate-x-1/2 will-change-transform whitespace-nowrap max-w-[92%] truncate rounded-full px-4 py-2 text-xs font-semibold font-ui-soft text-[var(--brand-text)]"
           >
             Se abrirá cuando {partnerName} conteste
           </motion.div>
