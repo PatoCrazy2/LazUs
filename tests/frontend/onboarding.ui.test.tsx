@@ -8,6 +8,8 @@ import {
 import { AuthBurstHost } from '../../src/features/auth/components'
 import { authTransitionStore } from '../../src/features/auth/store/authTransition'
 import {
+  AutoClaimSuccess,
+  LinkStatusCard,
   NfcTapToPayRadar,
   PostAuthOnboarding,
   SwipeToStartControl,
@@ -170,5 +172,86 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     expect(html).toContain('aria-label="Cerrar lector NFC y volver"')
     expect(html).not.toContain('Usar código digital')
     expect(html).not.toContain('Hacerlo después')
+  })
+
+  it('renders AutoClaimSuccess seamlessly in detecting visor phase and fullscreen linked phase with 3D chrome check', () => {
+    const detectingHtml = renderToStaticMarkup(
+      <AutoClaimSuccess
+        phase="detecting"
+        userName="Emilio García"
+        onContinue={() => {}}
+      />
+    )
+    expect(detectingHtml).toContain('data-testid="auto-claim-visor-scene"')
+    expect(detectingHtml).toContain('data-phase="detecting"')
+    expect(detectingHtml).toContain('data-testid="viscous-glitter-crown"')
+    expect(detectingHtml).toContain('Acerca aquí tu pulsera')
+    expect(detectingHtml).not.toContain('Pulsera vinculada')
+
+    const linkedHtml = renderToStaticMarkup(
+      <AutoClaimSuccess
+        phase="linked"
+        userName="Emilio García"
+        onContinue={() => {}}
+      />
+    )
+    expect(linkedHtml).toContain('data-phase="linked"')
+    expect(linkedHtml).toContain('data-testid="chrome-check-emblem"')
+    expect(linkedHtml).toContain('Pulsera vinculada')
+    expect(linkedHtml).toContain('Ya está enlazada a tu cuenta, Emilio')
+    expect(linkedHtml).toContain('role="button"')
+  })
+
+  it('mounts PostAuthOnboarding directly on Paso 2 when initialStep="step_partner" is supplied', () => {
+    const html = renderToStaticMarkup(
+      <PostAuthOnboarding
+        displayName="Sofía Núñez"
+        myTagsCount={1}
+        initialStep="step_partner"
+        onOpenDigitalCode={() => {}}
+        onPostpone={() => {}}
+      />
+    )
+    expect(html).toContain('Paso 2 de 2')
+    expect(html).toContain('Vincula con tu pareja')
+    expect(html).not.toContain('Desliza para comenzar')
+    expect(html).not.toContain('Paso 1 de 2')
+  })
+
+  it('renders LinkStatusCard variants with LiquidCrystalCard and contextual chrome CTAs', () => {
+    const ownedUnpairedHtml = renderToStaticMarkup(
+      <LinkStatusCard
+        variant="owned_by_me"
+        hasPartner={false}
+        onPrimaryAction={() => {}}
+      />
+    )
+    expect(ownedUnpairedHtml).toContain('data-variant="owned_by_me"')
+    expect(ownedUnpairedHtml).toContain('Esta pulsera ya es tuya')
+    expect(ownedUnpairedHtml).toContain('Vincular con mi pareja')
+    expect(ownedUnpairedHtml).toContain('data-testid="liquid-crystal-card-webgl"')
+
+    const errorHtml = renderToStaticMarkup(
+      <LinkStatusCard
+        variant="error"
+        errorMessage="Sin conexión al servidor"
+        onPrimaryAction={() => {}}
+        onSecondaryAction={() => {}}
+      />
+    )
+    expect(errorHtml).toContain('No se pudo vincular')
+    expect(errorHtml).toContain('Sin conexión al servidor')
+    expect(errorHtml).toContain('Reintentar')
+    expect(errorHtml).toContain('Volver al inicio')
+
+    const alreadyPairedHtml = renderToStaticMarkup(
+      <LinkStatusCard variant="already_paired" onPrimaryAction={() => {}} />
+    )
+    expect(alreadyPairedHtml).toContain('Pulsera ya vinculada')
+
+    const invalidHtml = renderToStaticMarkup(
+      <LinkStatusCard variant="invalid" onPrimaryAction={() => {}} />
+    )
+    expect(invalidHtml).toContain('Enlace no disponible')
   })
 })

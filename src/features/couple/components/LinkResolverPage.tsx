@@ -1,31 +1,221 @@
 import { useNavigate, useParams } from '@tanstack/react-router'
-import { AlertCircle, ArrowLeft, Radio } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import { AlertCircle, ArrowLeft, Link2Off, RefreshCw, Sparkles } from 'lucide-react'
+import { memo, useEffect, useState } from 'react'
+import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
+import lazusWordmark from '../../../assets/lazus-wordmark.webp'
+import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
+import { LiquidSilkBackground } from '../../../components/ui/LiquidSilkBackground'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple, useResolveIdentifier } from '../hooks/useCouple'
 import { AutoClaimSuccess } from './AutoClaimSuccess'
+import { ContactlessChromeWaves } from './NfcTapToPayRadar'
 import { PairingRitualScreen } from './PairingRitualScreen'
 
+const EASE_SILK = [0.22, 1, 0.36, 1] as const
+
+export type LinkStatusVariant = 'error' | 'owned_by_me' | 'already_paired' | 'invalid'
+
+export interface LinkStatusCardProps {
+  variant: LinkStatusVariant
+  errorMessage?: string | null
+  hasPartner?: boolean
+  onPrimaryAction: () => void
+  onSecondaryAction?: () => void
+}
+
 /**
- * LinkResolverPage: Maneja de forma inteligente y reactiva los 5 estados de resolución:
- * 1. 'unclaimed': Pulsera virgen detectada -> auto-reclama silenciosamente -> pantalla de éxito.
+ * Presentational liquid-crystal status screen for non-auto-claim link outcomes
+ * (`error`, `owned_by_me`, `already_paired`, `invalid`), aligned with Auth & Paso 1.
+ */
+export const LinkStatusCard = memo(function LinkStatusCard({
+  variant,
+  errorMessage,
+  hasPartner = false,
+  onPrimaryAction,
+  onSecondaryAction,
+}: LinkStatusCardProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion())
+
+  const config = (() => {
+    switch (variant) {
+      case 'error':
+        return {
+          eyebrow: 'Error de conexión',
+          title: 'No se pudo vincular',
+          description:
+            errorMessage || 'Ocurrió un error al verificar tu pulsera. Intenta de nuevo.',
+          primaryLabel: 'Reintentar',
+          secondaryLabel: 'Volver al inicio',
+          icon: (
+            <AlertCircle
+              className="w-7 h-7 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]"
+              strokeWidth={2}
+            />
+          ),
+          primaryIcon: <RefreshCw className="w-4 h-4" strokeWidth={2.2} />,
+        }
+      case 'owned_by_me':
+        return {
+          eyebrow: 'Tu pulsera',
+          title: 'Esta pulsera ya es tuya',
+          description: hasPartner
+            ? 'Ya está asociada a tu perfil y conectada a tu espacio compartido.'
+            : 'Ya está asociada a tu cuenta. Ahora solo falta unirte con tu pareja.',
+          primaryLabel: hasPartner ? 'Ir a mi espacio' : 'Vincular con mi pareja',
+          secondaryLabel: null,
+          icon: <ContactlessChromeWaves />,
+          primaryIcon: hasPartner ? (
+            <ArrowLeft className="w-4 h-4" strokeWidth={2.2} />
+          ) : (
+            <Sparkles className="w-4 h-4" strokeWidth={2.2} />
+          ),
+        }
+      case 'already_paired':
+        return {
+          eyebrow: 'Pulsera en uso',
+          title: 'Pulsera ya vinculada',
+          description:
+            'Esta pulsera ya pertenece a una pareja activa en LazUs y no puede reclamarse de nuevo.',
+          primaryLabel: 'Ir a mi espacio',
+          secondaryLabel: null,
+          icon: (
+            <Link2Off
+              className="w-7 h-7 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]"
+              strokeWidth={2}
+            />
+          ),
+          primaryIcon: <ArrowLeft className="w-4 h-4" strokeWidth={2.2} />,
+        }
+      case 'invalid':
+      default:
+        return {
+          eyebrow: 'Enlace no válido',
+          title: 'Enlace no disponible',
+          description:
+            'El código o pulsera no existe o ha caducado. Verifica con tu pareja e intenta de nuevo.',
+          primaryLabel: 'Ir a mi espacio',
+          secondaryLabel: null,
+          icon: (
+            <AlertCircle
+              className="w-7 h-7 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]"
+              strokeWidth={2}
+            />
+          ),
+          primaryIcon: <ArrowLeft className="w-4 h-4" strokeWidth={2.2} />,
+        }
+    }
+  })()
+
+  return (
+    <div
+      data-testid="link-status-screen"
+      data-variant={variant}
+      className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[#1F0F1E] select-none pt-safe pb-safe"
+    >
+      <LiquidSilkBackground />
+
+      <main className="relative z-10 w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between px-5 py-8">
+        <header className="flex justify-center pt-2">
+          <img
+            src={lazusWordmark}
+            alt="LazUs"
+            decoding="async"
+            className="h-[34px] w-auto object-contain opacity-90 drop-shadow-[0_6px_12px_rgba(24,24,27,0.14)] pointer-events-none"
+          />
+        </header>
+
+        <motion.section
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.36, ease: EASE_SILK }}
+          className="flex-1 flex flex-col justify-center py-6"
+        >
+          <LiquidCrystalCard radius={34} className="my-auto px-6 py-8 text-center">
+            <div className="space-y-5">
+              <div className="liquid-crystal-tile w-[72px] h-[72px] mx-auto rounded-[22px] flex items-center justify-center">
+                {config.icon}
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
+                  {config.eyebrow}
+                </p>
+                <h1 className="font-brand-tagline text-[26px] font-bold tracking-[-0.02em] text-[#1D0E1B] leading-tight">
+                  {config.title}
+                </h1>
+                <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[280px] mx-auto">
+                  {config.description}
+                </p>
+              </div>
+
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
+                  onClick={onPrimaryAction}
+                  className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
+                >
+                  <img
+                    src={lazusChromeButton}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                  />
+                  <span className="relative z-10 flex items-center gap-2">
+                    {config.primaryIcon}
+                    <span>{config.primaryLabel}</span>
+                  </span>
+                </button>
+
+                {config.secondaryLabel && onSecondaryAction && (
+                  <button
+                    type="button"
+                    onClick={onSecondaryAction}
+                    className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
+                    <span>{config.secondaryLabel}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </LiquidCrystalCard>
+        </motion.section>
+
+        <div className="h-6" aria-hidden="true" />
+      </main>
+    </div>
+  )
+})
+
+/**
+ * LinkResolverPage: Maneja de forma continua y reactiva los 5 estados de resolución:
+ * 1. 'unclaimed': Mantiene el visor NFC superior (35dvh) sin pantalla de carga genérica,
+ *    auto-reclama silenciosamente y expande ese mismo visor a pantalla completa (`AutoClaimSuccess`)
+ *    antes de avanzar al Paso 2 ("Vincula con tu pareja").
  * 2. 'ready_to_pair': Pulsera o invitación válida de la pareja -> despacha el Ritual de Unión.
- * 3. 'owned_by_me': Pulsera propia del usuario autenticado -> mensaje informativo y regreso.
- * 4. 'already_paired': El tag ya pertenece a una pareja activa -> mensaje inline claro y controlado.
- * 5. 'invalid': Código inexistente o caducado -> mensaje de error amigable.
+ * 3. 'owned_by_me': Pulsera propia del usuario autenticado -> acceso directo al Paso 2 o espacio.
+ * 4. 'already_paired': El tag ya pertenece a una pareja activa -> mensaje claro en tarjeta de cristal.
+ * 5. 'invalid' / error: Enlace inválido o fallo de red -> tarjeta de cristal con reintento.
  */
 export function LinkResolverPage() {
   const { identifier } = useParams({ from: '/link/$identifier' })
   const navigate = useNavigate()
   const { user, isAuthenticated, hasResolvedInitialAuth } = useAuth()
-  const { claimTag } = useCouple()
+  const { partner, claimTag } = useCouple()
 
   const [hasAutoClaimed, setHasAutoClaimed] = useState(false)
   const [claimError, setClaimError] = useState<string | null>(null)
 
   // Consulta de resolución (/api/couple/resolve/:identifier)
-  const { data: tagData, isLoading, error } = useResolveIdentifier(identifier, {
-    enabled: Boolean(identifier) && hasResolvedInitialAuth,
+  const {
+    data: tagData,
+    isLoading,
+    error,
+    refetch,
+  } = useResolveIdentifier(identifier, {
+    enabled: Boolean(identifier) && hasResolvedInitialAuth && isAuthenticated,
   })
 
   // 1. Redirección si no está autenticado (con search.redirect)
@@ -51,75 +241,77 @@ export function LinkResolverPage() {
         .then(() => {
           setHasAutoClaimed(true)
         })
-        .catch((err: any) => {
-          setClaimError(err.message || 'No se pudo reclamar la pulsera')
+        .catch((err: unknown) => {
+          const message =
+            err instanceof Error ? err.message : 'No se pudo reclamar la pulsera'
+          setClaimError(message)
         })
     }
   }, [isAuthenticated, tagData, hasAutoClaimed, claimError, claimTag])
 
-  // Estado de carga inicial
-  if (!hasResolvedInitialAuth || isLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6 space-y-4 select-none">
-        <div className="relative flex items-center justify-center">
-          <div className="w-12 h-12 rounded-full border-2 border-[#18181B]/15 border-t-[#18181B] animate-spin" />
-          <Radio className="w-5 h-5 text-[#18181B] absolute" />
-        </div>
-        <div className="space-y-1">
-          <p className="text-[#18181B] text-[15px] font-medium tracking-tight">
-            Identificando pulsera...
-          </p>
-          <p className="text-[#A1A1AA] text-xs">
-            Comprobando código y autenticidad del enlace
-          </p>
-        </div>
-      </div>
-    )
+  const handleGoToStepPartnerOrHome = () => {
+    void navigate({
+      to: '/',
+      search: partner ? {} : { onboardingStep: 'step_partner' },
+      replace: true,
+    })
+  }
+
+  const handleGoHome = () => {
+    void navigate({ to: '/', search: {} })
+  }
+
+  const handleRetry = () => {
+    setClaimError(null)
+    if (error) {
+      void refetch()
+    }
   }
 
   // Estado de error de red o backend
   if (error || claimError) {
-    return (
-      <div className="w-full max-w-[390px] mx-auto min-h-[50vh] flex flex-col items-center justify-center text-center p-6 space-y-5">
-        <div className="w-14 h-14 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shadow-sm">
-          <AlertCircle className="w-7 h-7" />
-        </div>
-        <div className="space-y-1.5">
-          <h2 className="text-lg font-bold text-[#18181B]">No se pudo vincular</h2>
-          <p className="text-xs text-[#71717A] max-w-[280px]">
-            {claimError || (error as any)?.message || 'Ocurrió un error al verificar la pulsera.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void navigate({ to: '/' })}
-          className="px-5 py-2.5 rounded-[15px] bg-[#18181B] text-white text-xs font-medium active:scale-95 transition-all"
-        >
-          Volver al inicio
-        </button>
-      </div>
-    )
-  }
+    const resolvedErrorMessage =
+      claimError ||
+      (error instanceof Error ? error.message : 'Ocurrió un error al verificar la pulsera.')
 
-  // CASO 1: 'unclaimed' con auto-claim completado exitosamente
-  if (tagData?.state === 'unclaimed' && hasAutoClaimed) {
     return (
-      <AutoClaimSuccess
-        userName={user?.displayName}
-        onContinue={() => void navigate({ to: '/' })}
+      <LinkStatusCard
+        variant="error"
+        errorMessage={resolvedErrorMessage}
+        onPrimaryAction={handleRetry}
+        onSecondaryAction={handleGoHome}
       />
     )
   }
 
-  // CASO 2: 'ready_to_pair' -> Mostrar pantalla completa del Ritual de Unión
+  // CASO 1 + Detección inicial sin pantalla de carga genérica:
+  // Mantiene montado el mismo visor NFC (35dvh -> 100dvh) durante auth/resolve/claimTag
+  // y lo expande en cuanto se completa el auto-claim (eliminando flashes intermedios).
+  if (
+    !hasResolvedInitialAuth ||
+    !isAuthenticated ||
+    isLoading ||
+    tagData?.state === 'unclaimed'
+  ) {
+    const isLinked = tagData?.state === 'unclaimed' && hasAutoClaimed
+    return (
+      <AutoClaimSuccess
+        phase={isLinked ? 'linked' : 'detecting'}
+        userName={user?.displayName}
+        onContinue={handleGoToStepPartnerOrHome}
+      />
+    )
+  }
+
+  // CASO 2: 'ready_to_pair' -> Mostrar pantalla completa del Ritual de Unión (Fase 4)
   if (tagData?.state === 'ready_to_pair') {
     return (
       <PairingRitualScreen
         identifier={tagData.identifier}
         partnerName={tagData.owner?.display_name || 'tu pareja'}
         partnerAvatarUrl={tagData.owner?.avatar_url}
-        onSuccess={() => void navigate({ to: '/' })}
-        onCancel={() => void navigate({ to: '/' })}
+        onSuccess={() => void navigate({ to: '/', search: {} })}
+        onCancel={() => void navigate({ to: '/', search: {} })}
       />
     )
   }
@@ -127,73 +319,29 @@ export function LinkResolverPage() {
   // CASO 3: 'owned_by_me' -> La pulsera ya pertenece a este usuario
   if (tagData?.state === 'owned_by_me') {
     return (
-      <div className="w-full max-w-[390px] mx-auto min-h-[50vh] flex flex-col items-center justify-center text-center p-6 space-y-5">
-        <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shadow-sm">
-          <Radio className="w-7 h-7" />
-        </div>
-        <div className="space-y-1.5">
-          <h2 className="text-lg font-bold text-[#18181B]">Esta es tu pulsera</h2>
-          <p className="text-xs text-[#71717A] max-w-[280px]">
-            Ya está asociada a tu perfil. Tu pareja debe ser quien la escanee para unirse a ti.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void navigate({ to: '/' })}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[15px] bg-[#18181B] text-white text-xs font-medium active:scale-95 transition-all cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Volver a mi espacio</span>
-        </button>
-      </div>
+      <LinkStatusCard
+        variant="owned_by_me"
+        hasPartner={Boolean(partner)}
+        onPrimaryAction={handleGoToStepPartnerOrHome}
+      />
     )
   }
 
   // CASO 4: 'already_paired' -> El tag ya pertenece a una pareja activa
   if (tagData?.state === 'already_paired') {
     return (
-      <div className="w-full max-w-[390px] mx-auto min-h-[50vh] flex flex-col items-center justify-center text-center p-6 space-y-5">
-        <div className="w-14 h-14 rounded-full bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shadow-sm">
-          <AlertCircle className="w-7 h-7" />
-        </div>
-        <div className="space-y-1.5">
-          <h2 className="text-lg font-bold text-[#18181B]">Pulsera ya vinculada</h2>
-          <p className="text-xs text-[#71717A] max-w-[280px]">
-            Esta pulsera ya pertenece a una pareja activa en LazUs y no puede ser reclamada nuevamente.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void navigate({ to: '/' })}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[15px] bg-[#18181B] text-white text-xs font-medium active:scale-95 transition-all cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Volver al inicio</span>
-        </button>
-      </div>
+      <LinkStatusCard
+        variant="already_paired"
+        onPrimaryAction={handleGoHome}
+      />
     )
   }
 
   // CASO 5: 'invalid' o cualquier otro estado no contemplado
   return (
-    <div className="w-full max-w-[390px] mx-auto min-h-[50vh] flex flex-col items-center justify-center text-center p-6 space-y-5">
-      <div className="w-14 h-14 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-500 shadow-sm">
-        <AlertCircle className="w-7 h-7" />
-      </div>
-      <div className="space-y-1.5">
-        <h2 className="text-lg font-bold text-[#18181B]">Enlace no válido</h2>
-        <p className="text-xs text-[#71717A] max-w-[280px]">
-          El código o identificador no existe o ha caducado. Verifica con tu pareja e intenta de nuevo.
-        </p>
-      </div>
-      <button
-        type="button"
-        onClick={() => void navigate({ to: '/' })}
-        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[15px] bg-[#18181B] text-white text-xs font-medium active:scale-95 transition-all cursor-pointer"
-      >
-        <ArrowLeft className="w-3.5 h-3.5" />
-        <span>Ir a mi espacio</span>
-      </button>
-    </div>
+    <LinkStatusCard
+      variant="invalid"
+      onPrimaryAction={handleGoHome}
+    />
   )
 }
