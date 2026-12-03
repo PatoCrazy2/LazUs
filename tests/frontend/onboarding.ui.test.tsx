@@ -16,6 +16,10 @@ import {
   ViscousGlitterCrown,
 } from '../../src/features/couple/components'
 import {
+  COUPLE_CURRENT_QUERY_KEY,
+  coupleCurrentQueryKey,
+} from '../../src/features/couple/hooks/useCouple'
+import {
   requestGyroscopePermissionFromGesture,
   requiresExplicitGyroscopePermission,
 } from '../../src/features/couple/hooks/useViscousGyroscope'
@@ -253,5 +257,14 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
       <LinkStatusCard variant="invalid" onPrimaryAction={() => {}} />
     )
     expect(invalidHtml).toContain('Enlace no disponible')
+  })
+
+  it('scopes couple current query key per userId to prevent stale bracelet cache leaking across accounts', () => {
+    const keyUserA = coupleCurrentQueryKey('user-a')
+    const keyUserB = coupleCurrentQueryKey('user-b')
+    expect(keyUserA).toEqual([...COUPLE_CURRENT_QUERY_KEY, 'user-a'])
+    expect(keyUserB).toEqual([...COUPLE_CURRENT_QUERY_KEY, 'user-b'])
+    expect(keyUserA).not.toEqual(keyUserB)
+    expect(coupleCurrentQueryKey(null)).toEqual(COUPLE_CURRENT_QUERY_KEY)
   })
 })

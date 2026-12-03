@@ -97,6 +97,17 @@ db.version(2).stores({
   pending_media: 'id, createdAt',
 })
 
+// Purgar todos los datos locales vinculados a la sesión anterior al cerrar o cambiar de cuenta
+export async function clearLocalSessionData(): Promise<void> {
+  await Promise.all([
+    db.profile.clear(),
+    db.couple.clear(),
+    db.activities.clear(),
+    db.outbox.clear(),
+    db.pending_media.clear(),
+  ])
+}
+
 // Solicitar persistencia al sistema operativo (Safari / Android)
 export async function ensureStoragePersistence(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.storage?.persist) {

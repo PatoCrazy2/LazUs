@@ -1,11 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { LoginInput, RegisterInput } from '../../../../shared'
+import { clearLocalSessionData } from '../../../db'
 import { authApi } from '../api/auth.api'
 import { authStore } from '../store/auth.store'
 import { authTransitionStore } from '../store/authTransition'
 
 export const AUTH_QUERY_KEY = ['auth', 'me'] as const
+
+function clearNonAuthQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.removeQueries({
+    predicate: (query) => query.queryKey[0] !== 'auth',
+  })
+}
 
 export function useAuth() {
   const queryClient = useQueryClient()
@@ -37,7 +44,8 @@ export function useAuth() {
         // Invariant 1.2: Solo un HTTP 401 explícito revoca el perfil local en Dexie
         const status = (err as { status?: number })?.status
         if (status === 401) {
-          await authStore.clearProfile()
+          await clearLocalSessionData()
+          clearNonAuthQueries(queryClient)
           queryClient.setQueryData(AUTH_QUERY_KEY, null)
           throw err
         }
@@ -109,6 +117,8 @@ export function useAuth() {
   const loginMutation = useMutation({
     mutationFn: async (input: LoginInput) => {
       const response = await authApi.login(input)
+      await clearLocalSessionData()
+      clearNonAuthQueries(queryClient)
       await authStore.saveProfile(response.user)
       queryClient.setQueryData(AUTH_QUERY_KEY, response.user)
       return response.user
@@ -119,6 +129,8 @@ export function useAuth() {
   const registerMutation = useMutation({
     mutationFn: async (input: RegisterInput) => {
       const response = await authApi.register(input)
+      await clearLocalSessionData()
+      clearNonAuthQueries(queryClient)
       await authStore.saveProfile(response.user)
       queryClient.setQueryData(AUTH_QUERY_KEY, response.user)
       return response.user
@@ -131,7 +143,8 @@ export function useAuth() {
       try {
         await authApi.logout()
       } finally {
-        await authStore.clearProfile()
+        await clearLocalSessionData()
+        clearNonAuthQueries(queryClient)
         queryClient.setQueryData(AUTH_QUERY_KEY, null)
       }
     },

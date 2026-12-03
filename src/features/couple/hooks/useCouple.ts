@@ -6,16 +6,18 @@ import { coupleApi } from '../api/couple.api'
 import { coupleStore } from '../store/couple.store'
 
 export const COUPLE_CURRENT_QUERY_KEY = ['couple', 'current'] as const
+export const coupleCurrentQueryKey = (userId?: string | null) =>
+  userId ? ([...COUPLE_CURRENT_QUERY_KEY, userId] as const) : COUPLE_CURRENT_QUERY_KEY
 export const COUPLE_RESOLVE_QUERY_KEY = (identifier: string) => ['couple', 'resolve', identifier] as const
 
 export function useCouple() {
   const queryClient = useQueryClient()
-  const { isAuthenticated } = useAuth()
+  const { user, isAuthenticated } = useAuth()
 
-  // Consulta de la pareja actual (con caché y fallback a Dexie si falla la red)
+  // Consulta de la pareja actual (aislada por user.id para evitar caché residual entre cuentas)
   const currentCoupleQuery = useQuery({
-    queryKey: COUPLE_CURRENT_QUERY_KEY,
-    enabled: isAuthenticated,
+    queryKey: coupleCurrentQueryKey(user?.id),
+    enabled: isAuthenticated && Boolean(user?.id),
     retry: false,
     queryFn: async () => {
       try {

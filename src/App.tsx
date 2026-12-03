@@ -17,7 +17,7 @@ import { useAuth } from './features/auth/hooks/useAuth'
 import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
-import { COUPLE_CURRENT_QUERY_KEY, useCouple } from './features/couple/hooks/useCouple'
+import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCouple'
 import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
 import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
 import { MomentsGallery } from './features/media'
@@ -316,14 +316,14 @@ export function AppRouter() {
   // Prefetch couple state & warm the 3D chrome WebP atlas immediately upon login/register 200 OK
   // (while the 2.62s liquid burst plays) so landing on `/` at T_POP has 0ms CPU/network stall.
   useEffect(() => {
-    if (!auth.isAuthenticated) return
+    if (!auth.isAuthenticated || !auth.user?.id) return
     void queryClientInstance.prefetchQuery({
-      queryKey: COUPLE_CURRENT_QUERY_KEY,
+      queryKey: coupleCurrentQueryKey(auth.user.id),
       queryFn: () => coupleApi.getCurrentCouple(),
       staleTime: 5 * 60 * 1000,
     })
     preloadChromeAtlasImage(lazusChromeAtlasSrc)
-  }, [auth.isAuthenticated, queryClientInstance])
+  }, [auth.isAuthenticated, auth.user?.id, queryClientInstance])
 
   // Invariant 1.1: Reactively re-evaluate route guards when auth resolves or flips
   useEffect(() => {
