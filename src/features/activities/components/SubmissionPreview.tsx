@@ -1,5 +1,6 @@
 import { CloudUpload } from 'lucide-react'
 import type { SubmissionItem } from '../../../../shared'
+import { GlassPanel } from '../../../components/ui'
 import { PrivateMediaImage, PrivateVoicePlayer } from '../../media'
 import { MusicPlayerCard } from './MusicPlayerCard'
 
@@ -12,14 +13,14 @@ interface SubmissionPreviewProps {
 export function SubmissionPreview({
   label,
   submission,
-  accentColor = '#18181B',
+  accentColor = 'var(--brand-magenta)',
 }: SubmissionPreviewProps) {
   if (!submission) {
     return (
-      <div className="rounded-xl border border-[#EAEAEA] bg-zinc-50/70 p-3.5">
-        <p className="text-[11px] font-medium text-zinc-400 mb-1">{label}</p>
-        <p className="text-xs text-zinc-400 italic">Sin respuesta</p>
-      </div>
+      <GlassPanel variant="subtle" radius={20} padding="sm">
+        <p className="text-[11px] font-medium text-[var(--brand-text-muted)]/70 mb-1">{label}</p>
+        <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/60 italic">Sin respuesta</p>
+      </GlassPanel>
     )
   }
 
@@ -31,12 +32,14 @@ export function SubmissionPreview({
     !mediaKey && (payload?.type === 'photo' || payload?.type === 'voice')
 
   return (
-    <div className="rounded-xl border border-[#EAEAEA] bg-white p-3.5 space-y-2.5">
-      <div className="flex items-center justify-between">
+    <GlassPanel variant="subtle" radius={20} padding="sm" className="space-y-2.5">
+      <div className="flex items-center gap-1.5">
         <span
-          className="text-[11px] font-semibold uppercase tracking-wide"
-          style={{ color: accentColor }}
-        >
+          aria-hidden="true"
+          className="w-1.5 h-1.5 rounded-full shrink-0"
+          style={{ backgroundColor: accentColor }}
+        />
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--brand-text-muted)]">
           {label}
         </span>
       </div>
@@ -54,8 +57,8 @@ export function SubmissionPreview({
       )}
 
       {isPendingOfflineMedia && (
-        <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50/80 px-3 py-2.5 flex items-center gap-2 text-xs text-zinc-500">
-          <CloudUpload className="w-4 h-4 text-zinc-400 shrink-0" />
+        <div className="rounded-xl border border-dashed border-[var(--brand-pink)]/45 bg-white/60 px-3 py-2.5 flex items-center gap-2 text-xs font-ui-soft text-[var(--brand-text-muted)]">
+          <CloudUpload className="w-4 h-4 text-[var(--brand-magenta)] shrink-0" />
           <span>
             {payload?.type === 'voice'
               ? 'Nota de voz guardada · Se sincronizará al recuperar señal'
@@ -65,36 +68,44 @@ export function SubmissionPreview({
       )}
 
       {submission.content && (
-        <p className="text-sm text-[#18181B] whitespace-pre-wrap leading-relaxed">
+        <p className="text-sm font-ui-soft text-[var(--brand-text)] whitespace-pre-wrap leading-relaxed">
           {submission.content}
         </p>
       )}
 
       {payload?.type === 'choice' && (
-        <p className="text-sm font-medium text-[#18181B]">{payload.selected_option}</p>
+        <p className="text-sm font-medium font-ui-soft text-[var(--brand-text)]">
+          {payload.selected_option}
+        </p>
       )}
 
       {payload?.type === 'scale' && (
         <div className="space-y-1">
-          <p className="text-lg font-semibold text-[#18181B]">{payload.value} / 5</p>
-          {payload.note && <p className="text-xs text-zinc-600">{payload.note}</p>}
+          <p className="text-lg font-brand-tagline font-bold text-[var(--brand-text)]">
+            {payload.value} / 5
+          </p>
+          {payload.note && (
+            <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]">{payload.note}</p>
+          )}
         </div>
       )}
 
       {payload?.type === 'prediction' && (
-        <div className="space-y-1.5 text-sm">
+        <div className="space-y-1.5 text-sm font-ui-soft">
           <div>
-            <span className="text-[11px] text-zinc-400 block">Respondió:</span>
-            <p className="font-medium text-[#18181B]">{payload.my_answer}</p>
+            <span className="text-[11px] text-[var(--brand-text-muted)]/75 block">Respondió:</span>
+            <p className="font-medium text-[var(--brand-text)]">{payload.my_answer}</p>
           </div>
           <div>
-            <span className="text-[11px] text-zinc-400 block">Predijo sobre su pareja:</span>
-            <p className="text-zinc-600 italic">{payload.guessed_partner_answer}</p>
+            <span className="text-[11px] text-[var(--brand-text-muted)]/75 block">
+              Predijo sobre su pareja:
+            </span>
+            <p className="text-[var(--brand-text-muted)] italic">{payload.guessed_partner_answer}</p>
           </div>
         </div>
       )}
 
       {payload?.type === 'music' && <MusicPlayerCard track={payload.track} compact />}
-    </div>
+    </GlassPanel>
   )
 }
