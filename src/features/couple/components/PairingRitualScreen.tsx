@@ -11,6 +11,7 @@ import { LiquidChromeHeartBubble } from '../../../components/ui/LiquidChromeHear
 import { LiquidChromeText } from '../../../components/ui/LiquidChromeText'
 import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
 import { LiquidSilkBackground } from '../../../components/ui/LiquidSilkBackground'
+import { PairingSuccessScene } from '../../../components/ui/PairingSuccessScene'
 import { useCouple } from '../hooks/useCouple'
 import { useViscousGyroscope } from '../hooks/useViscousGyroscope'
 import { extractFirstName } from './onboarding.utils'
@@ -75,6 +76,7 @@ export function PairingRitualScreen({
     typeof navigator !== 'undefined' ? navigator.onLine : true
   )
   const [isCelebrated, setIsCelebrated] = useState(false)
+  const [celebrationAnchor, setCelebrationAnchor] = useState<LiquidChromeAnchor | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const [introStage, setIntroStage] = useState<'visor' | 'heart_burst' | 'ready'>(
@@ -89,7 +91,7 @@ export function PairingRitualScreen({
       : { x: 6, y: 4, width: 378, height: 280, radius: 34 }
   )
   const bubbleSlotRef = useRef<HTMLDivElement | null>(null)
-  const successTimerRef = useRef<number | null>(null)
+  const confirmBtnRef = useRef<HTMLButtonElement | null>(null)
 
   const effectiveStage = shouldReduceMotion || skipIntro ? 'ready' : introStage
   const showRestingBubble = shouldReduceMotion || skipIntro || isBubbleDocked
@@ -115,14 +117,6 @@ export function PairingRitualScreen({
     return () => {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
-    }
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      if (successTimerRef.current !== null && typeof window !== 'undefined') {
-        window.clearTimeout(successTimerRef.current)
-      }
     }
   }, [])
 
@@ -218,10 +212,26 @@ export function PairingRitualScreen({
     try {
       const clientMutationId = crypto.randomUUID()
       await pair({ identifier, clientMutationId })
+
+      const rect = confirmBtnRef.current?.getBoundingClientRect()
+      const w = typeof window !== 'undefined' ? window.innerWidth : 390
+      const h = typeof window !== 'undefined' ? window.innerHeight : 844
+      setCelebrationAnchor(
+        rect && rect.width > 0 && rect.height > 0
+          ? {
+              startCenterX: rect.left + rect.width * 0.5,
+              startCenterY: rect.top + rect.height * 0.5,
+              width: rect.width,
+              height: rect.height,
+            }
+          : {
+              startCenterX: w * 0.5,
+              startCenterY: h * 0.72,
+              width: 300,
+              height: 54,
+            }
+      )
       setIsCelebrated(true)
-      successTimerRef.current = window.setTimeout(() => {
-        onSuccess()
-      }, 2200)
     } catch (err: unknown) {
       const status = (err as { status?: number })?.status
       if (status === 409) {
@@ -296,61 +306,13 @@ export function PairingRitualScreen({
 
       <AnimatePresence mode="wait">
         {isCelebrated ? (
-          <motion.main
+          <PairingSuccessScene
             key="pairing-celebration"
-            initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.94, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={
-              shouldReduceMotion ? { duration: 0 } : { duration: 0.44, ease: EASE_SILK }
-            }
-            className="relative z-20 w-full max-w-[390px] mx-auto min-h-[100dvh] flex flex-col justify-between px-5 py-8 pt-safe pb-safe"
-          >
-            <header className="flex justify-center pt-2">
-              <img
-                src={lazusWordmark}
-                alt="LazUs"
-                decoding="async"
-                className="h-[34px] w-auto object-contain opacity-90 drop-shadow-[0_6px_12px_rgba(24,24,27,0.14)] pointer-events-none"
-              />
-            </header>
-
-            <section className="flex-1 flex flex-col justify-center py-6">
-              <LiquidCrystalCard radius={34} className="my-auto px-6 py-8 text-center">
-                <div className="space-y-4">
-                  <LiquidChromeHeartBubble size={100} />
-
-                  <div className="space-y-2">
-                    <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
-                      Unión completada
-                    </p>
-
-                    <p className="font-brand-tagline text-[19px] font-semibold tracking-[-0.015em] text-[#1D0E1B]/85">
-                      Ahora estás con
-                    </p>
-
-                    <motion.h1
-                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.82 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={
-                        shouldReduceMotion
-                          ? { duration: 0 }
-                          : { type: 'spring', stiffness: 230, damping: 20, mass: 0.85 }
-                      }
-                      className="w-full flex justify-center will-change-transform"
-                    >
-                      <LiquidChromeText text={partnerFirstName} />
-                    </motion.h1>
-
-                    <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[270px] mx-auto pt-1">
-                      Su espacio compartido ha sido creado. Preparando su universo privado...
-                    </p>
-                  </div>
-                </div>
-              </LiquidCrystalCard>
-            </section>
-
-            <div className="h-6" aria-hidden="true" />
-          </motion.main>
+            partnerFirstName={partnerFirstName}
+            burstMode="button_morph"
+            burstAnchor={celebrationAnchor ?? centerAnchor}
+            onContinue={onSuccess}
+          />
         ) : effectiveStage === 'ready' ? (
           <motion.main
             key="pairing-confirmation"
@@ -376,7 +338,7 @@ export function PairingRitualScreen({
                 <div className="space-y-5">
                   <div
                     ref={bubbleSlotRef}
-                    className={`w-[92px] h-[92px] mx-auto flex items-center justify-center transition-opacity duration-150 ${
+                    className={`w-[92px] h-[92px] mx-auto flex items-center justify-center ${
                       showRestingBubble ? 'opacity-100' : 'opacity-0'
                     }`}
                   >
@@ -389,12 +351,30 @@ export function PairingRitualScreen({
                     </p>
 
                     <motion.h1
-                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.8 }}
-                      animate={{ opacity: 1, scale: 1 }}
+                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.82 }}
+                      animate={
+                        shouldReduceMotion
+                          ? { opacity: 1, scale: 1 }
+                          : { opacity: 1, scale: [1, 1.022, 1], y: [0, -3, 0] }
+                      }
                       transition={
                         shouldReduceMotion
                           ? { duration: 0 }
-                          : { type: 'spring', stiffness: 230, damping: 21, mass: 0.85 }
+                          : {
+                              opacity: { duration: 0.45, ease: EASE_SILK },
+                              scale: {
+                                delay: 0.45,
+                                duration: 3.6,
+                                repeat: Number.POSITIVE_INFINITY,
+                                ease: 'easeInOut',
+                              },
+                              y: {
+                                delay: 0.45,
+                                duration: 3.6,
+                                repeat: Number.POSITIVE_INFINITY,
+                                ease: 'easeInOut',
+                              },
+                            }
                       }
                       className="w-full flex justify-center will-change-transform"
                     >
@@ -437,6 +417,7 @@ export function PairingRitualScreen({
                   {/* Primary Chrome CTA */}
                   <div className="pt-1">
                     <button
+                      ref={confirmBtnRef}
                       type="button"
                       onClick={() => void handleConfirmPair()}
                       disabled={!isOnline || isPairing}
