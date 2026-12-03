@@ -19,11 +19,17 @@ export interface LiquidChromeBurstCanvasProps {
   anchor: LiquidChromeAnchor
   /**
    * `'button_morph'` (default, Login/Register & Pairing accept CTA),
+   * `'button_morph_heart'` (button contraction -> droplet -> rise -> organic LazUs heart, ideal for docking as envelope seal),
    * `'center_check'` (Paso 1 auto-claim),
    * `'center_check_synced'` (realtime partner celebration synced 1:1 with `button_morph` pop time),
    * or `'center_heart'` (Paso 2 partner pairing ritual with organic LazUs heart).
    */
-  mode?: 'button_morph' | 'center_check' | 'center_check_synced' | 'center_heart'
+  mode?:
+    | 'button_morph'
+    | 'button_morph_heart'
+    | 'center_check'
+    | 'center_check_synced'
+    | 'center_heart'
   /**
    * Optional dock-target getter: when provided, the bubble does NOT pop—instead it glides smoothly
    * from viewport center into the target slot `(x, y, radius)` and cross-fades cleanly into the resting bubble.
@@ -740,7 +746,7 @@ export function LiquidChromeBurstCanvas({
     const isCenterSynced = mode === 'center_check_synced'
     const isCenterMode =
       mode === 'center_check' || mode === 'center_check_synced' || mode === 'center_heart'
-    const glyphType = mode === 'center_heart' ? 1.0 : 0.0
+    const glyphType = mode === 'center_heart' || mode === 'button_morph_heart' ? 1.0 : 0.0
 
     const render = (now: number) => {
       if (isDisposed) return

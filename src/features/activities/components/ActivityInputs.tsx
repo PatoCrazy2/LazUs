@@ -1,5 +1,5 @@
 import { Check, Search } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import type {
   ActivityResponseType,
   MusicTrack,
@@ -32,6 +32,8 @@ interface ActivityInputsProps {
   responseType: ActivityResponseType
   promptConfig?: PromptConfig
   isSubmitting: boolean
+  isMorphing?: boolean
+  submitButtonRef?: RefObject<HTMLButtonElement | null>
   onSubmit: (data: {
     content?: string
     payload?: SubmissionPayload
@@ -43,6 +45,8 @@ export function ActivityInputs({
   responseType,
   promptConfig,
   isSubmitting,
+  isMorphing = false,
+  submitButtonRef,
   onSubmit,
 }: ActivityInputsProps) {
   const [text, setText] = useState('')
@@ -442,9 +446,12 @@ export function ActivityInputs({
       )}
 
       <ChromeButton
+        ref={submitButtonRef}
         type="submit"
         loading={isSubmitting}
-        disabled={!canSubmit}
+        liquidShimmer
+        hiddenForMorph={isMorphing}
+        disabled={!canSubmit || isMorphing}
       >
         {isSubmitting ? 'Sellando respuesta...' : 'Sellar mi respuesta'}
       </ChromeButton>

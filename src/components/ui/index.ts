@@ -14,6 +14,16 @@ export {
   type GlassTextareaProps,
 } from './GlassInput'
 export { GlassPanel, type GlassPanelPadding, type GlassPanelProps } from './GlassPanel'
+export {
+  LiquidChromeBurstCanvas,
+  type LiquidChromeAnchor,
+  type LiquidChromeBurstCanvasProps,
+  type LiquidChromeDockTarget,
+} from './LiquidChromeBurstCanvas'
+export {
+  LiquidChromeHeartBubble,
+  type LiquidChromeHeartBubbleProps,
+} from './LiquidChromeHeartBubble'
 export { LiquidChromeText, type LiquidChromeTextProps } from './LiquidChromeText'
 export { LiquidCrystalCard, type LiquidCrystalCardProps } from './LiquidCrystalCard'
 export {
