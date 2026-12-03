@@ -1,37 +1,46 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
-import { RouterProvider, useNavigate } from '@tanstack/react-router'
-import { Bell, KeyRound, LogOut, Sparkles, User, Users } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import {
-  LiquidSilkBackdropHost,
-  LiquidSilkBackground,
-} from './components/ui/LiquidSilkBackground'
-import { ActivityHistoryList, TodayActivityCard } from './features/activities/components'
+  Outlet,
+  RouterProvider,
+  useNavigate,
+  useRouterState,
+  useSearch,
+} from '@tanstack/react-router'
+import { useEffect, useMemo, useState } from 'react'
+import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
+import {
+  AppShellContext,
+  AppTopBar,
+  FloatingBottomNav,
+  type AppNavTab,
+} from './components/layout'
+import { LiquidSilkBackdropHost, LiquidSilkBackground } from './components/ui'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
-import {
-  AmbientRibbons,
-  AuthBurstHost,
-  UnverifiedEmailBanner,
-} from './features/auth/components'
+import { AuthBurstHost, UnverifiedEmailBanner } from './features/auth/components'
 import { useAuth } from './features/auth/hooks/useAuth'
 import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
 import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCouple'
-import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
-import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
-import { MomentsGallery } from './features/media'
-import {
-  ContextualPushPrompt,
-  PushSettingsModal,
-  usePushNotifications,
-} from './features/notifications'
+import { PushSettingsModal } from './features/notifications'
 import { AffectionHeartOverlay } from './features/realtime/components/AffectionHeartOverlay'
 import { CouplePairedCelebrationOverlay } from './features/realtime/components/CouplePairedCelebrationOverlay'
 import { PartnerPresenceBadge } from './features/realtime/components/PartnerPresenceBadge'
 import { useCoupleRealtime } from './features/realtime/hooks/useCoupleRealtime'
 import { RealtimeProvider } from './features/realtime/RealtimeProvider'
-import { authenticatedRoute, router } from './router'
+import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
+import { MomentsPage } from './pages/MomentsPage'
+import { TodayPage } from './pages/TodayPage'
+import { UsPage } from './pages/UsPage'
+import {
+  authenticatedLayoutRoute,
+  authenticatedRoute,
+  momentsRoute,
+  router,
+  usRoute,
+  type AuthenticatedOnboardingStep,
+} from './router'
+import type { TapIntent } from '../shared'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -42,27 +51,43 @@ const queryClient = new QueryClient({
   },
 })
 
+function resolveActiveTab(pathname: string): AppNavTab {
+  if (pathname.startsWith('/moments')) return 'moments'
+  if (pathname.startsWith('/us')) return 'us'
+  return 'today'
+}
+
+interface RootSearchParams {
+  tapIntent?: TapIntent
+  onboardingStep?: AuthenticatedOnboardingStep
+  openCode?: boolean
+  openRadar?: boolean
+  postpone?: boolean
+}
+
 /**
- * Guarded Dashboard Page for authenticated users.
+ * Guarded Layout Shell for authenticated users.
  * Keeps the Onboarding gate lightweight (no Push/Affection hooks mounted during post-burst reveal)
- * and renders `PairedDashboardContent` once paired or postponed.
+ * and renders `PairedAppShellContent` once paired or postponed.
  */
-export function DashboardPage() {
+export function AuthenticatedAppShell() {
   const { user } = useAuth()
   const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
-  const { pairingCelebration } = useCoupleRealtime()
-  const { onboardingStep, openCode, postpone, tapIntent } = authenticatedRoute.useSearch()
+  const rootSearch = useSearch({ strict: false }) as RootSearchParams
+  const { onboardingStep, openCode, openRadar, postpone, tapIntent } = rootSearch
   const navigate = useNavigate()
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
   const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(Boolean(postpone))
   const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
   const [latchedOnboardingStep, setLatchedOnboardingStep] = useState(onboardingStep)
+  const [latchedOpenRadar, setLatchedOpenRadar] = useState(Boolean(openRadar))
 
   useEffect(() => {
-    if (!onboardingStep && !openCode && !postpone) return
+    if (!onboardingStep && !openCode && !openRadar && !postpone) return
     const capturedStep = onboardingStep
     const shouldOpenCode = Boolean(openCode)
+    const shouldOpenRadar = Boolean(openRadar)
     const shouldPostpone = Boolean(postpone)
     void navigate({
       to: '/',
@@ -71,69 +96,72 @@ export function DashboardPage() {
     }).then(() => {
       if (capturedStep) setLatchedOnboardingStep(capturedStep)
       if (shouldOpenCode) setIsPairingModalOpen(true)
+      if (shouldOpenRadar) setLatchedOpenRadar(true)
       if (shouldPostpone) setHasPostponedOnboarding(true)
     })
-  }, [onboardingStep, openCode, postpone, tapIntent, navigate])
-
-  // Keep continuous liquid silk background while couple status resolves (prevents white flash post-login / OAuth)
-  if (!partner && isLoadingCouple && !hasPostponedOnboarding) {
-    return (
-      <div className="relative z-10 min-h-[100dvh] w-full bg-transparent" aria-busy="true">
-        <LiquidSilkBackground />
-      </div>
-    )
-  }
-
-  // Conditional Post-Auth Onboarding when user has no partner yet (Email/Password + Google OAuth)
-  if (!partner && !hasPostponedOnboarding) {
-    return (
-      <>
-        <PostAuthOnboarding
-          displayName={user?.displayName}
-          myTagsCount={myTags.length}
-          initialStep={latchedOnboardingStep}
-          enteredFromAuthBurst={enteredFromAuthBurst}
-          onOpenDigitalCode={() => setIsPairingModalOpen(true)}
-          onPostpone={() => setHasPostponedOnboarding(true)}
-          onRefreshCouple={() => void currentCoupleQuery.refetch()}
-        />
-        <CouplePairedCelebrationOverlay celebration={pairingCelebration} />
-        <PairingSettingsModal
-          isOpen={isPairingModalOpen}
-          onClose={() => setIsPairingModalOpen(false)}
-        />
-      </>
-    )
-  }
+  }, [onboardingStep, openCode, openRadar, postpone, tapIntent, navigate])
 
   return (
-    <PairedDashboardContent
-      isPairingModalOpen={isPairingModalOpen}
-      setIsPairingModalOpen={setIsPairingModalOpen}
-    />
+    <>
+      {!partner && isLoadingCouple && !hasPostponedOnboarding ? (
+        <div className="relative z-10 min-h-[100dvh] w-full bg-transparent" aria-busy="true">
+          <LiquidSilkBackground />
+        </div>
+      ) : !partner && !hasPostponedOnboarding ? (
+        <>
+          <PostAuthOnboarding
+            displayName={user?.displayName}
+            myTagsCount={myTags.length}
+            initialStep={latchedOnboardingStep}
+            initialNfcRadarOpen={latchedOpenRadar}
+            enteredFromAuthBurst={enteredFromAuthBurst}
+            onOpenDigitalCode={() => setIsPairingModalOpen(true)}
+            onPostpone={() => setHasPostponedOnboarding(true)}
+            onRefreshCouple={() => void currentCoupleQuery.refetch()}
+          />
+          <PairingSettingsModal
+            isOpen={isPairingModalOpen && !partner}
+            onClose={() => setIsPairingModalOpen(false)}
+          />
+        </>
+      ) : (
+        <PairedAppShellContent
+          tapIntent={tapIntent}
+          isPairingModalOpen={isPairingModalOpen}
+          setIsPairingModalOpen={setIsPairingModalOpen}
+        />
+      )}
+    </>
   )
 }
 
-interface PairedDashboardContentProps {
+interface PairedAppShellContentProps {
+  tapIntent?: TapIntent
   isPairingModalOpen: boolean
   setIsPairingModalOpen: (open: boolean) => void
 }
 
-function PairedDashboardContent({
+function PairedAppShellContent({
+  tapIntent,
   isPairingModalOpen,
   setIsPairingModalOpen,
-}: PairedDashboardContentProps) {
-  const { user, logout, isLoggingOut } = useAuth()
+}: PairedAppShellContentProps) {
   const { partner } = useCouple()
-  const { isPartnerOnline, affectionPulse, pairingCelebration } = useCoupleRealtime()
+  const { isPartnerOnline, affectionPulse } = useCoupleRealtime()
   const { sendAffection, isSending: isSendingAffection } = useSendAffection()
-  const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
-  const { tapIntent } = authenticatedRoute.useSearch()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
 
   const [isPushModalOpen, setIsPushModalOpen] = useState(false)
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
   const [autoRevealLatched, setAutoRevealLatched] = useState(false)
+  const activeTab = resolveActiveTab(pathname)
+  const [mountedTabs, setMountedTabs] = useState<{ moments: boolean; us: boolean }>({
+    moments: activeTab === 'moments',
+    us: activeTab === 'us',
+  })
+  const showMoments = mountedTabs.moments || activeTab === 'moments'
+  const showUs = mountedTabs.us || activeTab === 'us'
 
   useEffect(() => {
     if (!tapIntent) return
@@ -152,161 +180,95 @@ function PairedDashboardContent({
     })
   }, [tapIntent, navigate])
 
-  const handleQuickAffection = () => {
-    setSentBurstId(Date.now())
-    void sendAffection('heart_tap')
+  const handleSelectTab = (tab: AppNavTab) => {
+    if (tab === activeTab) return
+    if (tab === 'today') {
+      void navigate({ to: '/', search: {} })
+    } else if (tab === 'moments') {
+      setMountedTabs((prev) => (prev.moments ? prev : { ...prev, moments: true }))
+      void navigate({ to: '/moments', search: {} })
+    } else {
+      setMountedTabs((prev) => (prev.us ? prev : { ...prev, us: true }))
+      void navigate({ to: '/us' })
+    }
   }
 
+  const shellContextValue = useMemo(
+    () => ({
+      activeTab,
+      openPushModal: () => setIsPushModalOpen(true),
+      openPairingModal: () => setIsPairingModalOpen(true),
+      sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => {
+        if (!options?.skipFloatingBurst) {
+          setSentBurstId(Date.now())
+        }
+        void sendAffection('heart_tap')
+      },
+      isSendingAffection,
+      autoRevealLatched: autoRevealLatched || tapIntent === 'reveal',
+    }),
+    [activeTab, setIsPairingModalOpen, sendAffection, isSendingAffection, autoRevealLatched, tapIntent]
+  )
+
   return (
-    <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FFFFFF] text-[#18181B] pt-safe pb-safe">
-      <AmbientRibbons />
-      <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
-      <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
-      <CouplePairedCelebrationOverlay celebration={pairingCelebration} />
+    <AppShellContext.Provider value={shellContextValue}>
+      <div className="relative z-10 min-h-[100dvh] w-full flex flex-col overflow-x-hidden bg-transparent text-[var(--brand-text)]">
+        <LiquidSilkBackground />
+        <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
+        <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
 
-      {/* Top Banner if email is not yet verified */}
-      <UnverifiedEmailBanner />
+        {/* Top Banner if email is not yet verified */}
+        <UnverifiedEmailBanner />
 
-      <header className="w-full max-w-md mx-auto flex justify-between items-center px-5 py-4 border-b border-[#EAEAEA] text-xs text-zinc-500 relative z-10 bg-white/80 backdrop-blur-md">
-        <span className="font-semibold tracking-wider text-[#18181B] flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4 text-[#FF5C7A]" /> LazUs
-        </span>
+        <AppTopBar
+          partnerName={partner?.display_name}
+          presenceSlot={partner ? <PartnerPresenceBadge isOnline={isPartnerOnline} /> : null}
+          onPartnerClick={() => handleSelectTab('us')}
+          onOpenPairing={() => setIsPairingModalOpen(true)}
+        />
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsPushModalOpen(true)}
-            aria-label="Configurar notificaciones privadas"
-            className="relative p-2 rounded-lg bg-white hover:bg-zinc-50 text-zinc-600 hover:text-[#18181B] transition-colors cursor-pointer border border-[#EAEAEA]"
-            title="Avisos Privados"
-          >
-            <Bell className="w-4 h-4" />
-            {isSubscribedOnDevice && (
-              <span
-                aria-hidden="true"
-                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500"
-              />
-            )}
-            {(pushUiState === 'prompt' || pushUiState === 'ios_needs_install') && (
-              <span
-                aria-hidden="true"
-                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#FF5C7A]"
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsPairingModalOpen(true)}
-            aria-label="Vincular pareja o ver código"
-            className="p-2 rounded-lg bg-white hover:bg-zinc-50 text-zinc-600 hover:text-[#18181B] transition-colors cursor-pointer border border-[#EAEAEA]"
-            title="Vincular Pareja"
-          >
-            <KeyRound className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void logout()}
-            disabled={isLoggingOut}
-            aria-label="Cerrar sesión"
-            className="p-2 rounded-lg bg-white hover:bg-zinc-50 text-zinc-600 hover:text-rose-600 transition-colors cursor-pointer border border-[#EAEAEA]"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
-
-      <main className="relative z-10 flex flex-col items-center gap-6 px-5 py-6 max-w-md mx-auto w-full flex-1">
-        {/* Saludo y estado de pareja */}
-        <div className="w-full flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#EAEAEA] text-xs text-zinc-600">
-            <User className="w-3.5 h-3.5 text-[#FF5C7A]" />
-            <span>
-              Hola, <strong className="text-[#18181B] font-medium">{user?.displayName || 'Amor'}</strong>
-            </span>
+        <main className="relative z-10 flex flex-col items-center px-5 pt-4 pb-28 max-w-md mx-auto w-full flex-1">
+          <div className={activeTab === 'today' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
+            <TodayPage />
           </div>
-
-          {partner ? (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#EAEAEA] text-xs text-zinc-600">
-              <Users className="w-3.5 h-3.5 text-[#FF5C7A]" />
-              <span>
-                Con <strong className="text-[#18181B] font-medium">{partner.display_name}</strong>
-              </span>
-              <PartnerPresenceBadge isOnline={isPartnerOnline} />
+          {showMoments && (
+            <div className={activeTab === 'moments' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
+              <MomentsPage />
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsPairingModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-xs text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Sin vincular • Toca aquí</span>
-            </button>
           )}
-        </div>
-
-        {/* Protagonista: Reto de Hoy + Historial debajo */}
-        {partner ? (
-          <div className="w-full space-y-6">
-            <TodayActivityCard
-              autoReveal={autoRevealLatched || tapIntent === 'reveal'}
-              onSendQuickAffection={handleQuickAffection}
-              isSendingAffection={isSendingAffection}
-              waitingFooterSlot={
-                <ContextualPushPrompt
-                  partnerName={partner.display_name}
-                  variant="post_submission"
-                />
-              }
-            />
-            <MomentsGallery />
-            <ActivityHistoryList />
-          </div>
-        ) : (
-          <div className="w-full rounded-2xl border border-[#EAEAEA] bg-white p-6 text-center space-y-4 my-auto">
-            <div className="space-y-1.5">
-              <h1 className="text-xl font-bold tracking-tight text-[#18181B]">
-                Vincula tu espacio compartido
-              </h1>
-              <p className="text-sm text-zinc-500">
-                Acerca tu móvil a la pulsera NFC de tu pareja o genera un código digital para
-                desbloquear las actividades diarias.
-              </p>
+          {showUs && (
+            <div className={activeTab === 'us' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
+              <UsPage />
             </div>
+          )}
+          <Outlet />
+        </main>
 
-            <button
-              type="button"
-              onClick={() => setIsPairingModalOpen(true)}
-              className="w-full py-3 rounded-xl bg-[#18181B] text-white text-sm font-medium hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              Vincular pareja ahora
-            </button>
-          </div>
-        )}
-      </main>
+        <FloatingBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} />
 
-      {/* Pairing Settings Modal (se cierra automáticamente al vincularse en tiempo real) */}
-      <PairingSettingsModal
-        isOpen={isPairingModalOpen && !partner}
-        onClose={() => setIsPairingModalOpen(false)}
-      />
+        {/* Pairing Settings Modal (se cierra automáticamente al vincularse en tiempo real) */}
+        <PairingSettingsModal
+          isOpen={isPairingModalOpen && !partner}
+          onClose={() => setIsPairingModalOpen(false)}
+        />
 
-      {/* Push Notifications Settings Modal */}
-      <PushSettingsModal
-        isOpen={isPushModalOpen}
-        onClose={() => setIsPushModalOpen(false)}
-        partnerName={partner?.display_name}
-      />
-    </div>
+        {/* Push Notifications Settings Modal */}
+        <PushSettingsModal
+          isOpen={isPushModalOpen}
+          onClose={() => setIsPushModalOpen(false)}
+          partnerName={partner?.display_name}
+        />
+      </div>
+    </AppShellContext.Provider>
   )
 }
 
-// Assign DashboardPage component to authenticatedRoute
-authenticatedRoute.update({
-  component: DashboardPage,
-})
+// Assign layout and route placeholders (views stay mounted in PairedAppShellContent for 0ms tab switches)
+const EmptyRouteSlot = () => null
+authenticatedLayoutRoute.update({ component: AuthenticatedAppShell })
+authenticatedRoute.update({ component: EmptyRouteSlot })
+momentsRoute.update({ component: EmptyRouteSlot })
+usRoute.update({ component: EmptyRouteSlot })
 
 /**
  * AppRouter orchestrates router context injection and listens reactively to auth state.
@@ -337,6 +299,29 @@ export function AppRouter() {
   return <RouterProvider router={router} context={{ auth }} />
 }
 
+/**
+ * Root-level persistent host for realtime `couple_paired` celebrations.
+ * Mounted once in `App.tsx` above the router so the partner sees the fullscreen celebration
+ * whether they are waiting on `/`, `/link/:identifier` (AutoClaimSuccess), or inside a modal.
+ */
+function GlobalPairingCelebrationHost() {
+  const { pairingCelebration, dismissPairingCelebration } = useCoupleRealtime()
+
+  const handleDismiss = () => {
+    dismissPairingCelebration()
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      void router.navigate({ to: '/', search: {}, replace: true })
+    }
+  }
+
+  return (
+    <CouplePairedCelebrationOverlay
+      celebration={pairingCelebration}
+      onDismiss={handleDismiss}
+    />
+  )
+}
+
 export default function App() {
   // Mobile resilience: request persistent storage for offline database integrity
   useEffect(() => {
@@ -351,9 +336,9 @@ export default function App() {
         <LiquidSilkBackdropHost>
           <AppRouter />
           <AuthBurstHost />
+          <GlobalPairingCelebrationHost />
         </LiquidSilkBackdropHost>
       </RealtimeProvider>
     </QueryClientProvider>
   )
 }
-

@@ -53,6 +53,8 @@ export interface PostAuthOnboardingProps {
   myTagsCount: number
   /** Optional starting step (e.g. `'step_partner'` when returning from AutoClaimSuccess). */
   initialStep?: OnboardingStep
+  /** Opens the NFC Tap-to-Pay radar immediately on mount (e.g. from AutoClaimSuccess Step 2 CTA). */
+  initialNfcRadarOpen?: boolean
   /** True when arriving right on the Login/Register soap-bubble pop frame (`T_POP`). */
   enteredFromAuthBurst?: boolean
   onOpenDigitalCode: () => void
@@ -74,6 +76,7 @@ export function PostAuthOnboarding({
   displayName,
   myTagsCount,
   initialStep,
+  initialNfcRadarOpen = false,
   enteredFromAuthBurst = false,
   onOpenDigitalCode,
   onPostpone,
@@ -81,7 +84,7 @@ export function PostAuthOnboarding({
 }: PostAuthOnboardingProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
   const [step, setStep] = useState<OnboardingStep>(initialStep ?? 'welcome')
-  const [isNfcRadarOpen, setIsNfcRadarOpen] = useState(false)
+  const [isNfcRadarOpen, setIsNfcRadarOpen] = useState(Boolean(initialNfcRadarOpen))
   const firstName = extractFirstName(displayName)
 
   // Auto-advance from Step 1 to Step 2 as soon as a claimed bracelet is detected
@@ -89,6 +92,12 @@ export function PostAuthOnboarding({
     step === 'step_bracelet' && myTagsCount > 0 ? 'step_partner' : step
   const showNfcRadar =
     (effectiveStep === 'step_bracelet' || effectiveStep === 'step_partner') && isNfcRadarOpen
+
+  useEffect(() => {
+    if (initialNfcRadarOpen) {
+      setIsNfcRadarOpen(true)
+    }
+  }, [initialNfcRadarOpen])
 
   useEffect(() => {
     if (effectiveStep !== 'step_bracelet' || !onRefreshCouple || typeof window === 'undefined') {

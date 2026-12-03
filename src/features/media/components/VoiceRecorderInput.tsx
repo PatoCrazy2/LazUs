@@ -1,5 +1,6 @@
 import { Mic, RotateCcw, Square } from 'lucide-react'
 import { useEffect } from 'react'
+import { CrystalPillButton, GlassPanel } from '../../../components/ui'
 import { useVoiceRecorder, type RecordedVoiceNote } from '../hooks/useVoiceRecorder'
 
 interface VoiceRecorderInputProps {
@@ -47,7 +48,12 @@ export function VoiceRecorderInput({
   return (
     <div className="space-y-3">
       {!value ? (
-        <div className="rounded-xl border border-[#EAEAEA] bg-zinc-50/70 p-5 flex flex-col items-center gap-3 text-center">
+        <GlassPanel
+          variant="subtle"
+          radius={20}
+          padding="md"
+          className="flex flex-col items-center gap-3 text-center"
+        >
           <button
             type="button"
             disabled={disabled}
@@ -55,40 +61,39 @@ export function VoiceRecorderInput({
             aria-label={isRecording ? 'Detener grabación' : 'Grabar nota de voz'}
             className={`w-14 h-14 rounded-full flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 ${
               isRecording
-                ? 'bg-rose-600 text-white shadow-md scale-105 animate-pulse'
-                : 'bg-[#18181B] text-white hover:bg-zinc-800'
+                ? 'bg-[var(--brand-magenta)] text-white shadow-[0_8px_22px_-4px_rgba(255,46,147,0.55)] scale-105 animate-pulse'
+                : 'liquid-crystal-tile text-[var(--brand-magenta)] hover:scale-[1.03]'
             }`}
           >
             {isRecording ? <Square className="w-5 h-5 fill-white" /> : <Mic className="w-6 h-6" />}
           </button>
 
           <div className="space-y-0.5">
-            <p className="text-sm font-medium text-[#18181B]">
+            <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
               {isRecording ? 'Grabando nota de voz...' : 'Toca para grabar tu voz'}
             </p>
-            <p className="text-xs font-mono text-zinc-500">
+            <p className="text-xs font-mono text-[var(--brand-text-muted)]/80">
               {formatTimer(elapsedSec)} / {formatTimer(maxDurationSec)}
             </p>
           </div>
-        </div>
+        </GlassPanel>
       ) : (
-        <div className="rounded-xl border border-[#EAEAEA] bg-white p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs text-zinc-600">
-            <span className="font-medium text-[#18181B]">
+        <GlassPanel variant="subtle" radius={20} padding="sm" className="space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-ui-soft text-[var(--brand-text-muted)]">
+            <span className="font-semibold text-[var(--brand-text)]">
               Nota lista ({formatTimer(value.durationSec)})
             </span>
-            <button
-              type="button"
+            <CrystalPillButton
+              variant="compact"
               disabled={disabled}
               onClick={clearRecording}
-              className="inline-flex items-center gap-1 text-zinc-500 hover:text-[#18181B] cursor-pointer"
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Grabar de nuevo</span>
-            </button>
+              Grabar de nuevo
+            </CrystalPillButton>
           </div>
           <audio controls src={value.previewUrl} className="w-full h-10" />
-        </div>
+        </GlassPanel>
       )}
 
       {error && <p className="text-xs text-rose-600">{error}</p>}

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { ACTIVITY_HISTORY_QUERY_KEY } from '../activities/hooks/useActivityHistory'
 import { TODAY_ACTIVITY_QUERY_KEY } from '../activities/hooks/useTodayActivity'
 import { AUTH_QUERY_KEY, useAuth } from '../auth/hooks/useAuth'
@@ -37,6 +37,12 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
   const [affectionPulse, setAffectionPulse] = useState<AffectionPulse | null>(null)
   const [pairingCelebration, setPairingCelebration] = useState<PairingCelebration | null>(null)
 
+  const dismissPairingCelebration = useCallback(() => {
+    setPairingCelebration(null)
+  }, [])
+
+  const currentUserId = user?.id ?? null
+
   useEffect(() => {
     if (!roomKey) {
       return
@@ -67,10 +73,12 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
             setAffectionPulse({ id: Date.now(), eventType })
           },
           triggerPairingCelebration: (pairedCoupleId, partnerDisplayName) => {
+            if (!currentUserId) return
             setPairingCelebration({
               id: Date.now(),
               coupleId: pairedCoupleId,
               partnerDisplayName,
+              recipientUserId: currentUserId,
             })
           },
         })
@@ -81,16 +89,33 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     return () => {
       client.stop()
     }
-  }, [roomKey, queryClient])
+  }, [roomKey, currentUserId, queryClient])
+
+  const activePairingCelebration =
+    isAuthenticated &&
+    currentUserId !== null &&
+    pairingCelebration !== null &&
+    pairingCelebration.recipientUserId === currentUserId
+      ? pairingCelebration
+      : null
 
   const value = useMemo(
     () => ({
       connectionStatus: roomKey ? rawStatus : ('disconnected' as const),
       isPartnerOnline: coupleId !== null ? rawPartnerOnline : false,
       affectionPulse: coupleId !== null ? affectionPulse : null,
-      pairingCelebration: isAuthenticated ? pairingCelebration : null,
+      pairingCelebration: activePairingCelebration,
+      dismissPairingCelebration,
     }),
-    [roomKey, rawStatus, coupleId, rawPartnerOnline, affectionPulse, isAuthenticated, pairingCelebration]
+    [
+      roomKey,
+      rawStatus,
+      coupleId,
+      rawPartnerOnline,
+      affectionPulse,
+      activePairingCelebration,
+      dismissPairingCelebration,
+    ]
   )
 
   return <CoupleRealtimeContext.Provider value={value}>{children}</CoupleRealtimeContext.Provider>

@@ -1,5 +1,6 @@
 import { Camera, ImagePlus, RefreshCw, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { CrystalTile } from '../../../components/ui'
 import { compressImageToWebP, type CompressedImageResult } from '../utils/image-compressor'
 
 export interface SelectedPhotoMedia {
@@ -96,26 +97,26 @@ export function PhotoCaptureInput({
           type="button"
           disabled={disabled || isCompressing}
           onClick={() => inputRef.current?.click()}
-          className="w-full rounded-xl border border-dashed border-zinc-300 bg-zinc-50/70 hover:bg-zinc-100/70 hover:border-zinc-400 transition-colors p-6 flex flex-col items-center justify-center gap-2 text-center cursor-pointer disabled:opacity-50"
+          className="w-full rounded-2xl border border-dashed border-[var(--brand-pink)]/55 bg-white/55 hover:bg-white/75 hover:border-[var(--brand-magenta)]/70 backdrop-blur-xs transition-all p-6 flex flex-col items-center justify-center gap-2.5 text-center cursor-pointer disabled:opacity-50"
         >
-          <div className="w-11 h-11 rounded-full bg-white border border-[#EAEAEA] flex items-center justify-center shadow-2xs">
+          <CrystalTile size="md">
             {isCompressing ? (
-              <RefreshCw className="w-5 h-5 text-zinc-600 animate-spin" />
+              <RefreshCw className="w-5 h-5 text-[var(--brand-magenta)] animate-spin" />
             ) : (
-              <Camera className="w-5 h-5 text-[#18181B]" />
+              <Camera className="w-5 h-5 text-[var(--brand-magenta)]" />
             )}
-          </div>
+          </CrystalTile>
           <div className="space-y-0.5">
-            <p className="text-sm font-medium text-[#18181B]">
+            <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
               {isCompressing ? 'Optimizando foto en HD...' : 'Tomar o elegir una foto'}
             </p>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/80">
               Se guarda en HD privado (1920px WebP) solo para ustedes dos
             </p>
           </div>
         </button>
       ) : (
-        <div className="relative rounded-xl overflow-hidden border border-[#EAEAEA] bg-zinc-50">
+        <div className="relative rounded-2xl overflow-hidden border border-white/85 bg-white/60 backdrop-blur-xs shadow-sm">
           <img
             src={value.previewUrl}
             alt="Vista previa de tu fotografía"
@@ -127,7 +128,7 @@ export function PhotoCaptureInput({
               type="button"
               disabled={disabled || isCompressing}
               onClick={() => inputRef.current?.click()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/70 text-white text-[11px] font-medium backdrop-blur-xs hover:bg-black/85 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--brand-text)]/75 text-white text-[11px] font-medium backdrop-blur-xs hover:bg-[var(--brand-text)]/90 cursor-pointer"
             >
               <ImagePlus className="w-3.5 h-3.5" />
               <span>Cambiar</span>
@@ -137,13 +138,13 @@ export function PhotoCaptureInput({
               disabled={disabled || isCompressing}
               onClick={() => onChange(null)}
               aria-label="Quitar foto"
-              className="p-1.5 rounded-lg bg-black/70 text-white backdrop-blur-xs hover:bg-black/85 cursor-pointer"
+              className="p-1.5 rounded-full bg-[var(--brand-text)]/75 text-white backdrop-blur-xs hover:bg-[var(--brand-text)]/90 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="px-3 py-1.5 bg-white/95 border-t border-[#EAEAEA] flex items-center justify-between text-[11px] text-zinc-500">
+          <div className="px-3.5 py-2 bg-white/85 border-t border-white/80 flex items-center justify-between text-[11px] font-ui-soft text-[var(--brand-text-muted)]">
             <span>
               {value.width}×{value.height} HD
             </span>

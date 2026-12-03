@@ -16,6 +16,8 @@ import { LIQUID_SILK_AMBIENT_GLSL } from '../../lib/liquidSilkShader'
 
 export interface LiquidSilkBackgroundProps {
   pulseActive?: boolean
+  /** Renders its own WebGL silk layer inside the current stacking context (e.g. z-50 fullscreen overlay over opaque pages). */
+  standalone?: boolean
 }
 
 export interface LiquidSilkBackdropHostProps {
@@ -257,15 +259,15 @@ export const LiquidSilkBackdropHost: React.FC<LiquidSilkBackdropHostProps> = mem
  * persistent root WebGL canvas so route transitions have zero wave jumps or flashes.
  */
 export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkBackground({ pulseActive = false }) {
+  function LiquidSilkBackground({ pulseActive = false, standalone = false }) {
     const hasRootHost = useContext(LiquidSilkHostContext)
 
     useEffect(() => {
-      if (!hasRootHost) return
+      if (!hasRootHost || standalone) return
       return liquidSilkBackdropStore.acquire(pulseActive)
-    }, [hasRootHost, pulseActive])
+    }, [hasRootHost, pulseActive, standalone])
 
-    if (hasRootHost) {
+    if (hasRootHost && !standalone) {
       return null
     }
 

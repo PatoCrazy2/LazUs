@@ -1,11 +1,18 @@
 import { Check, Search } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import type {
   ActivityResponseType,
   MusicTrack,
   PromptConfig,
   SubmissionPayload,
 } from '../../../../shared'
+import {
+  ChromeButton,
+  CrystalPillButton,
+  GlassInput,
+  GlassPanel,
+  GlassTextarea,
+} from '../../../components/ui'
 import {
   PhotoCaptureInput,
   VoiceRecorderInput,
@@ -25,6 +32,8 @@ interface ActivityInputsProps {
   responseType: ActivityResponseType
   promptConfig?: PromptConfig
   isSubmitting: boolean
+  isMorphing?: boolean
+  submitButtonRef?: RefObject<HTMLButtonElement | null>
   onSubmit: (data: {
     content?: string
     payload?: SubmissionPayload
@@ -36,6 +45,8 @@ export function ActivityInputs({
   responseType,
   promptConfig,
   isSubmitting,
+  isMorphing = false,
+  submitButtonRef,
   onSubmit,
 }: ActivityInputsProps) {
   const [text, setText] = useState('')
@@ -51,7 +62,13 @@ export function ActivityInputs({
   const [photoCaption, setPhotoCaption] = useState('')
   const [recordedVoice, setRecordedVoice] = useState<RecordedVoiceNote | null>(null)
 
-  const { tracks, isSearching } = useMusicSearch(musicQuery)
+  const {
+    tracks,
+    isSearching,
+    isError,
+    hasSearched,
+    retry: retryMusicSearch,
+  } = useMusicSearch(musicQuery)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -184,15 +201,15 @@ export function ActivityInputs({
     <form onSubmit={handleSubmit} className="space-y-4">
       {responseType === 'text_only' && (
         <div className="space-y-1.5">
-          <textarea
+          <GlassTextarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={2000}
             rows={4}
             placeholder="Escribe tu respuesta aquí..."
-            className="w-full rounded-xl border border-[#EAEAEA] bg-white/80 px-3.5 py-3 text-sm text-[#18181B] placeholder:text-zinc-400 focus:outline-none focus:border-[#18181B] transition-colors resize-none"
+            className="py-3 font-ui-soft"
           />
-          <div className="flex justify-end text-[11px] text-zinc-400">
+          <div className="flex justify-end text-[11px] font-ui-soft text-[var(--brand-text-muted)]/70">
             {text.length} / 2000
           </div>
         </div>
@@ -207,14 +224,14 @@ export function ActivityInputs({
                 key={option}
                 type="button"
                 onClick={() => setSelectedOption(option)}
-                className={`w-full text-left px-4 py-3 rounded-xl border text-sm transition-all flex items-center justify-between cursor-pointer ${
+                className={`w-full text-left px-4 py-3 rounded-2xl border text-sm font-ui-soft transition-all flex items-center justify-between cursor-pointer backdrop-blur-sm ${
                   active
-                    ? 'border-[#18181B] bg-[#18181B] text-white font-medium'
-                    : 'border-[#EAEAEA] bg-white text-[#18181B] hover:border-zinc-300'
+                    ? 'border-[var(--brand-magenta)]/75 bg-[var(--brand-blush)]/75 text-[var(--brand-text)] font-semibold shadow-sm'
+                    : 'border-white/85 bg-white/75 text-[var(--brand-text)] hover:bg-white/90'
                 }`}
               >
                 <span>{option}</span>
-                {active && <Check className="w-4 h-4 shrink-0" />}
+                {active && <Check className="w-4 h-4 shrink-0 text-[var(--brand-magenta)]" />}
               </button>
             )
           })}
@@ -236,10 +253,10 @@ export function ActivityInputs({
                     key={val}
                     type="button"
                     onClick={() => setScaleValue(val)}
-                    className={`flex-1 py-3 rounded-xl border text-sm font-medium transition-all cursor-pointer flex flex-col items-center gap-1 ${
+                    className={`flex-1 py-2.5 rounded-full border text-sm font-semibold font-ui-soft transition-all cursor-pointer flex flex-col items-center gap-0.5 backdrop-blur-sm ${
                       active
-                        ? 'border-[#18181B] bg-[#18181B] text-white scale-[1.03]'
-                        : 'border-[#EAEAEA] bg-white text-[#18181B] hover:border-zinc-300'
+                        ? 'border-[var(--brand-magenta)]/80 bg-[var(--brand-blush)]/80 text-[var(--brand-text)] scale-[1.04] shadow-sm'
+                        : 'border-white/85 bg-white/75 text-[var(--brand-text)] hover:bg-white/90'
                     }`}
                   >
                     {emoji && <span className="text-lg leading-none">{emoji}</span>}
@@ -250,18 +267,18 @@ export function ActivityInputs({
             )}
           </div>
           {(promptConfig?.min_label || promptConfig?.max_label) && (
-            <div className="flex justify-between text-[11px] text-zinc-400 px-1">
+            <div className="flex justify-between text-[11px] font-ui-soft text-[var(--brand-text-muted)]/75 px-1">
               <span>{promptConfig?.min_label}</span>
               <span>{promptConfig?.max_label}</span>
             </div>
           )}
-          <input
+          <GlassInput
             type="text"
             value={scaleNote}
             onChange={(e) => setScaleNote(e.target.value)}
             maxLength={500}
             placeholder="Nota rápida opcional..."
-            className="w-full rounded-xl border border-[#EAEAEA] bg-white px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-zinc-400 focus:outline-none focus:border-[#18181B]"
+            className="font-ui-soft"
           />
         </div>
       )}
@@ -269,27 +286,29 @@ export function ActivityInputs({
       {responseType === 'prediction' && (
         <div className="space-y-3">
           <div className="space-y-1">
-            <label className="text-xs font-medium text-zinc-600">Tu respuesta</label>
-            <input
+            <label className="text-xs font-medium font-ui-soft text-[var(--brand-text-muted)]">
+              Tu respuesta
+            </label>
+            <GlassInput
               type="text"
               value={myAnswer}
               onChange={(e) => setMyAnswer(e.target.value)}
               maxLength={500}
               placeholder="¿Qué responderías tú?"
-              className="w-full rounded-xl border border-[#EAEAEA] bg-white px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-zinc-400 focus:outline-none focus:border-[#18181B]"
+              className="font-ui-soft"
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-zinc-600">
+            <label className="text-xs font-medium font-ui-soft text-[var(--brand-text-muted)]">
               ¿Qué crees que responderá tu pareja?
             </label>
-            <input
+            <GlassInput
               type="text"
               value={guessedAnswer}
               onChange={(e) => setGuessedAnswer(e.target.value)}
               maxLength={500}
               placeholder="Adivina su respuesta..."
-              className="w-full rounded-xl border border-[#EAEAEA] bg-white px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-zinc-400 focus:outline-none focus:border-[#18181B]"
+              className="font-ui-soft"
             />
           </div>
         </div>
@@ -299,71 +318,94 @@ export function ActivityInputs({
         <div className="space-y-3">
           {!selectedTrack ? (
             <>
-              <div className="relative">
-                <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={musicQuery}
-                  onChange={(e) => setMusicQuery(e.target.value)}
-                  placeholder="Busca una canción o artista..."
-                  className="w-full rounded-xl border border-[#EAEAEA] bg-white pl-9 pr-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-zinc-400 focus:outline-none focus:border-[#18181B]"
-                />
-              </div>
+              <GlassInput
+                type="text"
+                value={musicQuery}
+                onChange={(e) => setMusicQuery(e.target.value)}
+                placeholder="Busca una canción o artista..."
+                leftIcon={<Search className="w-4 h-4" />}
+                className="font-ui-soft"
+              />
 
               {isSearching && (
-                <p className="text-xs text-zinc-400 px-1">Buscando canciones...</p>
+                <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75 px-1">
+                  Buscando canciones...
+                </p>
+              )}
+
+              {isError && !isSearching && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--brand-pink)]/50 bg-[var(--brand-blush)]/75 px-3.5 py-2.5 backdrop-blur-sm"
+                >
+                  <p className="text-xs font-ui-soft text-[var(--brand-text)]">
+                    No pudimos buscar canciones. Revisa tu conexión e inténtalo de nuevo.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={retryMusicSearch}
+                    className="text-xs font-semibold text-[var(--brand-magenta)] underline cursor-pointer shrink-0"
+                  >
+                    Reintentar
+                  </button>
+                </div>
+              )}
+
+              {hasSearched && !isError && !isSearching && tracks.length === 0 && (
+                <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/80 px-1">
+                  Sin resultados. Prueba con otro título o artista.
+                </p>
               )}
 
               {tracks.length > 0 && (
-                <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                <div className="max-h-56 overflow-y-auto no-scrollbar space-y-2">
                   {tracks.map((track) => (
-                    <div
+                    <GlassPanel
                       key={track.track_id}
-                      className="flex items-center gap-3 p-2 rounded-xl border border-[#EAEAEA] bg-white hover:border-zinc-300 transition-colors"
+                      variant="subtle"
+                      radius={16}
+                      padding="none"
+                      className="flex items-center gap-3 p-2.5"
                     >
                       <img
                         src={track.artwork_url}
                         alt={track.title}
-                        className="w-10 h-10 rounded-lg object-cover shrink-0"
+                        className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/80"
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-[#18181B] truncate">
+                        <p className="text-xs font-semibold text-[var(--brand-text)] truncate">
                           {track.title}
                         </p>
-                        <p className="text-[11px] text-zinc-500 truncate">{track.artist}</p>
+                        <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/80 truncate">
+                          {track.artist}
+                        </p>
                       </div>
-                      <button
-                        type="button"
+                      <CrystalPillButton
+                        variant="compact"
                         onClick={() => setSelectedTrack(track)}
-                        className="px-3 py-1.5 rounded-lg bg-[#18181B] text-white text-xs font-medium hover:bg-zinc-800 cursor-pointer shrink-0"
                       >
                         Elegir
-                      </button>
-                    </div>
+                      </CrystalPillButton>
+                    </GlassPanel>
                   ))}
                 </div>
               )}
             </>
           ) : (
-            <div className="space-y-2.5">
-              <MusicPlayerCard track={selectedTrack} showExternalLink={false} />
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  type="text"
-                  value={musicNote}
-                  onChange={(e) => setMusicNote(e.target.value)}
-                  maxLength={500}
-                  placeholder="¿Por qué elegiste esta canción? (opcional)"
-                  className="flex-1 rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-xs text-[#18181B] placeholder:text-zinc-400 focus:outline-none focus:border-[#18181B]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setSelectedTrack(null)}
-                  className="text-xs text-zinc-500 hover:text-[#18181B] px-2 py-1 cursor-pointer"
-                >
-                  Cambiar
-                </button>
-              </div>
+            <div className="space-y-3 pt-1">
+              <MusicPlayerCard
+                track={selectedTrack}
+                showExternalLink={false}
+                onClear={() => setSelectedTrack(null)}
+              />
+              <GlassInput
+                type="text"
+                value={musicNote}
+                onChange={(e) => setMusicNote(e.target.value)}
+                maxLength={500}
+                placeholder="¿Por qué elegiste esta canción? (opcional)"
+                className="font-ui-soft"
+              />
             </div>
           )}
         </div>
@@ -384,13 +426,13 @@ export function ActivityInputs({
             onChange={setSelectedPhoto}
             disabled={isSubmitting}
           />
-          <textarea
+          <GlassTextarea
             value={photoCaption}
             onChange={(e) => setPhotoCaption(e.target.value)}
             maxLength={500}
             rows={3}
             placeholder="Añade un mensaje para acompañar tu foto..."
-            className="w-full rounded-xl border border-[#EAEAEA] bg-white/80 px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-zinc-400 focus:outline-none focus:border-[#18181B] transition-colors resize-none"
+            className="font-ui-soft"
           />
         </div>
       )}
@@ -403,13 +445,16 @@ export function ActivityInputs({
         />
       )}
 
-      <button
+      <ChromeButton
+        ref={submitButtonRef}
         type="submit"
-        disabled={!canSubmit || isSubmitting}
-        className="w-full py-3 rounded-xl bg-[#18181B] text-white text-sm font-medium hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+        loading={isSubmitting}
+        liquidShimmer
+        hiddenForMorph={isMorphing}
+        disabled={!canSubmit || isMorphing}
       >
         {isSubmitting ? 'Sellando respuesta...' : 'Sellar mi respuesta'}
-      </button>
+      </ChromeButton>
     </form>
   )
 }

@@ -1,0 +1,130 @@
+import { Smartphone, X } from 'lucide-react'
+import { useState } from 'react'
+import { useAppShell } from '../components/layout/AppShellContext'
+import { ChromeButton, GlassPanel } from '../components/ui'
+import { TodayActivityCard } from '../features/activities/components'
+import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
+import { AffectionGestureCard } from '../features/affection'
+import { useAuth } from '../features/auth/hooks/useAuth'
+import { useCouple } from '../features/couple/hooks/useCouple'
+import { ContextualPushPrompt } from '../features/notifications'
+
+const NFC_TIP_STORAGE_KEY_PREFIX = 'lazus_nfc_bracelet_tip_dismissed'
+
+function readTipDismissed(userId?: string): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false
+    const key = userId ? `${NFC_TIP_STORAGE_KEY_PREFIX}:${userId}` : NFC_TIP_STORAGE_KEY_PREFIX
+    return localStorage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function TodayPage() {
+  const { user } = useAuth()
+  const { partner } = useCouple()
+  const { activity } = useTodayActivity()
+  const {
+    activeTab,
+    openPairingModal,
+    sendQuickAffection,
+    isSendingAffection,
+    autoRevealLatched,
+  } = useAppShell()
+
+  const [isNfcTipDismissed, setIsNfcTipDismissed] = useState<boolean>(() =>
+    readTipDismissed(user?.id)
+  )
+
+  const handleDismissNfcTip = () => {
+    setIsNfcTipDismissed(true)
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const key = user?.id
+          ? `${NFC_TIP_STORAGE_KEY_PREFIX}:${user.id}`
+          : NFC_TIP_STORAGE_KEY_PREFIX
+        localStorage.setItem(key, '1')
+      }
+    } catch {
+      // Ignorar si localStorage está restringido
+    }
+  }
+
+  const firstName = (user?.displayName || 'Amor').trim().split(/\s+/)[0] || 'Amor'
+  const hasAnsweredToday = Boolean(activity?.my_submission)
+
+  if (!partner) {
+    return (
+      <div className="w-full flex-1 flex flex-col justify-center">
+        <GlassPanel radius={32} padding="lg" className="w-full text-center space-y-5 my-auto">
+          <div className="space-y-2">
+            <h1 className="font-brand-tagline text-[22px] font-bold tracking-[-0.02em] text-[var(--brand-text)]">
+              Vincula tu espacio compartido
+            </h1>
+            <p className="font-ui-soft text-sm leading-relaxed text-[var(--brand-text-muted)]/85">
+              Acerca tu móvil a la pulsera NFC de tu pareja o genera un código digital para
+              desbloquear las actividades diarias.
+            </p>
+          </div>
+
+          <ChromeButton onClick={openPairingModal}>Vincular pareja ahora</ChromeButton>
+        </GlassPanel>
+      </div>
+    )
+  }
+
+  return (
+    <div className="w-full space-y-5">
+      <div className="px-1 space-y-0.5 text-left">
+        <p className="font-brand-tagline text-[15px] font-medium text-[var(--brand-text-muted)]/85">
+          Hola, <span className="font-bold text-[var(--brand-text)]">{firstName}</span>
+        </p>
+      </div>
+
+      <TodayActivityCard
+        autoReveal={autoRevealLatched}
+        paused={activeTab !== 'today'}
+        waitingFooterSlot={
+          <ContextualPushPrompt partnerName={partner.display_name} variant="post_submission" />
+        }
+      />
+
+      {hasAnsweredToday && (
+        <div className="space-y-3">
+          <AffectionGestureCard
+            partnerName={partner.display_name}
+            disabled={isSendingAffection}
+            onSend={() => sendQuickAffection({ skipFloatingBurst: true })}
+          />
+
+          {!isNfcTipDismissed && (
+            <GlassPanel
+              variant="subtle"
+              radius={18}
+              padding="sm"
+              className="relative flex items-start gap-2.5 text-left"
+            >
+              <button
+                type="button"
+                onClick={handleDismissNfcTip}
+                aria-label="Cerrar tip de pulsera"
+                className="absolute top-2 right-2 p-1 rounded-full text-[var(--brand-text-muted)]/60 hover:text-[var(--brand-text)] hover:bg-white/70 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+
+              <Smartphone className="w-4 h-4 text-[var(--brand-magenta)] shrink-0 mt-0.5" />
+              <p className="pr-5 text-[11.5px] font-ui-soft leading-relaxed text-[var(--brand-text-muted)]">
+                <strong className="text-[var(--brand-text)]">Tip de pulsera:</strong> al tocar tu
+                pulsera accedes directo a la actividad diaria; si ya contestaste y{' '}
+                <strong className="text-[var(--brand-text)]">{partner.display_name}</strong> aún
+                no, acercarla le enviará un latido.
+              </p>
+            </GlassPanel>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

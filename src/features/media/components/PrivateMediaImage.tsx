@@ -1,5 +1,6 @@
 import { ImageOff, Maximize2, RefreshCw, X } from 'lucide-react'
 import { useState } from 'react'
+import { CrystalPillButton, GlassPanel } from '../../../components/ui'
 import { useSignedMediaUrl } from '../hooks/useSignedMediaUrl'
 
 interface PrivateMediaImageProps {
@@ -20,7 +21,7 @@ export function PrivateMediaImage({
   if (isLoading) {
     return (
       <div
-        className="w-full h-52 rounded-xl bg-zinc-100 animate-pulse border border-[#EAEAEA]"
+        className="w-full h-52 rounded-2xl bg-[var(--brand-blush)]/65 animate-pulse border border-white/80"
         aria-label="Cargando fotografía privada"
       />
     )
@@ -28,29 +29,33 @@ export function PrivateMediaImage({
 
   if (error || !viewUrl) {
     return (
-      <div className="w-full rounded-xl border border-[#EAEAEA] bg-zinc-50 p-4 flex items-center justify-between gap-3 text-xs text-zinc-500">
+      <GlassPanel
+        variant="subtle"
+        radius={18}
+        padding="sm"
+        className="w-full flex items-center justify-between gap-3 text-xs font-ui-soft text-[var(--brand-text-muted)]"
+      >
         <div className="flex items-center gap-2">
-          <ImageOff className="w-4 h-4 text-zinc-400 shrink-0" />
+          <ImageOff className="w-4 h-4 text-[var(--brand-magenta)] shrink-0" />
           <span>No se pudo cargar la fotografía privada</span>
         </div>
-        <button
-          type="button"
+        <CrystalPillButton
+          variant="compact"
           onClick={() => {
             setHasRetriedExpiredUrl(false)
             void refreshUrl()
           }}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#EAEAEA] bg-white text-[#18181B] font-medium hover:bg-zinc-50 cursor-pointer shrink-0"
+          icon={<RefreshCw className="w-3 h-3" />}
         >
-          <RefreshCw className="w-3 h-3" />
-          <span>Reintentar</span>
-        </button>
-      </div>
+          Reintentar
+        </CrystalPillButton>
+      </GlassPanel>
     )
   }
 
   return (
     <>
-      <div className="relative group rounded-xl overflow-hidden border border-[#EAEAEA] bg-zinc-50">
+      <div className="relative group rounded-2xl overflow-hidden border border-white/85 bg-white/50">
         <img
           src={viewUrl}
           alt={alt}
@@ -68,7 +73,7 @@ export function PrivateMediaImage({
           type="button"
           onClick={() => setIsLightboxOpen(true)}
           aria-label="Ver fotografía en pantalla completa"
-          className="absolute bottom-2.5 right-2.5 p-1.5 rounded-lg bg-black/60 text-white opacity-85 hover:opacity-100 backdrop-blur-xs transition-opacity cursor-pointer"
+          className="absolute bottom-2.5 right-2.5 p-1.5 rounded-full bg-[var(--brand-text)]/65 text-white opacity-85 hover:opacity-100 backdrop-blur-xs transition-opacity cursor-pointer"
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>

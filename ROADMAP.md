@@ -29,7 +29,7 @@
 [x] Hito 5: Rutas NFC y Toque de Afecto Háptico (feature/nfc)
 [x] Hito 6: Almacenamiento en R2 y Collage Semanal (feature/media)
 [x] Hito 7: Notificaciones Web Push (feature/notifications)
-[ ] Hito 8: Onboarding Post-Auth y Ritual NFC (feature/auth + feature/couple)
+[x] Hito 8: Onboarding Post-Auth y Ritual NFC (feature/auth + feature/couple)
 ```
 
 ---
@@ -197,7 +197,7 @@
 
 ---
 
-### [⏳] Hito 8: Onboarding Post-Auth, Transiciones Líquidas y Ritual NFC (`feature/auth` + `feature/couple`)
+### [✅] Hito 8: Onboarding Post-Auth, Transiciones Líquidas y Ritual NFC (`feature/auth` + `feature/couple`)
 
 **Objetivo:** Crear una experiencia post-autenticación continua, inmersiva y emocional sobre el fondo líquido (`AuthLiquidBackground`), guiando desde la animación de éxito del botón de acceso hasta la vinculación física de la pulsera propia y la unión con la pareja con la nueva identidad visual de LazUs.
 
@@ -238,11 +238,13 @@
 - [x] **Validación final de Fase 3:** `pnpm run lint` (`0 errors`), `pnpm run build` y `pnpm exec vitest run tests/frontend/onboarding.ui.test.tsx` (11/11 tests) en verde.
 - *Commit sugerido:* `feat(couple): refine AutoClaimSuccess and LinkResolverPage with liquid crystal identity`
 
-#### ⏳ Fase 4: Paso 2 ("Vincula con tu pareja") y Rediseño del Modal / Pantallas de Éxito
-- [ ] **Pantalla "Vincula con tu pareja":** Instrucción visual animada para acercar el teléfono a la pulsera de tu pareja (con escucha activa en tiempo real vía `useCoupleRealtime` por si la pareja escanea primero) + enlace secundario discreto (*"Usar código digital / Hacerlo después"*).
-- [ ] **Rediseño con Identidad Visual Actual (`lazus-logo.png`, liquid glass, cromado y paleta rosa/magenta):**
-  - `CouplePairedCelebrationOverlay.tsx` (modal/overlay de éxito en tiempo real al vincularse).
-  - `PairingRitualScreen.tsx` (pantalla de confirmación del ritual y estado de éxito post-unión).
-  - `PairingSettingsModal.tsx` (modal de generación y canje de código digital `LZ-XXXX` armonizado con liquid glass).
-- [ ] **Pruebas y Verificación Final:** Cobertura de tests unitarios/frontend para el flujo de onboarding y validación completa con `pnpm run build`, `pnpm run lint` y `pnpm test`.
-- *Commit sugerido:* `feat(couple): add partner tap step and redesign pairing success modals`
+#### ✅ Fase 4: Paso 2 ("Vincula con tu pareja"), Ritual de Corazón Cromado 3D y Celebración Sincronizada (COMPLETADA)
+- [x] **Navegación directa al visor NFC en Paso 2 (`router.tsx`, `LinkResolverPage.tsx`, `App.tsx`, `PostAuthOnboarding.tsx`):** Soporte de `?openRadar=true` (`initialNfcRadarOpen`) para abrir `NfcTapToPayRadar` de Paso 2 al primer clic desde `AutoClaimSuccess` sin repetir la tarjeta de Paso 2.
+- [x] **Primitivas 3D Cromadas de Corazón y Escena Compartida (`LiquidChromeBurstCanvas.tsx`, `LiquidChromeHeartBubble.tsx`, `PairingSuccessScene.tsx`, `LiquidSilkBackground.tsx`):**
+  - `mode="center_heart"` con SDF orgánico redondeado (`sdOrganicHeart`, fiel a `badge-96x96.png`) y aterrizaje continuo sin corte (`getDockTarget` / `onDockArrive`) hacia la burbuja estática `LiquidChromeHeartBubble` dentro de la tarjeta.
+  - `mode="center_check_synced"` sincronizado 1:1 con el `T_POP (2620 ms)` de `button_morph` (+100 ms de compensación de tránsito WebSocket) para que ambos teléfonos exploten la palomita 3D, muestren **Fase 1** (`¡Vínculo creado!` / *Todo está listo para los dos*) y revelen **Fase 2** (`Ahora estás con` + primer nombre animado en `LiquidChromeText` + botón manual `Ir a nuestro espacio`) al unísono sobre `LiquidSilkBackground` fullscreen.
+- [x] **Rediseño de `PairingRitualScreen.tsx` y `CouplePairedCelebrationOverlay.tsx` + Resiliencia de Sesión:**
+  - `PairingRitualScreen.tsx`: coreografía de entrada desde el visor NFC → aterrizaje de la burbuja de corazón cromado 3D en `LiquidCrystalCard` (`Te vincularás con` + nombre cromado animado, cero badges) → morph inmediato desde el botón `"Aceptar y vincularnos"` (`button_morph`, sin delay de `mode="wait"`) hacia `PairingSuccessScene`, conservando bloqueo offline, idempotencia `clientMutationId`, manejo de `409 Conflict` y cero-leak.
+  - `CouplePairedCelebrationOverlay.tsx` + `RealtimeProvider.tsx` + `App.tsx`: host global persistente `<GlobalPairingCelebrationHost />` en raíz (funciona desde `/` y `/link/:identifier`), aislamiento estricto de `pairingCelebration` por `recipientUserId` + `dismissPairingCelebration()`, cierre automático de `PairingSettingsModal` al vincularse, y cancelación de `meQuery` en vuelo en `useAuth.ts` para evitar falsos `401` tras logout/registro.
+- [x] **Pruebas y Verificación Final:** Cobertura ampliada en `tests/frontend/onboarding.ui.test.tsx` (16/16 tests) y validación completa con `pnpm run lint`, `pnpm run build` y `pnpm exec vitest run tests/frontend/onboarding.ui.test.tsx` en verde.
+- *Commit sugerido:* `test(couple): cover Phase 4 pairing ritual, synced celebration, and update roadmap`

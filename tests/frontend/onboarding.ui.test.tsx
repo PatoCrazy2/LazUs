@@ -1,20 +1,25 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LiquidChromeHeartBubble } from '../../src/components/ui/LiquidChromeHeartBubble'
 import { LiquidChromeText } from '../../src/components/ui/LiquidChromeText'
 import {
   LiquidSilkBackdropHost,
   LiquidSilkBackground,
 } from '../../src/components/ui/LiquidSilkBackground'
+import { PairingSuccessScene } from '../../src/components/ui/PairingSuccessScene'
 import { AuthBurstHost } from '../../src/features/auth/components'
 import { authTransitionStore } from '../../src/features/auth/store/authTransition'
 import {
   AutoClaimSuccess,
   LinkStatusCard,
   NfcTapToPayRadar,
+  PairingRitualScreen,
   PostAuthOnboarding,
   SwipeToStartControl,
   ViscousGlitterCrown,
 } from '../../src/features/couple/components'
+import { CouplePairedCelebrationOverlay } from '../../src/features/realtime/components/CouplePairedCelebrationOverlay'
 import {
   COUPLE_CURRENT_QUERY_KEY,
   coupleCurrentQueryKey,
@@ -268,5 +273,103 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     expect(keyUserB).toEqual([...COUPLE_CURRENT_QUERY_KEY, 'user-b'])
     expect(keyUserA).not.toEqual(keyUserB)
     expect(coupleCurrentQueryKey(null)).toEqual(COUPLE_CURRENT_QUERY_KEY)
+  })
+})
+
+describe('Hito 8 Fase 4 - Direct Step 2 Radar, Liquid Chrome Heart Ritual & Phased Fullscreen Celebration', () => {
+  it('opens NfcTapToPayRadar directly in Paso 2 when initialNfcRadarOpen=true (zero double-click from AutoClaimSuccess)', () => {
+    const html = renderToStaticMarkup(
+      <PostAuthOnboarding
+        displayName="Sofía Núñez"
+        myTagsCount={1}
+        initialStep="step_partner"
+        initialNfcRadarOpen={true}
+        onOpenDigitalCode={() => {}}
+        onPostpone={() => {}}
+      />
+    )
+    expect(html).toContain('data-testid="nfc-tap-to-pay-radar"')
+    expect(html).toContain('Vincula con tu pareja')
+    expect(html).toContain('Acerca aquí su pulsera')
+    expect(html).not.toContain('Paso 2 de 2')
+  })
+
+  it('renders PairingRitualScreen with LiquidChromeHeartBubble, chrome partner first name, and no pill badges', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <PairingRitualScreen
+          identifier="TAG-PARTNER-01"
+          partnerName="Sofía Núñez"
+          skipIntro={true}
+          onSuccess={() => {}}
+          onCancel={() => {}}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(html).toContain('data-testid="pairing-ritual-screen"')
+    expect(html).toContain('data-stage="ready"')
+    expect(html).toContain('data-testid="liquid-chrome-heart-bubble"')
+    expect(html).toContain('data-testid="liquid-crystal-card-webgl"')
+    expect(html).toContain('Te vincularás con')
+    expect(html).toContain('Sofía')
+    expect(html).toContain('Aceptar y vincularnos')
+    expect(html).toContain('Ahora no, volver a mi espacio')
+    expect(html).not.toContain('Ritual de unión')
+    expect(html).not.toContain('¿Deseas vincularte con')
+  })
+
+  it('renders LiquidChromeHeartBubble and PairingSuccessScene Phase 2 with animated chrome name and manual CTA', () => {
+    const bubbleHtml = renderToStaticMarkup(<LiquidChromeHeartBubble size={92} />)
+    expect(bubbleHtml).toContain('data-testid="liquid-chrome-heart-bubble"')
+
+    const sceneHtml = renderToStaticMarkup(
+      <PairingSuccessScene
+        partnerFirstName="Emilio"
+        burstMode="button_morph"
+        burstAnchor={{ startCenterX: 195, startCenterY: 600, width: 300, height: 54 }}
+        skipBurst={true}
+        onContinue={() => {}}
+      />
+    )
+    expect(sceneHtml).toContain('data-testid="pairing-success-scene"')
+    expect(sceneHtml).toContain('data-stage="ready"')
+    expect(sceneHtml).toContain('Ahora estás con')
+    expect(sceneHtml).toContain('Emilio')
+    expect(sceneHtml).toContain(
+      'Su espacio privado ya está listo para sus retos diarios y recuerdos.'
+    )
+    expect(sceneHtml).toContain('Ir a nuestro espacio')
+  })
+
+  it('renders CouplePairedCelebrationOverlay interactively when active and inert when null', () => {
+    const idleHtml = renderToStaticMarkup(
+      <CouplePairedCelebrationOverlay celebration={null} />
+    )
+    expect(idleHtml).toContain('data-testid="couple-paired-celebration-overlay"')
+    expect(idleHtml).toContain('aria-live="assertive"')
+    expect(idleHtml).toContain('pointer-events-none')
+    expect(idleHtml).not.toContain('Ir a nuestro espacio')
+
+    const activeHtml = renderToStaticMarkup(
+      <CouplePairedCelebrationOverlay
+        celebration={{
+          id: 1,
+          coupleId: 'couple-123',
+          partnerDisplayName: 'Emilio García',
+          recipientUserId: 'user-a',
+        }}
+        skipBurst={true}
+        onDismiss={() => {}}
+      />
+    )
+    expect(activeHtml).toContain('pointer-events-auto')
+    expect(activeHtml).toContain('Ahora estás con')
+    expect(activeHtml).toContain('Emilio')
+    expect(activeHtml).toContain('Ir a nuestro espacio')
   })
 })

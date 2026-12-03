@@ -6,6 +6,8 @@
     --brand-pink: #ff62b0;
     --brand-magenta: #ff2e93;
     --brand-blush: #ffe4f2;
+    --brand-text: #1d0e1b;
+    --brand-text-muted: #351b30;
     --brand-ink: #18181b;
     --brand-muted: #71717a;
     --glass-surface: rgba(255, 255, 255, 0.72);
@@ -38,6 +40,16 @@
 
 @utility pr-safe {
   padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Native-like scroll containers without visible scrollbar chrome */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Scoped minimalist luxury typography (testing on Login before global rollout) */
@@ -206,17 +218,34 @@
   transform: scale(0.985);
 }
 
+.glass-chip {
+  background:
+    radial-gradient(95% 65% at 50% 4%, rgba(255, 255, 255, 0.36) 0%, rgba(255, 234, 246, 0.14) 55%, rgba(255, 206, 232, 0.18) 100%),
+    linear-gradient(180deg, rgba(255, 248, 252, 0.28) 0%, rgba(255, 214, 236, 0.12) 52%, rgba(255, 244, 250, 0.30) 100%);
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
+  backdrop-filter: blur(12px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.94),
+    inset 0 -2px 5px rgba(255, 255, 255, 0.86),
+    inset 1px 0 2.5px rgba(255, 255, 255, 0.62),
+    inset -1px 0 2.5px rgba(255, 255, 255, 0.62),
+    inset 0 0 8px rgba(255, 168, 216, 0.22),
+    0 8px 20px -10px rgba(154, 28, 96, 0.22);
+}
+
 .glass-input {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.78);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(234, 234, 234, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.7), 0 4px 14px -8px rgba(154, 28, 96, 0.14);
   transition: all 0.2s ease-in-out;
 }
 
 .glass-input:focus {
-  border-color: rgba(24, 24, 27, 0.4);
-  background-color: #ffffff;
+  border-color: rgba(255, 46, 147, 0.45);
+  background-color: rgba(255, 255, 255, 0.94);
   outline: none;
 }
 
@@ -286,6 +315,13 @@
   .ambient-flow-bottom,
   .mesh-glow {
     animation: none;
+  }
+  .liquid-crystal-pill,
+  .glass-input {
+    transition: none;
+  }
+  .liquid-crystal-pill:active {
+    transform: none;
   }
 }
 

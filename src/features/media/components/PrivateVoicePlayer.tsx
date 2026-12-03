@@ -1,5 +1,6 @@
 import { Mic, Pause, Play, RefreshCw } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { CrystalPillButton, GlassPanel } from '../../../components/ui'
 import { useSignedMediaUrl } from '../hooks/useSignedMediaUrl'
 
 interface PrivateVoicePlayerProps {
@@ -19,7 +20,7 @@ function formatSeconds(sec: number): string {
 export function PrivateVoicePlayer({
   mediaKey,
   durationSec,
-  accentColor = '#18181B',
+  accentColor = 'var(--brand-magenta)',
 }: PrivateVoicePlayerProps) {
   const { viewUrl, isLoading, error, refreshUrl } = useSignedMediaUrl(mediaKey)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -31,7 +32,7 @@ export function PrivateVoicePlayer({
   if (isLoading) {
     return (
       <div
-        className="w-full h-14 rounded-xl bg-zinc-100 animate-pulse border border-[#EAEAEA]"
+        className="w-full h-14 rounded-2xl bg-[var(--brand-blush)]/65 animate-pulse border border-white/80"
         aria-label="Cargando nota de voz privada"
       />
     )
@@ -39,23 +40,27 @@ export function PrivateVoicePlayer({
 
   if (error || !viewUrl) {
     return (
-      <div className="w-full rounded-xl border border-[#EAEAEA] bg-zinc-50 p-3 flex items-center justify-between gap-2 text-xs text-zinc-500">
+      <GlassPanel
+        variant="subtle"
+        radius={18}
+        padding="sm"
+        className="w-full flex items-center justify-between gap-2 text-xs font-ui-soft text-[var(--brand-text-muted)]"
+      >
         <div className="flex items-center gap-2">
-          <Mic className="w-4 h-4 text-zinc-400 shrink-0" />
+          <Mic className="w-4 h-4 text-[var(--brand-magenta)] shrink-0" />
           <span>No se pudo cargar la nota de voz</span>
         </div>
-        <button
-          type="button"
+        <CrystalPillButton
+          variant="compact"
           onClick={() => {
             setHasRetriedExpiredUrl(false)
             void refreshUrl()
           }}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#EAEAEA] bg-white text-[#18181B] font-medium hover:bg-zinc-50 cursor-pointer"
+          icon={<RefreshCw className="w-3 h-3" />}
         >
-          <RefreshCw className="w-3 h-3" />
-          <span>Reintentar</span>
-        </button>
-      </div>
+          Reintentar
+        </CrystalPillButton>
+      </GlassPanel>
     )
   }
 
@@ -79,7 +84,12 @@ export function PrivateVoicePlayer({
   const progressPct = total > 0 ? Math.min(100, (currentTime / total) * 100) : 0
 
   return (
-    <div className="rounded-xl border border-[#EAEAEA] bg-zinc-50/80 px-3.5 py-2.5 flex items-center gap-3">
+    <GlassPanel
+      variant="subtle"
+      radius={18}
+      padding="none"
+      className="px-3.5 py-2.5 flex items-center gap-3"
+    >
       <audio
         ref={audioRef}
         src={viewUrl}
@@ -110,7 +120,7 @@ export function PrivateVoicePlayer({
         onClick={() => void togglePlay()}
         aria-label={isPlaying ? 'Pausar nota de voz' : 'Reproducir nota de voz'}
         style={{ backgroundColor: accentColor }}
-        className="w-9 h-9 rounded-full text-white flex items-center justify-center shrink-0 hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+        className="w-9 h-9 rounded-full text-white flex items-center justify-center shrink-0 hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-xs"
       >
         {isPlaying ? (
           <Pause className="w-4 h-4 fill-white" />
@@ -120,17 +130,17 @@ export function PrivateVoicePlayer({
       </button>
 
       <div className="flex-1 min-w-0 space-y-1.5">
-        <div className="h-1.5 w-full rounded-full bg-zinc-200 overflow-hidden">
+        <div className="h-1.5 w-full rounded-full bg-white/75 border border-white/60 overflow-hidden">
           <div
             className="h-full rounded-full transition-all duration-150"
             style={{ width: `${progressPct}%`, backgroundColor: accentColor }}
           />
         </div>
-        <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
+        <div className="flex items-center justify-between text-[11px] font-mono text-[var(--brand-text-muted)]/80">
           <span>{formatSeconds(currentTime)}</span>
           <span>{formatSeconds(total)}</span>
         </div>
       </div>
-    </div>
+    </GlassPanel>
   )
 }

@@ -11,6 +11,7 @@ export interface PairingCelebration {
   id: number
   coupleId: string
   partnerDisplayName: string
+  recipientUserId?: string
 }
 
 export interface CoupleRealtimeContextValue {
@@ -18,6 +19,7 @@ export interface CoupleRealtimeContextValue {
   isPartnerOnline: boolean
   affectionPulse: AffectionPulse | null
   pairingCelebration: PairingCelebration | null
+  dismissPairingCelebration: () => void
 }
 
 export const DEFAULT_REALTIME_CONTEXT: CoupleRealtimeContextValue = {
@@ -25,6 +27,7 @@ export const DEFAULT_REALTIME_CONTEXT: CoupleRealtimeContextValue = {
   isPartnerOnline: false,
   affectionPulse: null,
   pairingCelebration: null,
+  dismissPairingCelebration: () => {},
 }
 
 export const CoupleRealtimeContext = createContext<CoupleRealtimeContextValue>(

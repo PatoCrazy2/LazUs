@@ -52,15 +52,15 @@ export function FloatingHeartBurst({ burstId, partnerName }: FloatingHeartBurstP
                   className="absolute top-2"
                   aria-hidden="true"
                 >
-                  <Heart className="w-5 h-5 text-[#FF5C7A] fill-[#FF5C7A]" />
+                  <Heart className="w-5 h-5 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
                 </motion.span>
               ))}
 
             <div className="relative flex items-center justify-center w-20 h-20 rounded-full bg-rose-50/95 border border-rose-200/80 shadow-lg shadow-rose-500/15 backdrop-blur-md">
-              <Heart className="w-10 h-10 text-[#FF5C7A] fill-[#FF5C7A]" />
+              <Heart className="w-10 h-10 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
             </div>
 
-            <div className="px-3.5 py-1.5 rounded-full bg-white/95 border border-[#EAEAEA] shadow-sm text-xs font-medium text-[#18181B]">
+            <div className="glass-chip px-3.5 py-1.5 rounded-full text-xs font-semibold font-ui-soft text-[var(--brand-text)]">
               {partnerName
                 ? `Toque enviado a ${partnerName} ❤️`
                 : 'Toque de afecto enviado ❤️'}

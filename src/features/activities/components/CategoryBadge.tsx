@@ -37,20 +37,13 @@ export function CategoryBadge({ category, occasion }: CategoryBadgeProps) {
 
   return (
     <div className="inline-flex items-center gap-2 flex-wrap">
-      <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border"
-        style={{
-          color: meta.color,
-          borderColor: `${meta.color}33`,
-          backgroundColor: `${meta.color}0D`,
-        }}
-      >
-        <Icon className="w-3.5 h-3.5" />
+      <span className="glass-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold font-ui-soft text-[var(--brand-text)]">
+        <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: meta.color }} />
         <span>{meta.label}</span>
       </span>
 
       {occasion === 'special_date' && (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-pink-50 text-pink-600 border border-pink-200">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--brand-blush)]/85 text-[var(--brand-magenta)] border border-white/85">
           Fecha especial
         </span>
       )}

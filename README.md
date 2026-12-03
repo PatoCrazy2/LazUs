@@ -184,6 +184,15 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 ---
 
+## 6e. Onboarding Post-Auth, Identidad Líquida y Ritual NFC (Hito 8)
+
+- **Primitivas Visuales Procedurales (`src/components/ui/`):** Fondo continuo WebGL `LiquidSilkBackdropHost` / `LiquidSilkBackground` sincronizado con `SILK_EPOCH_MS`, tarjetas `LiquidCrystalCard` con refracción óptica, tipografía 3D `LiquidChromeText` (`lazus-chrome-atlas.webp` con soporte completo para `Ñ`/`ñ` y acentos) y burbujas esculpidas con MatCap (`LiquidChromeBurstCanvas` y `LiquidChromeHeartBubble`).
+- **Transición Continua Auth $\rightarrow$ Onboarding:** `AuthSubmitMorph` contrae el botón en gota cromada 3D, asciende al centro con palomita en relieve y explota sobre el mismo fondo seda hacia `PostAuthOnboarding` (`SwipeToStartControl` WebGL y salto inteligente a Paso 1 o Paso 2 según `myTags`).
+- **Visor NFC Tap-to-Pay y Auto-Claim:** `NfcTapToPayRadar` y `ViscousGlitterCrown` con físicas por giroscopio (sin Web NFC API), `AutoClaimSuccess` con expansión continua del visor (`35dvh` $\rightarrow$ `100dvh`) y salto directo al visor de Paso 2 (`?openRadar=true`).
+- **Ritual de Unión y Celebración Sincronizada:** `PairingRitualScreen` recibe el visor expandido y deposita la burbuja cromada con corazón orgánico redondeado sobre `LiquidCrystalCard` (`Te vincularás con [Nombre]`). Al aceptar, `PairingSuccessScene` sincroniza la explosión `button_morph` con el overlay global `GlobalPairingCelebrationHost` / `CouplePairedCelebrationOverlay` (`center_check_synced`, aislado por `recipientUserId`) para mostrar juntos **`¡Vínculo creado!`** y **`Ahora estás con [Nombre]`**.
+
+---
+
 ## 7. Tests Automatizados y Calidad de Código
 
 El proyecto cuenta con una suite completa de pruebas unitarias, de integración, middleware y seguridad ejecutadas secuencialmente (`fileParallelism: false`) para garantizar aislamiento por `TRUNCATE` *(nota: `pnpm test` limpia las tablas de usuario/pareja en la BD local; para probar resiliencia offline con recarga de página usa `pnpm run build && pnpm run preview`)*:
@@ -222,6 +231,7 @@ pnpm run build
   - `tests/api/realtime.activities-events.test.ts`: Emisión de `partner_submission_completed`, `activity_ready_to_reveal` y `affection_received` sin duplicados por idempotencia.
   - `tests/api/realtime.couple-pairing.test.ts`: Emisión de `couple_paired` al vincular con pulsera NFC o código `LZ-XXXX`.
   - `tests/frontend/realtime.client.test.ts`: Backoff exponencial, `visibilitychange`/`online`, invalidación TanStack Query y vibración háptica.
+  - `tests/frontend/onboarding.ui.test.tsx`: Continuidad de `LiquidSilkBackdropHost`, `SwipeToStartControl`, `AutoClaimSuccess`, `LinkStatusCard`, `NfcTapToPayRadar`, `PairingRitualScreen`, `PairingSuccessScene` y `CouplePairedCelebrationOverlay`.
   - `tests/api/couple.pairing.test.ts`: Auto-discovery JIT, auto-claim de pulsera, reconocimiento propio, vinculación atómica, idempotencia, rechazo de autovinculación, conflictos concurrentes 409, invitaciones digitales `LZ-XXXX` y aislamiento de BD.
   - `tests/api/auth.email.test.ts`: Register, login, concurrencia (409 Conflict), logout y endpoint `GET /me`.
   - `tests/api/auth.takeover.test.ts`: Neutralización atómica de squatting y revocación de sesiones (Caso B).
@@ -263,6 +273,7 @@ LazUs/
 │
 ├── src/                        # Frontend PWA (React + Vite)
 │   ├── sw.ts                   # Service Worker tipado (Workbox injectManifest + Web Push)
+│   ├── components/ui/          # Primitivas WebGL/Canvas (LiquidSilk, LiquidCrystalCard, LiquidChrome, PairingSuccessScene)
 │   ├── db/                     # Dexie.js local y motor Outbox con Dead-Letter Queue
 │   ├── features/               # Slices modulares de frontend
 │   │   ├── auth/               # api, store offline en Dexie, hook useAuth y componentes UI
