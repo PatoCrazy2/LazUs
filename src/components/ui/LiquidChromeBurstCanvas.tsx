@@ -9,6 +9,12 @@ export interface LiquidChromeAnchor {
   height: number
 }
 
+export interface LiquidChromeDockTarget {
+  x: number
+  y: number
+  radius: number
+}
+
 export interface LiquidChromeBurstCanvasProps {
   anchor: LiquidChromeAnchor
   /**
@@ -16,8 +22,15 @@ export interface LiquidChromeBurstCanvasProps {
    * or `'center_heart'` (Paso 2 partner pairing ritual with organic LazUs heart).
    */
   mode?: 'button_morph' | 'center_check' | 'center_heart'
-  /** Fired at the exact T_POP frame so the next screen can mount beneath the evaporating chrome mist. */
+  /**
+   * Optional dock-target getter: when provided, the bubble does NOT pop—instead it glides smoothly
+   * from viewport center into the target slot `(x, y, radius)` and cross-fades cleanly into the resting bubble.
+   */
+  getDockTarget?: () => LiquidChromeDockTarget | null
+  /** Fired at the exact T_POP (or dock-start) frame so the next screen can mount beneath the bubble. */
   onPopStart?: () => void
+  /** Fired right when the bubble arrives at its dock target so the resting DOM bubble can reveal. */
+  onDockArrive?: () => void
   onBurstComplete: () => void
   onFallback?: () => void
 }
@@ -36,6 +49,8 @@ const T_HOLD_END = 2520 // 420ms living liquid-mercury hold so checkmark is clea
 const T_POP = 2620 // Subtle +7% thin-film soap inhalation -> POP!
 const T_FILM_GONE = 2765 // 145ms crisp soap-film capillary unzip across the medallion
 const T_END = 2900 // Sparkling chrome-prism micro-mist finishes evaporating cleanly
+const T_DOCK_END = T_HOLD_END + 640 // Smooth glide from center into resting card slot
+const T_DOCK_FADE_END = T_DOCK_END + 140 // Seamless cross-fade into resting LiquidChromeHeartBubble
 
 interface CachedChromeImages {
   buttonImg: HTMLImageElement | null
@@ -536,18 +551,30 @@ function spawnSoapBubbleMist(cx: number, cy: number, rimRadius: number): MistPar
 export function LiquidChromeBurstCanvas({
   anchor,
   mode = 'button_morph',
+  getDockTarget,
   onPopStart,
+  onDockArrive,
   onBurstComplete,
   onFallback,
 }: LiquidChromeBurstCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const getDockTargetRef = useRef(getDockTarget)
   const onPopStartRef = useRef(onPopStart)
+  const onDockArriveRef = useRef(onDockArrive)
   const onCompleteRef = useRef(onBurstComplete)
   const onFallbackRef = useRef(onFallback)
 
   useEffect(() => {
+    getDockTargetRef.current = getDockTarget
+  }, [getDockTarget])
+
+  useEffect(() => {
     onPopStartRef.current = onPopStart
   }, [onPopStart])
+
+  useEffect(() => {
+    onDockArriveRef.current = onDockArrive
+  }, [onDockArrive])
 
   useEffect(() => {
     onCompleteRef.current = onBurstComplete
@@ -695,6 +722,7 @@ export function LiquidChromeBurstCanvas({
     const mistData = new Float32Array(MIST_COUNT * 4)
     let mistParticles: MistParticle[] = []
     let hasPopped = false
+    let hasDocked = false
     let hasCompleted = false
     let rafId = 0
 
@@ -804,7 +832,7 @@ export function LiquidChromeBurstCanvas({
           stretchX = 1.0 - flightBell * 0.055
         }
       } else if (elapsed < T_HOLD_END) {
-        // BEAT 3 (1750 -> 2500ms): Living molten medallion while 3D chrome checkmark is sculpted & held
+        // BEAT 3 (1750 -> 2500ms): Living molten medallion while 3D chrome glyph is sculpted & held
         const uHold = clamp01((elapsed - T_RISE_END) / (T_HOLD_END - T_RISE_END))
         // Subtle viscous settle oscillation after arriving at center
         const settle = Math.exp(-uHold * 3.8) * Math.sin(uHold * Math.PI * 2.5) * 0.032
@@ -813,6 +841,39 @@ export function LiquidChromeBurstCanvas({
         baseR = medallionR + Math.sin(uHold * Math.PI) * 1.8
         rimWaveAmp = 1.0
         internalWaveAmp = 0.90
+      } else if (getDockTargetRef.current) {
+        // DOCK MODE: Instead of popping, glide smoothly from center into the resting card slot
+        if (!hasPopped) {
+          hasPopped = true
+          onPopStartRef.current?.()
+        }
+
+        const dockTarget = getDockTargetRef.current() ?? {
+          x: targetX,
+          y: Math.max(120, targetY - 120),
+          radius: 40,
+        }
+        const dockU = easeInOutQuint(clamp01((elapsed - T_HOLD_END) / (T_DOCK_END - T_HOLD_END)))
+
+        heroX = targetX + (dockTarget.x - targetX) * dockU
+        heroY = targetY + (dockTarget.y - targetY) * dockU
+        baseR = medallionR + (dockTarget.radius - medallionR) * dockU
+        rimWaveAmp = 1.0 + (0.62 - 1.0) * dockU
+        internalWaveAmp = 0.85 * (1.0 - dockU)
+
+        // Gentle vertical elongation mid-flight that relaxes on arrival
+        const flightBell = Math.sin(dockU * Math.PI)
+        stretchY = 1.0 + flightBell * 0.06
+        stretchX = 1.0 - flightBell * 0.035
+
+        if (elapsed >= T_DOCK_END) {
+          if (!hasDocked) {
+            hasDocked = true
+            onDockArriveRef.current?.()
+          }
+          const fadeU = smoothstep01((elapsed - T_DOCK_END) / (T_DOCK_FADE_END - T_DOCK_END))
+          heroAlpha = 1.0 - fadeU
+        }
       } else if (elapsed < T_POP) {
         // BEAT 4a (2500 -> 2600ms): Subtle +7% soap-bubble thin-film inhalation right before POP
         const uInhale = smoothstep01((elapsed - T_HOLD_END) / (T_POP - T_HOLD_END))
@@ -883,8 +944,8 @@ export function LiquidChromeBurstCanvas({
         )
         // Slight delay on sharpening so Frame 04 clearly shows the bulge beneath the molten skin first
         checkSharp = smoothstep01((elapsed - (T_CHECK_START + 75)) / (T_CHECK_SCULPTED - T_CHECK_START))
-        if (elapsed >= T_HOLD_END) {
-          // Gently relax ridge height during thin-film soap swell & pop
+        if (elapsed >= T_HOLD_END && !getDockTargetRef.current) {
+          // Gently relax ridge height during thin-film soap swell & pop (keep crisp in dock mode)
           const relax = smoothstep01((elapsed - T_HOLD_END) / 140)
           checkSharp *= 1.0 - relax * 0.45
         }
@@ -917,7 +978,8 @@ export function LiquidChromeBurstCanvas({
 
       gl.drawArrays(gl.TRIANGLES, 0, 6)
 
-      if (elapsed >= T_END) {
+      const endTime = getDockTargetRef.current ? T_DOCK_FADE_END : T_END
+      if (elapsed >= endTime) {
         finishOnce()
         return
       }

@@ -81,15 +81,18 @@ export function PairingRitualScreen({
     skipIntro ? 'ready' : 'visor'
   )
   const [burstMounted, setBurstMounted] = useState(false)
+  const [isBubbleDocked, setIsBubbleDocked] = useState(skipIntro)
 
   const boxRectRef = useRef<VisorBoxRect | null>(
     typeof window !== 'undefined'
       ? computeTopVisorRect(window.innerWidth, window.innerHeight)
       : { x: 6, y: 4, width: 378, height: 280, radius: 34 }
   )
+  const bubbleSlotRef = useRef<HTMLDivElement | null>(null)
   const successTimerRef = useRef<number | null>(null)
 
   const effectiveStage = shouldReduceMotion || skipIntro ? 'ready' : introStage
+  const showRestingBubble = shouldReduceMotion || skipIntro || isBubbleDocked
 
   const centerAnchor = useMemo<LiquidChromeAnchor>(() => {
     const w = typeof window !== 'undefined' ? window.innerWidth : 390
@@ -177,15 +180,33 @@ export function PairingRitualScreen({
     }
   }, [shouldReduceMotion, skipIntro])
 
+  const getDockTarget = useCallback(() => {
+    const el = bubbleSlotRef.current
+    if (!el) return null
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    return {
+      x: rect.left + rect.width * 0.5,
+      y: rect.top + rect.height * 0.5,
+      radius: rect.width * 0.435,
+    }
+  }, [])
+
   const handlePopStart = useCallback(() => {
     setIntroStage('ready')
   }, [])
 
+  const handleDockArrive = useCallback(() => {
+    setIsBubbleDocked(true)
+  }, [])
+
   const handleBurstComplete = useCallback(() => {
+    setIsBubbleDocked(true)
     setBurstMounted(false)
   }, [])
 
   const handleBurstFallback = useCallback(() => {
+    setIsBubbleDocked(true)
     setBurstMounted(false)
     setIntroStage('ready')
   }, [])
@@ -260,12 +281,14 @@ export function PairingRitualScreen({
         </div>
       )}
 
-      {/* 3D sculpted liquid-chrome organic heart bubble & soap-bubble pop */}
+      {/* 3D sculpted liquid-chrome organic heart bubble gliding seamlessly into its card slot */}
       {burstMounted && !shouldReduceMotion && (
         <LiquidChromeBurstCanvas
           anchor={centerAnchor}
           mode="center_heart"
+          getDockTarget={getDockTarget}
           onPopStart={handlePopStart}
+          onDockArrive={handleDockArrive}
           onBurstComplete={handleBurstComplete}
           onFallback={handleBurstFallback}
         />
@@ -302,7 +325,7 @@ export function PairingRitualScreen({
                     </p>
 
                     <p className="font-brand-tagline text-[19px] font-semibold tracking-[-0.015em] text-[#1D0E1B]/85">
-                      ¡Ahora estás con
+                      Ahora estás con
                     </p>
 
                     <motion.h1
@@ -331,11 +354,11 @@ export function PairingRitualScreen({
         ) : effectiveStage === 'ready' ? (
           <motion.main
             key="pairing-confirmation"
-            initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.94, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
+            initial={shouldReduceMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
             exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -12 }}
             transition={
-              shouldReduceMotion ? { duration: 0 } : { duration: 0.44, ease: EASE_SILK }
+              shouldReduceMotion ? { duration: 0 } : { duration: 0.48, ease: EASE_SILK }
             }
             className="relative z-20 w-full max-w-[390px] mx-auto min-h-[100dvh] flex flex-col justify-between px-5 py-8 pt-safe pb-safe"
           >
@@ -351,15 +374,18 @@ export function PairingRitualScreen({
             <section className="flex-1 flex flex-col justify-center py-6">
               <LiquidCrystalCard radius={34} className="my-auto px-6 py-8 text-center">
                 <div className="space-y-5">
-                  <LiquidChromeHeartBubble size={92} />
+                  <div
+                    ref={bubbleSlotRef}
+                    className={`w-[92px] h-[92px] mx-auto flex items-center justify-center transition-opacity duration-150 ${
+                      showRestingBubble ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  >
+                    <LiquidChromeHeartBubble size={92} />
+                  </div>
 
                   <div className="space-y-2">
-                    <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
-                      Ritual de unión
-                    </p>
-
                     <p className="font-brand-tagline text-[19px] font-semibold tracking-[-0.015em] text-[#1D0E1B]/88">
-                      ¿Deseas vincularte con
+                      Te vincularás con
                     </p>
 
                     <motion.h1

@@ -90,7 +90,7 @@ export function CouplePairedCelebrationOverlay({
                     </p>
 
                     <p className="font-brand-tagline text-[18px] font-semibold tracking-[-0.015em] text-[#1D0E1B]/88">
-                      ¡Ya estás con
+                      Ya estás con
                     </p>
 
                     <motion.h2
