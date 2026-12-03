@@ -40,7 +40,7 @@ export function AffectionHeartOverlay({ pulse, partnerName }: AffectionHeartOver
               <Heart className="w-10 h-10 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
             </div>
 
-            <div className="px-3.5 py-1.5 rounded-full bg-white/95 border border-[#EAEAEA] shadow-sm text-xs font-medium text-[#18181B]">
+            <div className="glass-chip px-3.5 py-1.5 rounded-full text-xs font-semibold font-ui-soft text-[var(--brand-text)]">
               {partnerName ? `${partnerName} te envió un toque` : 'Tu pareja te envió un toque'}
             </div>
           </motion.div>

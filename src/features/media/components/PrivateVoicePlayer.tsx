@@ -20,7 +20,7 @@ function formatSeconds(sec: number): string {
 export function PrivateVoicePlayer({
   mediaKey,
   durationSec,
-  accentColor = '#18181B',
+  accentColor = 'var(--brand-magenta)',
 }: PrivateVoicePlayerProps) {
   const { viewUrl, isLoading, error, refreshUrl } = useSignedMediaUrl(mediaKey)
   const audioRef = useRef<HTMLAudioElement | null>(null)

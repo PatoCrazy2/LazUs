@@ -298,5 +298,12 @@
   .mesh-glow {
     animation: none;
   }
+  .liquid-crystal-pill,
+  .glass-input {
+    transition: none;
+  }
+  .liquid-crystal-pill:active {
+    transform: none;
+  }
 }
 
