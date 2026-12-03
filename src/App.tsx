@@ -2,23 +2,23 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import { RouterProvider, useNavigate } from '@tanstack/react-router'
 import { Bell, KeyRound, LogOut, Sparkles, User, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
+import lazusWordmark from './assets/lazus-wordmark.webp'
 import {
+  ChromeButton,
+  CrystalIconButton,
+  GlassPanel,
   LiquidSilkBackdropHost,
   LiquidSilkBackground,
-} from './components/ui/LiquidSilkBackground'
+} from './components/ui'
 import { ActivityHistoryList, TodayActivityCard } from './features/activities/components'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
-import {
-  AmbientRibbons,
-  AuthBurstHost,
-  UnverifiedEmailBanner,
-} from './features/auth/components'
+import { AuthBurstHost, UnverifiedEmailBanner } from './features/auth/components'
 import { useAuth } from './features/auth/hooks/useAuth'
 import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
 import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCouple'
-import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
 import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
 import { MomentsGallery } from './features/media'
 import {
@@ -154,25 +154,28 @@ function PairedDashboardContent({
   }
 
   return (
-    <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FFFFFF] text-[#18181B] pt-safe pb-safe">
-      <AmbientRibbons />
+    <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[var(--brand-text)] pt-safe pb-safe">
+      <LiquidSilkBackground />
       <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
       <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
 
       {/* Top Banner if email is not yet verified */}
       <UnverifiedEmailBanner />
 
-      <header className="w-full max-w-md mx-auto flex justify-between items-center px-5 py-4 border-b border-[#EAEAEA] text-xs text-zinc-500 relative z-10 bg-white/80 backdrop-blur-md">
-        <span className="font-semibold tracking-wider text-[#18181B] flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4 text-[var(--brand-magenta)]" /> LazUs
-        </span>
+      <header className="w-full max-w-md mx-auto flex justify-between items-center px-5 py-3.5 border-b border-white/70 text-xs text-[var(--brand-text-muted)] relative z-10 bg-white/55 backdrop-blur-md">
+        <img
+          src={lazusWordmark}
+          alt="LazUs"
+          decoding="async"
+          className="h-[26px] w-auto object-contain opacity-95 drop-shadow-[0_4px_10px_rgba(24,24,27,0.12)] select-none"
+        />
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <CrystalIconButton
+            size="sm"
             onClick={() => setIsPushModalOpen(true)}
             aria-label="Configurar notificaciones privadas"
-            className="relative p-2 rounded-lg bg-white hover:bg-zinc-50 text-zinc-600 hover:text-[#18181B] transition-colors cursor-pointer border border-[#EAEAEA]"
+            className="relative"
             title="Avisos Privados"
           >
             <Bell className="w-4 h-4" />
@@ -188,45 +191,50 @@ function PairedDashboardContent({
                 className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--brand-magenta)]"
               />
             )}
-          </button>
+          </CrystalIconButton>
 
-          <button
-            type="button"
+          <CrystalIconButton
+            size="sm"
             onClick={() => setIsPairingModalOpen(true)}
             aria-label="Vincular pareja o ver código"
-            className="p-2 rounded-lg bg-white hover:bg-zinc-50 text-zinc-600 hover:text-[#18181B] transition-colors cursor-pointer border border-[#EAEAEA]"
             title="Vincular Pareja"
           >
             <KeyRound className="w-4 h-4" />
-          </button>
+          </CrystalIconButton>
 
-          <button
-            type="button"
+          <CrystalIconButton
+            size="sm"
             onClick={() => void logout()}
             disabled={isLoggingOut}
             aria-label="Cerrar sesión"
-            className="p-2 rounded-lg bg-white hover:bg-zinc-50 text-zinc-600 hover:text-rose-600 transition-colors cursor-pointer border border-[#EAEAEA]"
+            className="hover:text-rose-600"
           >
             <LogOut className="w-4 h-4" />
-          </button>
+          </CrystalIconButton>
         </div>
       </header>
 
       <main className="relative z-10 flex flex-col items-center gap-6 px-5 py-6 max-w-md mx-auto w-full flex-1">
         {/* Saludo y estado de pareja */}
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#EAEAEA] text-xs text-zinc-600">
+          <div className="glass-chip flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-[var(--brand-text-muted)] font-ui-soft">
             <User className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
             <span>
-              Hola, <strong className="text-[#18181B] font-medium">{user?.displayName || 'Amor'}</strong>
+              Hola,{' '}
+              <strong className="text-[var(--brand-text)] font-semibold">
+                {user?.displayName || 'Amor'}
+              </strong>
             </span>
           </div>
 
           {partner ? (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#EAEAEA] text-xs text-zinc-600">
+            <div className="glass-chip flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-[var(--brand-text-muted)] font-ui-soft">
               <Users className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
               <span>
-                Con <strong className="text-[#18181B] font-medium">{partner.display_name}</strong>
+                Con{' '}
+                <strong className="text-[var(--brand-text)] font-semibold">
+                  {partner.display_name}
+                </strong>
               </span>
               <PartnerPresenceBadge isOnline={isPartnerOnline} />
             </div>
@@ -234,7 +242,7 @@ function PairedDashboardContent({
             <button
               type="button"
               onClick={() => setIsPairingModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-xs text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+              className="glass-chip flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-[var(--brand-magenta)] hover:brightness-105 transition-all cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Sin vincular • Toca aquí</span>
@@ -260,25 +268,21 @@ function PairedDashboardContent({
             <ActivityHistoryList />
           </div>
         ) : (
-          <div className="w-full rounded-2xl border border-[#EAEAEA] bg-white p-6 text-center space-y-4 my-auto">
-            <div className="space-y-1.5">
-              <h1 className="text-xl font-bold tracking-tight text-[#18181B]">
+          <GlassPanel radius={32} padding="lg" className="w-full text-center space-y-5 my-auto">
+            <div className="space-y-2">
+              <h1 className="font-brand-tagline text-[22px] font-bold tracking-[-0.02em] text-[var(--brand-text)]">
                 Vincula tu espacio compartido
               </h1>
-              <p className="text-sm text-zinc-500">
+              <p className="font-ui-soft text-sm leading-relaxed text-[var(--brand-text-muted)]/85">
                 Acerca tu móvil a la pulsera NFC de tu pareja o genera un código digital para
                 desbloquear las actividades diarias.
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsPairingModalOpen(true)}
-              className="w-full py-3 rounded-xl bg-[#18181B] text-white text-sm font-medium hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
+            <ChromeButton onClick={() => setIsPairingModalOpen(true)}>
               Vincular pareja ahora
-            </button>
-          </div>
+            </ChromeButton>
+          </GlassPanel>
         )}
       </main>
 
