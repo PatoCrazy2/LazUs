@@ -8,7 +8,6 @@ import {
 import { type TapIntent, TapIntentSchema } from '../shared'
 import {
   AuthLayout,
-  AuthSplash,
   ForgotPasswordModal,
   LoginForm,
   RegisterForm,
@@ -23,12 +22,15 @@ export interface RouterContext {
   auth: AuthContextValue
 }
 
-// 1. Root Route: Conditionally renders <AuthSplash /> during initial resolution (0 flickers)
+// 1. Root Route: Instant-On rendering (no double splash on /login or guest routes)
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: function RootComponent() {
     const context = rootRoute.useRouteContext()
-    if (!context.auth?.hasResolvedInitialAuth) {
-      return <AuthSplash />
+    const isRootDashboard =
+      typeof window !== 'undefined' && window.location.pathname === '/'
+
+    if (isRootDashboard && !context.auth?.hasResolvedInitialAuth) {
+      return <div className="min-h-[100dvh] bg-white" aria-busy="true" />
     }
     return <Outlet />
   },
@@ -46,6 +48,8 @@ const guestLayoutRoute = createRoute({
   beforeLoad: ({ context, search }) => {
     // Invariant 1.1: Do not prematurely redirect during initial hydration
     if (!context.auth.hasResolvedInitialAuth) return
+    // Hold redirect while login/register liquid morph -> rising check bubble -> burst runs
+    if (context.auth.isAuthTransitioning) return
     if (context.auth.isAuthenticated) {
       const destination = (search as { redirect?: string })?.redirect
       if (destination && destination.startsWith('/')) {
@@ -131,13 +135,31 @@ export const tapRoute = createRoute({
 })
 
 // 6. Authenticated Route: Guarded couple space
+export type AuthenticatedOnboardingStep = 'step_bracelet' | 'step_partner'
+
 export const authenticatedRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  validateSearch: (search: Record<string, unknown>): { tapIntent?: TapIntent } => {
+  validateSearch: (
+    search: Record<string, unknown>
+  ): {
+    tapIntent?: TapIntent
+    onboardingStep?: AuthenticatedOnboardingStep
+    openCode?: boolean
+    postpone?: boolean
+  } => {
     const parsed = TapIntentSchema.safeParse(search.tapIntent)
+    const onboardingStep =
+      search.onboardingStep === 'step_bracelet' || search.onboardingStep === 'step_partner'
+        ? search.onboardingStep
+        : undefined
+    const openCode = search.openCode === true || search.openCode === 'true' ? true : undefined
+    const postpone = search.postpone === true || search.postpone === 'true' ? true : undefined
     return {
       tapIntent: parsed.success ? parsed.data : undefined,
+      onboardingStep,
+      openCode,
+      postpone,
     }
   },
   beforeLoad: ({ context }) => {

@@ -2,7 +2,7 @@
 
 > **Hoja de Ruta Oficial y Criterios de Aceptación por Hitos**  
 > Workspace: `LazUs`  
-> Última actualización: Septiembre 2026
+> Última actualización: Noviembre 2026
 
 ---
 
@@ -29,6 +29,7 @@
 [x] Hito 5: Rutas NFC y Toque de Afecto Háptico (feature/nfc)
 [x] Hito 6: Almacenamiento en R2 y Collage Semanal (feature/media)
 [x] Hito 7: Notificaciones Web Push (feature/notifications)
+[ ] Hito 8: Onboarding Post-Auth y Ritual NFC (feature/auth + feature/couple)
 ```
 
 ---
@@ -193,3 +194,55 @@
 - [x] **Disparadores de Push (Zero-Leak Estricto):**
   - Notificación inmediata al recibir un toque de afecto (*"❤️ [Nombre] te envió un toque"*), protegida contra replays de idempotencia.
   - Notificación de dinamización diaria (*"✨ [Nombre] ya respondió al reto de hoy. ¡Descubre qué dijo!"* al responder primero y *"🎉 ¡Ambos respondieron hoy! Toca para revelar"* al completarse), validada por contrato `SafePushPayloadSchema.strict()` sin filtrar respuestas ni medios.
+
+---
+
+### [⏳] Hito 8: Onboarding Post-Auth, Transiciones Líquidas y Ritual NFC (`feature/auth` + `feature/couple`)
+
+**Objetivo:** Crear una experiencia post-autenticación continua, inmersiva y emocional sobre el fondo líquido (`AuthLiquidBackground`), guiando desde la animación de éxito del botón de acceso hasta la vinculación física de la pulsera propia y la unión con la pareja con la nueva identidad visual de LazUs.
+
+#### Reglas de Negocio y Flujo Acordadas
+- **Animación de acceso universal:** Al iniciar sesión o crear cuenta (`LoginForm` / `RegisterForm`), el botón muestra estado de carga tipo splash líquido y, al autenticar con éxito, se transforma en una burbuja circular con palomita (`Check`), sube al centro de la pantalla y explota sobre el mismo `AuthLiquidBackground`.
+- **Activación condicional del Onboarding:**
+  - Si el usuario **ya tiene pareja vinculada** (`Boolean(partner)`): tras la explosión de la burbuja entra directo al Dashboard compartido (`/`).
+  - Si el usuario **aún no tiene pareja** (`!partner`, incluyendo retorno desde **Google OAuth**): aterriza sin cortes de fondo en **Bienvenida + Deslizar para comenzar**.
+  - Si el usuario ya registró su pulsera previamente (`myTags.length > 0` y `!partner`), al deslizar salta directo a **"Vincula con tu pareja"**.
+- **Compatibilidad NFC iOS/Android + Respaldo Discreto:** Cero dependencia de Web NFC API (`GEMINI.md` #7); la animación tipo *Mercado Libre Tap-to-Pay* guía al usuario a acercar el teléfono a la pulsera para que el SO abra `/tap/:tagId` o `/link/:identifier`, manteniendo debajo un enlace secundario discreto (*"Usar código digital / Hacerlo después"*) para parejas a distancia o pruebas sin NFC físico.
+
+#### ✅ Fase 1: Animación del Botón de Auth (Splash en botón $\rightarrow$ Burbuja con Check $\rightarrow$ Centro $\rightarrow$ Explosión) (COMPLETADA)
+- [x] **Coordinación de Transición Auth/Router (`authTransition.ts`, `useAuth.ts`, `router.tsx`, `App.tsx`):** Bloqueo compartido vía `useSyncExternalStore` con failsafe de 6s que evita que `guestLayoutRoute.beforeLoad` corte la animación tras `200 OK`, manteniendo persistencia inmediata en Dexie (`authStore.saveProfile`) y redirecciones `?redirect=`.
+- [x] **Coreografía del Botón (`AuthSubmitMorph.tsx`, `LiquidChromeBurstCanvas.tsx`, `LoginForm.tsx`, `RegisterForm.tsx`):**
+  - Motor WebGL escultórico 3D en tiempo real a pantalla completa (`100vw × 100dvh`) basado en *heightfield* continuo $C^\infty$ + *MatCap* esférico real de estudio (`lazus-chrome-matcap.png`) y *handoff* exacto en `t = 0` desde `lazus-chrome-button.webp` (acabado espejo negro-obsidiana y azul hielo 100% fiel al arte del proyecto, cero corrosión y cero borde de moneda).
+  - Estado de carga estilo splash fluido + barra líquida dentro de la cápsula `lazus-chrome-button.webp` (con visibilidad mínima de 400 ms).
+  - Coreografía pausada de ~2.9 s al completar login/registro: desvanecimiento del formulario, contracción lenta y viscosa en su sitio hacia gota asimétrica viva (`0–1100 ms`, fiel a los cuadros 01–02 del Storyboard), ascenso orgánico al centro (`1100–1780 ms`), esculpido en relieve 3D real de la palomita cromada con surco cóncavo obsidiana y borde ondulado vivo (`1660–2520 ms`, cuadros 04–07) y explosión limpia tipo pompa de jabón con labio capilar irisado y micro-rocío cromado sobre `AuthLiquidBackground` (con fallback accesible para `prefers-reduced-motion` o sin WebGL).
+- [x] **Validación:** `pnpm run build`, `pnpm run lint` y `pnpm test` (37/37 suites, 174 tests) en verde.
+- *Commit sugerido:* `feat(auth): add liquid button morph, rising check bubble, and burst transition`
+
+#### ✅ Fase 2: Bienvenida + "Deslizar a la derecha para comenzar" e Integración Google OAuth (COMPLETADA)
+- [x] **Primitivas Visuales Compartidas (`src/components/ui/`, `src/lib/`):**
+  - Promoción de `LiquidSilkBackground` y `LiquidSilkBackdropHost` con reloj de ondas continuo (`SILK_EPOCH_MS`) y ventana de gracia de `220 ms` (`liquidSilkBackdropStore.ts`) para transicionar sin saltos ni reinicios desde Login $\rightarrow$ Explosión $\rightarrow$ Onboarding.
+  - Atlas 3D cromado nativo de LazUs (`lazus-chrome-atlas.webp`, 80 glifos en `chromeAtlasMetrics.json` generados vía `scripts/build-chrome-atlas.mjs`) y compositor `chromeAtlasComposer.ts` para `LiquidChromeText` a 0 ms CPU con soporte completo de `Ñ`/`ñ`, vocales acentuadas nativas (`á é í ó ú ü`), composición diagonal en mayúsculas (`Á É Í Ó Ú Ü`), escalado responsivo y fallback accesible.
+- [x] **Orquestador de Onboarding (`PostAuthOnboarding` en `src/features/couple/components/`):** Montado en `/` (`src/App.tsx`) sobre `LiquidSilkBackdropHost` continuo cuando el usuario autenticado no tiene pareja (`!partner`, con prefetch de `['couple', 'current']` y precarga del atlas al recibir `200 OK`), relevo exacto en `T_POP` mediante `AuthBurstHost` para que el nombre 3D brote desde el centro de la explosión seguido de *fade-in* escalonado (`Hola,` + wordmark $\rightarrow$ subtítulo $\rightarrow$ swipe), cubriendo tanto Email/Password como el retorno de **Google OAuth**.
+- [x] **Pantalla de Bienvenida + Swipe-to-Start (`SwipeToStartControl.tsx` + `LiquidSwipeCanvas.tsx`):**
+  - Saludo cálido neutro (`"Hola,"`) + primer nombre protagonista en metal líquido 3D nativo de LazUs sobre el fondo líquido continuo (pantalla limpia sin enlace de posponer en la bienvenida).
+  - Control interactivo **"Desliza para comenzar"** en WebGL 3D con bisel cromado espejo y canal interior de cristal líquido rosa translúcido (`#FF9ED2`) + relleno continuo de mercurio líquido unido mediante *metaball* (`smin`) a la burbuja viva del tirador, estiramiento viscoso y *slosh* en rebote elástico (`drag="x"` con Framer Motion, umbral 78%), mini-pop de pompa de jabón al confirmar (~470 ms), háptica protegida por `userActivation`, soporte por teclado/clic (`Enter`/`Space`/`ArrowRight`), `prefers-reduced-motion` y fallback sin WebGL.
+  - Salto inteligente: hacia Paso 1 (*"Vincula tu pulsera"*) si `myTags.length === 0`, o directo a Paso 2 (*"Vincula con tu pareja"*) si `myTags.length > 0`, con enlace discreto para posponer/código digital en la segunda vista.
+- [x] **Validación:** `pnpm run lint` (`0 errors`), `pnpm run build` y suites frontend/unit (`onboarding.ui.test.tsx`, `liquid-chrome-text.test.tsx`, `auth.ui.test.ts` y 21 suites unit/frontend, 125 tests) en verde.
+- *Commit sugerido:* `test(couple): verify Phase 2 chrome alphabet onboarding and update roadmap`
+
+#### ✅ Fase 3: Paso 1 ("Vincula tu pulsera" + Visor Tap-to-Pay), Fondo Silk Procedural y Refinamiento de `AutoClaimSuccess` (COMPLETADA)
+- [x] **Pantalla "Vincula tu pulsera" (`PostAuthOnboarding.tsx`):** Tarjeta de cristal líquido sobre `LiquidSilkBackground` continuo, botón protagonista **"Vincular pulsera"**, botón secundario **"Conseguir pulsera"** (`VITE_BRACELET_STORE_URL`, reservando códigos `LZ-XXXXXX` para el Paso 2) y enlace discreto *"Hacerlo después"*.
+- [x] **Visor NFC Tap-to-Pay (`NfcTapToPayRadar.tsx` + `ViscousGlitterCrown.tsx`):** Dimmer *frosted plum*, visor superior de cristal líquido con shader procedural 100% WebGL de seda rosa perlada con físicas viscoelásticas por giroscopio (sin Web NFC API), emblema 3D cromado de 3 arcos supersampled (`lazus-chrome-matcap.png`), copy *"Acerca aquí tu pulsera"* / *"Vincula tu pulsera"* y botón único de cierre `✕`.
+- [x] **Unificación de Fondo y Cristal Procedural (`liquidSilkShader.ts`, `LiquidSilkBackground.tsx`, `LiquidCrystalCard.tsx`):** Reemplazo de texturas estáticas `auth-liquid-bg*.webp` por shader procedural isotrópico a resolución Retina (`dpr <= 2`) con animación continua `SILK_EPOCH_MS` y refracción óptica sincronizada (-302 KiB en precache PWA).
+- [x] **Refinamiento de `AutoClaimSuccess.tsx` y `LinkResolverPage.tsx` (Bloque 3):** Expansión continua del visor NFC (`35dvh → 100dvh`, `radius: 34px → 0px` sin recompilar WebGL) sin pantalla de carga genérica, palomita 3D cromada supersampled (`lazus-chrome-matcap.png`) + *"Pulsera vinculada"* con salto directo al Paso 2 (`/?onboardingStep=step_partner`), tarjetas `LiquidCrystalCard` para estados excepcionales (`error`, `owned_by_me`, `already_paired`, `invalid`), eliminación de pantallazo blanco en `TapResolverPage` y borrado de los archivos huérfanos `src/assets/auth-liquid-bg*.webp`.
+- [x] **Validación final de Fase 3:** `pnpm run lint` (`0 errors`), `pnpm run build` y `pnpm exec vitest run tests/frontend/onboarding.ui.test.tsx` (11/11 tests) en verde.
+- *Commit sugerido:* `feat(couple): refine AutoClaimSuccess and LinkResolverPage with liquid crystal identity`
+
+#### ⏳ Fase 4: Paso 2 ("Vincula con tu pareja") y Rediseño del Modal / Pantallas de Éxito
+- [ ] **Pantalla "Vincula con tu pareja":** Instrucción visual animada para acercar el teléfono a la pulsera de tu pareja (con escucha activa en tiempo real vía `useCoupleRealtime` por si la pareja escanea primero) + enlace secundario discreto (*"Usar código digital / Hacerlo después"*).
+- [ ] **Rediseño con Identidad Visual Actual (`lazus-logo.png`, liquid glass, cromado y paleta rosa/magenta):**
+  - `CouplePairedCelebrationOverlay.tsx` (modal/overlay de éxito en tiempo real al vincularse).
+  - `PairingRitualScreen.tsx` (pantalla de confirmación del ritual y estado de éxito post-unión).
+  - `PairingSettingsModal.tsx` (modal de generación y canje de código digital `LZ-XXXX` armonizado con liquid glass).
+- [ ] **Pruebas y Verificación Final:** Cobertura de tests unitarios/frontend para el flujo de onboarding y validación completa con `pnpm run build`, `pnpm run lint` y `pnpm test`.
+- *Commit sugerido:* `feat(couple): add partner tap step and redesign pairing success modals`

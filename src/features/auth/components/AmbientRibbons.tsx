@@ -45,7 +45,7 @@ export const AmbientRibbons: React.FC<AmbientRibbonsProps> = ({ pulseActive = fa
           </linearGradient>
 
           <filter id="ribbonSoftBlur" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation={pulseActive ? "20" : "16"} result="blur" />
+            <feGaussianBlur stdDeviation={pulseActive ? '20' : '16'} result="blur" />
           </filter>
         </defs>
 
@@ -87,7 +87,7 @@ export const AmbientRibbons: React.FC<AmbientRibbonsProps> = ({ pulseActive = fa
           d="M165,260 C185,340 205,370 225,490"
           stroke="url(#threadGradA)"
           strokeDasharray="3 4"
-          strokeOpacity={pulseActive ? "0.6" : "0.25"}
+          strokeOpacity={pulseActive ? '0.6' : '0.25'}
           strokeWidth="0.75"
         />
       </svg>

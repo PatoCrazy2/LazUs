@@ -10,6 +10,7 @@ import {
   AmbientRibbons,
   AuthLayout,
   AuthSplash,
+  AuthSubmitMorph,
   ForgotPasswordModal,
   GoogleAuthButton,
   LoginForm,
@@ -18,6 +19,7 @@ import {
   UnverifiedEmailBanner,
   VerifyEmailCard,
 } from '../../src/features/auth/components'
+import { authTransitionStore } from '../../src/features/auth/store/authTransition'
 
 describe('Auth UI Feature Contract and Schema Guard Tests', () => {
   describe('Export Integrity', () => {
@@ -25,6 +27,7 @@ describe('Auth UI Feature Contract and Schema Guard Tests', () => {
       expect(AmbientRibbons).toBeDefined()
       expect(AuthLayout).toBeDefined()
       expect(AuthSplash).toBeDefined()
+      expect(AuthSubmitMorph).toBeDefined()
       expect(GoogleAuthButton).toBeDefined()
       expect(LoginForm).toBeDefined()
       expect(RegisterForm).toBeDefined()
@@ -181,6 +184,38 @@ describe('Auth UI Feature Contract and Schema Guard Tests', () => {
         expect(hasResolvedInitialAuth).toBe(true)
         clearTimeout(timer)
       } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('authTransitionStore holds guest route redirects during morph choreography and auto-releases on safety timeout', () => {
+      vi.useFakeTimers()
+      try {
+        authTransitionStore.finish()
+        expect(authTransitionStore.getSnapshot()).toBe(false)
+
+        const notifications: boolean[] = []
+        const unsubscribe = authTransitionStore.subscribe(() => {
+          notifications.push(authTransitionStore.getSnapshot())
+        })
+
+        authTransitionStore.begin()
+        expect(authTransitionStore.getSnapshot()).toBe(true)
+        expect(notifications).toEqual([true])
+
+        authTransitionStore.finish()
+        expect(authTransitionStore.getSnapshot()).toBe(false)
+        expect(notifications).toEqual([true, false])
+
+        // Verify failsafe timeout prevents getting stuck if finish() is never called
+        authTransitionStore.begin()
+        expect(authTransitionStore.getSnapshot()).toBe(true)
+        vi.advanceTimersByTime(6000)
+        expect(authTransitionStore.getSnapshot()).toBe(false)
+
+        unsubscribe()
+      } finally {
+        authTransitionStore.finish()
         vi.useRealTimers()
       }
     })

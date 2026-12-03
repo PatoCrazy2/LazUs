@@ -1,6 +1,7 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowRight, Check, CheckCircle2, Eye, EyeOff, Loader2, Lock, X } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
+import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { ResetPasswordInputSchema } from '../../../../shared'
 import { AuthApiError, authApi } from '../api/auth.api'
 import { authStore } from '../store/auth.store'
@@ -93,13 +94,13 @@ export function ResetPasswordForm() {
 
   return (
     <div className="w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between py-2">
-      {/* Encabezado Stitch */}
+      {/* Encabezado */}
       <section className="space-y-4">
         <div className="text-center pt-8 pb-3 space-y-1.5">
-          <h1 className="text-[34px] leading-tight font-bold tracking-tight text-[#18181B]">
+          <h1 className="font-brand-tagline text-[30px] leading-tight font-semibold tracking-tight text-[#1F0F1E]">
             Nueva Contraseña
           </h1>
-          <p className="text-[15px] font-normal text-[#71717A] tracking-normal">
+          <p className="font-brand-tagline text-[15px] font-medium text-[#1F0F1E]/85 tracking-[-0.01em]">
             Crea una nueva clave privada para tu cuenta
           </p>
         </div>
@@ -108,7 +109,7 @@ export function ResetPasswordForm() {
       {/* Contenido principal */}
       <section className="space-y-4 my-auto pt-1 pb-1">
         {isSuccess ? (
-          <div className="text-center space-y-5 py-4 px-2">
+          <div className="text-center space-y-5 py-5 px-4 rounded-[22px] bg-white/70 backdrop-blur-md border border-white/80 shadow-sm">
             <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-7 h-7" />
             </div>
@@ -116,7 +117,7 @@ export function ResetPasswordForm() {
               <h2 className="text-lg font-semibold text-[#18181B]">
                 Contraseña restablecida con éxito
               </h2>
-              <p className="text-[13.5px] text-[#71717A] leading-relaxed">
+              <p className="text-[13.5px] text-[#52525B] leading-relaxed">
                 Tu clave ha sido actualizada y tu sesión está activa.
               </p>
             </div>
@@ -124,10 +125,19 @@ export function ResetPasswordForm() {
             <div className="pt-2">
               <Link
                 to="/"
-                className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight inline-flex items-center justify-center gap-2 active:scale-[0.985] transition-transform"
+                className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight inline-flex items-center justify-center gap-2 active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
               >
-                <span>Continuar a nuestro espacio</span>
-                <ArrowRight className="w-4 h-4 text-white/90" strokeWidth={2} />
+                <img
+                  src={lazusChromeButton}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                />
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <span>Continuar a nuestro espacio</span>
+                  <ArrowRight className="w-4 h-4 text-white/95" strokeWidth={2.2} />
+                </span>
               </Link>
             </div>
           </div>
@@ -143,15 +153,22 @@ export function ResetPasswordForm() {
             )}
 
             {!tokenRef.current && !search.token ? (
-              <div className="text-center space-y-4 py-4 px-2">
-                <p className="text-[13.5px] text-[#71717A]">
+              <div className="text-center space-y-4 py-5 px-4 rounded-[22px] bg-white/70 backdrop-blur-md border border-white/80 shadow-sm">
+                <p className="text-[13.5px] text-[#52525B]">
                   El enlace es inválido o no contiene un token de recuperación.
                 </p>
                 <Link
                   to="/forgot-password"
-                  className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight inline-flex items-center justify-center active:scale-[0.985] transition-transform"
+                  className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight inline-flex items-center justify-center active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
                 >
-                  Solicitar nuevo enlace
+                  <img
+                    src={lazusChromeButton}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                  />
+                  <span className="relative z-10">Solicitar nuevo enlace</span>
                 </Link>
               </div>
             ) : (
@@ -283,23 +300,32 @@ export function ResetPasswordForm() {
                 </div>
 
                 {/* Submit Button */}
-                <div className="pt-1">
+                <div className="pt-1.5">
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
                   >
-                    {isSubmitting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin text-white" />
-                        <span>Actualizando contraseña...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Guardar y acceder</span>
-                        <ArrowRight className="w-4 h-4 text-white/90" strokeWidth={2} />
-                      </>
-                    )}
+                    <img
+                      src={lazusChromeButton}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                      className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                    />
+                    <span className="relative z-10 flex items-center justify-center gap-2">
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin text-white" />
+                          <span>Actualizando contraseña...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Guardar y acceder</span>
+                          <ArrowRight className="w-4 h-4 text-white/95" strokeWidth={2.2} />
+                        </>
+                      )}
+                    </span>
                   </button>
                 </div>
               </form>
@@ -312,7 +338,7 @@ export function ResetPasswordForm() {
       <footer className="pt-2 pb-1 text-center">
         <Link
           to="/login"
-          className="text-[13px] text-[#71717A] hover:text-[#18181B] transition-colors"
+          className="text-[13.5px] font-medium text-[#2A1829]/85 hover:text-[#1F0F1E] transition-colors"
         >
           Volver al inicio de sesión
         </Link>

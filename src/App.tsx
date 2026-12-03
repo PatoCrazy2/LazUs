@@ -1,13 +1,25 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { RouterProvider, useNavigate } from '@tanstack/react-router'
 import { Bell, KeyRound, LogOut, Sparkles, User, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import {
+  LiquidSilkBackdropHost,
+  LiquidSilkBackground,
+} from './components/ui/LiquidSilkBackground'
 import { ActivityHistoryList, TodayActivityCard } from './features/activities/components'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
-import { AmbientRibbons, UnverifiedEmailBanner } from './features/auth/components'
+import {
+  AmbientRibbons,
+  AuthBurstHost,
+  UnverifiedEmailBanner,
+} from './features/auth/components'
 import { useAuth } from './features/auth/hooks/useAuth'
-import { PairingSettingsModal } from './features/couple/components'
-import { useCouple } from './features/couple/hooks/useCouple'
+import { authTransitionStore } from './features/auth/store/authTransition'
+import { coupleApi } from './features/couple/api/couple.api'
+import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
+import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCouple'
+import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
+import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
 import { MomentsGallery } from './features/media'
 import {
   ContextualPushPrompt,
@@ -31,10 +43,86 @@ const queryClient = new QueryClient({
 })
 
 /**
- * Guarded Dashboard Page for authenticated couple users.
- * Protagonist: Today's Blind Reveal Activity + Revealed History below.
+ * Guarded Dashboard Page for authenticated users.
+ * Keeps the Onboarding gate lightweight (no Push/Affection hooks mounted during post-burst reveal)
+ * and renders `PairedDashboardContent` once paired or postponed.
  */
 export function DashboardPage() {
+  const { user } = useAuth()
+  const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
+  const { pairingCelebration } = useCoupleRealtime()
+  const { onboardingStep, openCode, postpone, tapIntent } = authenticatedRoute.useSearch()
+  const navigate = useNavigate()
+
+  const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
+  const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(Boolean(postpone))
+  const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
+  const [latchedOnboardingStep, setLatchedOnboardingStep] = useState(onboardingStep)
+
+  useEffect(() => {
+    if (!onboardingStep && !openCode && !postpone) return
+    const capturedStep = onboardingStep
+    const shouldOpenCode = Boolean(openCode)
+    const shouldPostpone = Boolean(postpone)
+    void navigate({
+      to: '/',
+      search: tapIntent ? { tapIntent } : {},
+      replace: true,
+    }).then(() => {
+      if (capturedStep) setLatchedOnboardingStep(capturedStep)
+      if (shouldOpenCode) setIsPairingModalOpen(true)
+      if (shouldPostpone) setHasPostponedOnboarding(true)
+    })
+  }, [onboardingStep, openCode, postpone, tapIntent, navigate])
+
+  // Keep continuous liquid silk background while couple status resolves (prevents white flash post-login / OAuth)
+  if (!partner && isLoadingCouple && !hasPostponedOnboarding) {
+    return (
+      <div className="relative z-10 min-h-[100dvh] w-full bg-transparent" aria-busy="true">
+        <LiquidSilkBackground />
+      </div>
+    )
+  }
+
+  // Conditional Post-Auth Onboarding when user has no partner yet (Email/Password + Google OAuth)
+  if (!partner && !hasPostponedOnboarding) {
+    return (
+      <>
+        <PostAuthOnboarding
+          displayName={user?.displayName}
+          myTagsCount={myTags.length}
+          initialStep={latchedOnboardingStep}
+          enteredFromAuthBurst={enteredFromAuthBurst}
+          onOpenDigitalCode={() => setIsPairingModalOpen(true)}
+          onPostpone={() => setHasPostponedOnboarding(true)}
+          onRefreshCouple={() => void currentCoupleQuery.refetch()}
+        />
+        <CouplePairedCelebrationOverlay celebration={pairingCelebration} />
+        <PairingSettingsModal
+          isOpen={isPairingModalOpen}
+          onClose={() => setIsPairingModalOpen(false)}
+        />
+      </>
+    )
+  }
+
+  return (
+    <PairedDashboardContent
+      isPairingModalOpen={isPairingModalOpen}
+      setIsPairingModalOpen={setIsPairingModalOpen}
+    />
+  )
+}
+
+interface PairedDashboardContentProps {
+  isPairingModalOpen: boolean
+  setIsPairingModalOpen: (open: boolean) => void
+}
+
+function PairedDashboardContent({
+  isPairingModalOpen,
+  setIsPairingModalOpen,
+}: PairedDashboardContentProps) {
   const { user, logout, isLoggingOut } = useAuth()
   const { partner } = useCouple()
   const { isPartnerOnline, affectionPulse, pairingCelebration } = useCoupleRealtime()
@@ -43,7 +131,6 @@ export function DashboardPage() {
   const { tapIntent } = authenticatedRoute.useSearch()
   const navigate = useNavigate()
 
-  const [isPairingModalOpen, setIsPairingModalOpen] = useState(false)
   const [isPushModalOpen, setIsPushModalOpen] = useState(false)
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
   const [autoRevealLatched, setAutoRevealLatched] = useState(false)
@@ -71,7 +158,7 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="relative min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FFFFFF] text-[#18181B] pt-safe pb-safe">
+    <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-[#FFFFFF] text-[#18181B] pt-safe pb-safe">
       <AmbientRibbons />
       <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
       <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
@@ -228,11 +315,24 @@ authenticatedRoute.update({
  */
 export function AppRouter() {
   const auth = useAuth()
+  const queryClientInstance = useQueryClient()
+
+  // Prefetch couple state & warm the 3D chrome WebP atlas immediately upon login/register 200 OK
+  // (while the 2.62s liquid burst plays) so landing on `/` at T_POP has 0ms CPU/network stall.
+  useEffect(() => {
+    if (!auth.isAuthenticated || !auth.user?.id) return
+    void queryClientInstance.prefetchQuery({
+      queryKey: coupleCurrentQueryKey(auth.user.id),
+      queryFn: () => coupleApi.getCurrentCouple(),
+      staleTime: 5 * 60 * 1000,
+    })
+    preloadChromeAtlasImage(lazusChromeAtlasSrc)
+  }, [auth.isAuthenticated, auth.user?.id, queryClientInstance])
 
   // Invariant 1.1: Reactively re-evaluate route guards when auth resolves or flips
   useEffect(() => {
     void router.invalidate()
-  }, [auth.isAuthenticated, auth.hasResolvedInitialAuth])
+  }, [auth.isAuthenticated, auth.hasResolvedInitialAuth, auth.isAuthTransitioning])
 
   return <RouterProvider router={router} context={{ auth }} />
 }
@@ -248,7 +348,10 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <RealtimeProvider>
-        <AppRouter />
+        <LiquidSilkBackdropHost>
+          <AppRouter />
+          <AuthBurstHost />
+        </LiquidSilkBackdropHost>
       </RealtimeProvider>
     </QueryClientProvider>
   )

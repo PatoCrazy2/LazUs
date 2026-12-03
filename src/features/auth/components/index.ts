@@ -1,6 +1,13 @@
 export { AmbientRibbons } from './AmbientRibbons'
 export { AuthLayout } from './AuthLayout'
+export { AuthLiquidBackground } from './AuthLiquidBackground'
 export { AuthSplash } from './AuthSplash'
+export {
+  AuthBurstHost,
+  AuthSubmitMorph,
+  AUTH_MIN_SPLASH_MS,
+  type AuthSubmitPhase,
+} from './AuthSubmitMorph'
 export { ForgotPasswordModal } from './ForgotPasswordModal'
 export { GoogleAuthButton } from './GoogleAuthButton'
 export { LoginForm } from './LoginForm'

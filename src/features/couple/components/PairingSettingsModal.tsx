@@ -1,16 +1,9 @@
 import { useNavigate } from '@tanstack/react-router'
-import {
-  ArrowRight,
-  Check,
-  Clock,
-  Copy,
-  KeyRound,
-  Loader2,
-  QrCode,
-  Sparkles,
-  X,
-} from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { ArrowRight, Check, Clock, Copy, Loader2, Mail, X } from 'lucide-react'
 import { useState } from 'react'
+import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
+import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
 import { useCouple } from '../hooks/useCouple'
 
 interface PairingSettingsModalProps {
@@ -18,15 +11,17 @@ interface PairingSettingsModalProps {
   onClose: () => void
 }
 
+const EASE_SILK = [0.22, 1, 0.36, 1] as const
+
 /**
- * PairingSettingsModal: Centro de Emparejamiento y Códigos Digitales de Respaldo (`LZ-XXXX`).
- * Ubicado en los ajustes / menú secundario para no opacar el flujo NFC físico principal.
+ * PairingSettingsModal: Centro de códigos digitales de respaldo (`LZ-XXXX`) en cristal líquido.
  * Permite:
- * 1. Generar un código temporal de 24h (`LZ-XXXXXX`) con botón de copiar / compartir.
- * 2. Canjear manualmente un código proporcionado por la pareja para redirigir a `/link/:code`.
+ * 1. Generar un código temporal de 24 h con copia rápida.
+ * 2. Canjear un código compartido por la pareja para redirigir a `/link/:code`.
  */
 export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalProps) {
   const navigate = useNavigate()
+  const shouldReduceMotion = Boolean(useReducedMotion())
   const { createInviteCode, isCreatingInviteCode } = useCouple()
 
   const [generatedCode, setGeneratedCode] = useState<string | null>(null)
@@ -34,8 +29,6 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
 
   const [inputCode, setInputCode] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
-
-  if (!isOpen) return null
 
   const handleGenerateCode = async () => {
     try {
@@ -59,15 +52,13 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
     const cleanCode = inputCode.trim().toUpperCase()
     if (!cleanCode) return
 
-    // Validar formato LZ-XXXX
     if (!cleanCode.startsWith('LZ-') || cleanCode.length < 5) {
-      setInputError('El código debe comenzar con LZ- (ej. LZ-AB12)')
+      setInputError('El código debe empezar con LZ- (ej. LZ-AB12)')
       return
     }
 
     setInputError(null)
     onClose()
-    // Redirigir a la ruta unificada de resolución
     void navigate({
       to: '/link/$identifier',
       params: { identifier: cleanCode },
@@ -75,147 +66,168 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-[390px] bg-white rounded-[24px] border border-[#EAEAEA] p-6 shadow-2xl text-[#18181B] space-y-6 relative select-none">
-        {/* Header */}
-        <div className="flex justify-between items-center pb-2 border-b border-[#EAEAEA]/80">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-pink-50 text-[#FF5C7A]">
-              <KeyRound className="w-4 h-4" />
-            </div>
-            <h2 className="text-[17px] font-bold tracking-tight">Vincular Pareja</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-zinc-100 text-[#71717A] hover:text-[#18181B] transition-colors cursor-pointer"
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={shouldReduceMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22 }}
+          onClick={onClose}
+          className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-[#2A1024]/28 backdrop-blur-md select-none"
+        >
+          <motion.div
+            initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.95, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
+            transition={
+              shouldReduceMotion ? { duration: 0 } : { duration: 0.3, ease: EASE_SILK }
+            }
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[372px]"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            <LiquidCrystalCard radius={34} className="w-full px-6 py-6 text-[#1D0E1B]">
+              <div className="space-y-5">
+                {/* Header */}
+                <div className="flex items-center justify-between">
+                  <h2 className="font-brand-tagline text-[20px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
+                    Código digital
+                  </h2>
 
-        {/* Sección 1: Generar Código de Respaldo */}
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
-              Compartir invitación digital
-            </h3>
-            <p className="text-[13px] text-[#71717A] leading-relaxed">
-              Ideal si tu pareja está lejos o aún no cuenta con la pulsera física.
-            </p>
-          </div>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Cerrar"
+                    className="w-9 h-9 rounded-full bg-white/40 hover:bg-white/65 border border-white/80 flex items-center justify-center text-[#351B30] transition-colors cursor-pointer active:scale-95"
+                  >
+                    <X className="w-4 h-4" strokeWidth={2.2} />
+                  </button>
+                </div>
 
-          {generatedCode ? (
-            <div className="p-4 rounded-[16px] bg-pink-50/50 border border-pink-100 text-center space-y-3">
-              <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-[#FF5C7A] uppercase tracking-wider">
-                  Código de invitación
-                </span>
-                <p className="text-2xl font-mono font-bold tracking-wider text-[#18181B]">
-                  {generatedCode}
-                </p>
+                {/* Sección 1: Generar Código */}
+                <div className="space-y-2.5">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5C294A]">
+                    Invita a tu pareja
+                  </p>
+
+                  {generatedCode ? (
+                    <div className="rounded-[22px] bg-white/32 backdrop-blur-md border border-white/75 p-4 text-center space-y-3 shadow-[inset_0_1px_2px_rgba(255,255,255,0.8)]">
+                      <p className="text-[24px] font-mono font-bold tracking-[0.08em] text-[#1D0E1B]">
+                        {generatedCode}
+                      </p>
+
+                      <div className="flex items-center justify-center gap-1.5 text-[12px] font-medium text-[#4E2340]/85">
+                        <Clock className="w-3.5 h-3.5 text-[#D81B7A]" />
+                        <span>Válido 24 h</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy()}
+                        className="liquid-crystal-pill w-full h-[44px] rounded-full text-[13.5px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {copied ? (
+                          <>
+                            <Check className="w-4 h-4 text-emerald-700" strokeWidth={2.3} />
+                            <span className="text-emerald-800">¡Copiado!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5 text-[#4B2340]" strokeWidth={2.1} />
+                            <span>Copiar invitación</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateCode()}
+                      disabled={isCreatingInviteCode}
+                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:cursor-not-allowed"
+                    >
+                      <img
+                        src={lazusChromeButton}
+                        alt=""
+                        aria-hidden="true"
+                        decoding="async"
+                        className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                      />
+                      <span className="relative z-10 flex items-center gap-2">
+                        {isCreatingInviteCode ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin text-white" />
+                            <span>Generando...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Mail className="w-4 h-4 text-white" strokeWidth={2.1} />
+                            <span>Generar código</span>
+                          </>
+                        )}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Separador sutil */}
+                <div className="flex items-center gap-3">
+                  <div className="flex-1 h-px bg-gradient-to-r from-transparent via-white/75 to-white/75" />
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]/75">
+                    o
+                  </span>
+                  <div className="flex-1 h-px bg-gradient-to-l from-transparent via-white/75 to-white/75" />
+                </div>
+
+                {/* Sección 2: Canjear Código */}
+                <div className="space-y-2.5">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5C294A]">
+                    ¿Tienes un código?
+                  </p>
+
+                  <form onSubmit={handleRedeemCode} className="space-y-2.5">
+                    <input
+                      type="text"
+                      placeholder="LZ-XXXXXX"
+                      value={inputCode}
+                      onChange={(e) => {
+                        setInputCode(e.target.value.toUpperCase())
+                        if (inputError) setInputError(null)
+                      }}
+                      maxLength={10}
+                      className="w-full h-[48px] px-4 rounded-full bg-white/40 backdrop-blur-md border border-white/80 text-center text-[15px] font-mono font-semibold tracking-[0.12em] text-[#1D0E1B] placeholder:text-[#5C294A]/45 focus:outline-none focus:border-white focus:bg-white/60 transition-all uppercase shadow-[inset_0_1px_3px_rgba(255,255,255,0.75)]"
+                    />
+
+                    {inputError && (
+                      <p className="text-rose-700 text-[12px] text-center font-medium">
+                        {inputError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={!inputCode.trim()}
+                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:cursor-not-allowed"
+                    >
+                      <img
+                        src={lazusChromeButton}
+                        alt=""
+                        aria-hidden="true"
+                        decoding="async"
+                        className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                      />
+                      <span className="relative z-10 flex items-center gap-2">
+                        <span>Unirme</span>
+                        <ArrowRight className="w-4 h-4" strokeWidth={2.3} />
+                      </span>
+                    </button>
+                  </form>
+                </div>
               </div>
-
-              <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#71717A]">
-                <Clock className="w-3.5 h-3.5 text-pink-400" />
-                <span>Válido por 24 horas</span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void handleCopy()}
-                className="w-full py-2.5 px-3 rounded-[12px] bg-white border border-pink-200 text-[#18181B] text-xs font-medium flex items-center justify-center gap-1.5 shadow-sm active:scale-98 transition-all cursor-pointer"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    <span className="text-emerald-700 font-semibold">¡Copiado al portapapeles!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-[#FF5C7A]" />
-                    <span>Copiar invitación y enlace</span>
-                  </>
-                )}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleGenerateCode()}
-              disabled={isCreatingInviteCode}
-              className="w-full py-3 px-4 rounded-[14px] bg-zinc-50 border border-zinc-200/80 text-xs font-medium text-[#18181B] flex items-center justify-center gap-2 hover:bg-zinc-100 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
-            >
-              {isCreatingInviteCode ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#71717A]" />
-                  <span>Generando código único...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5 text-[#FF5C7A]" />
-                  <span>Generar código de invitación digital</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
-
-        {/* Separador */}
-        <div className="relative flex items-center justify-center">
-          <div className="w-full border-t border-[#EAEAEA]" />
-          <span className="absolute bg-white px-2.5 text-[11px] text-[#A1A1AA] uppercase tracking-wider font-mono">
-            o
-          </span>
-        </div>
-
-        {/* Sección 2: Canjear Código de la Pareja */}
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
-              ¿Tu pareja te compartió un código?
-            </h3>
-            <p className="text-[13px] text-[#71717A] leading-relaxed">
-              Introduce el código de 6 caracteres para iniciar el ritual de unión.
-            </p>
-          </div>
-
-          <form onSubmit={handleRedeemCode} className="space-y-2">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="LZ-XXXXXX"
-                value={inputCode}
-                onChange={(e) => {
-                  setInputCode(e.target.value.toUpperCase())
-                  if (inputError) setInputError(null)
-                }}
-                maxLength={10}
-                className="flex-1 h-11 px-3.5 rounded-[12px] bg-zinc-50 border border-zinc-200 text-sm font-mono tracking-wider text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#18181B] transition-colors uppercase"
-              />
-              <button
-                type="submit"
-                disabled={!inputCode.trim()}
-                className="h-11 px-4 rounded-[12px] bg-[#18181B] text-white text-xs font-medium flex items-center justify-center gap-1.5 active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <span>Unirme</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            {inputError && (
-              <p className="text-rose-600 text-xs pl-1 font-medium">{inputError}</p>
-            )}
-          </form>
-        </div>
-
-        {/* Footer info NFC */}
-        <div className="pt-2 text-center">
-          <p className="text-[11.5px] text-[#A1A1AA] flex items-center justify-center gap-1">
-            <QrCode className="w-3.5 h-3.5" />
-            <span>También puedes vincularte tocando las pulseras NFC.</span>
-          </p>
-        </div>
-      </div>
-    </div>
+            </LiquidCrystalCard>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }

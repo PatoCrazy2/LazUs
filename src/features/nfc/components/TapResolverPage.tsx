@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from '@tanstack/react-router'
-import { Sparkles } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { LiquidSilkBackground } from '../../../components/ui/LiquidSilkBackground'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { resolveTapAction } from '../services/tapResolver'
 
@@ -56,13 +56,12 @@ export function TapResolverPage() {
   }, [hasResolvedInitialAuth, isAuthenticated, tagId, navigate])
 
   return (
-    <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-[#FFFFFF] text-[#18181B] p-6 select-none">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center">
-          <Sparkles className="w-5 h-5 text-[#FF5C7A] animate-pulse" />
-        </div>
-        <p className="text-xs font-medium text-zinc-500">Conectando con tu espacio...</p>
-      </div>
+    <div
+      className="relative z-10 min-h-[100dvh] w-full bg-transparent select-none"
+      aria-busy="true"
+      aria-label="Conectando con tu espacio"
+    >
+      <LiquidSilkBackground />
     </div>
   )
 }

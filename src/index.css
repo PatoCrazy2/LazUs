@@ -3,12 +3,20 @@
 @layer base {
   :root {
     color-scheme: light;
+    --brand-pink: #ff62b0;
+    --brand-magenta: #ff2e93;
+    --brand-blush: #ffe4f2;
+    --brand-ink: #18181b;
+    --brand-muted: #71717a;
+    --glass-surface: rgba(255, 255, 255, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.85);
+    --glass-shadow: 0 12px 34px -12px rgba(255, 46, 147, 0.12), 0 6px 18px -8px rgba(24, 24, 27, 0.06);
   }
   body {
     background-color: #FFFFFF;
     color: #18181B;
     min-height: 100dvh;
-    font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
     overflow-x: hidden;
@@ -32,13 +40,170 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* Scoped minimalist luxury typography (testing on Login before global rollout) */
+.font-ui-soft {
+  font-family: 'DM Sans', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.font-brand-tagline {
+  font-family: 'Outfit', 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
 /* Glassmorphism & Translucent Surface Styles (with WebKit fallback for iOS Safari) */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.7);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(234, 234, 234, 0.8);
-  box-shadow: 0 10px 30px -10px rgba(24, 24, 27, 0.05);
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+/* Optical Pastel-Pink Liquid Crystal Surface Fallback (Reduced-motion / Non-WebGL / Frame-0) */
+.liquid-crystal-card {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(
+    166deg,
+    rgba(255, 232, 245, 0.10) 0%,
+    rgba(255, 198, 228, 0.08) 50%,
+    rgba(255, 180, 220, 0.11) 100%
+  );
+  -webkit-backdrop-filter: blur(4px) saturate(135%);
+  backdrop-filter: blur(4px) saturate(135%);
+  box-shadow:
+    inset 0 2.5px 6px rgba(255, 255, 255, 0.95),
+    inset 0 -3px 8px rgba(255, 255, 255, 0.88),
+    inset 1.5px 0 4px rgba(255, 255, 255, 0.58),
+    inset -1.5px 0 4px rgba(255, 218, 238, 0.52),
+    0 24px 52px -16px rgba(154, 28, 96, 0.22);
+}
+
+.liquid-crystal-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(
+    142deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 226, 242, 0.82) 26%,
+    rgba(255, 162, 212, 0.48) 54%,
+    rgba(255, 228, 244, 0.84) 80%,
+    rgba(255, 255, 255, 0.96) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.liquid-crystal-card::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(62% 24% at 24% 0%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(56% 18% at 78% 100%, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+/* Convex Liquid Crystal Icon Tile (Clear Center + Wet Specular Bevel) */
+.liquid-crystal-tile {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(85% 55% at 50% 6%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 214, 236, 0.06) 52%, rgba(255, 168, 214, 0.08) 100%),
+    linear-gradient(180deg, rgba(255, 244, 250, 0.14) 0%, rgba(255, 198, 228, 0.06) 55%, rgba(255, 236, 247, 0.16) 100%);
+  -webkit-backdrop-filter: blur(4px) saturate(135%);
+  backdrop-filter: blur(4px) saturate(135%);
+  box-shadow:
+    inset 0 2.5px 5px rgba(255, 255, 255, 0.96),
+    inset 0 -3px 6px rgba(255, 255, 255, 0.92),
+    inset 1.5px 0 3.5px rgba(255, 255, 255, 0.68),
+    inset -1.5px 0 3.5px rgba(255, 212, 236, 0.58),
+    inset 0 0 10px rgba(255, 198, 230, 0.22),
+    0 12px 26px -10px rgba(162, 34, 102, 0.24);
+}
+
+.liquid-crystal-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 218, 238, 0.72) 45%,
+    rgba(255, 174, 218, 0.48) 70%,
+    rgba(255, 255, 255, 0.95) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+/* Translucent Liquid Crystal Capsule Button (Clear Center + Thick Luminous White-Rose Rim) */
+.liquid-crystal-pill {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(95% 65% at 50% 4%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 234, 246, 0.06) 52%, rgba(255, 206, 232, 0.08) 100%),
+    linear-gradient(180deg, rgba(255, 248, 252, 0.16) 0%, rgba(255, 214, 236, 0.06) 52%, rgba(255, 244, 250, 0.20) 100%);
+  -webkit-backdrop-filter: blur(4px) saturate(135%);
+  backdrop-filter: blur(4px) saturate(135%);
+  box-shadow:
+    inset 0 2.5px 4.5px rgba(255, 255, 255, 0.96),
+    inset 0 -3px 6px rgba(255, 255, 255, 0.92),
+    inset 1.5px 0 3px rgba(255, 255, 255, 0.65),
+    inset -1.5px 0 3px rgba(255, 255, 255, 0.65),
+    inset 0 0 10px rgba(255, 168, 216, 0.20),
+    0 10px 24px -10px rgba(154, 28, 96, 0.18);
+  transition: transform 0.15s ease, filter 0.18s ease, box-shadow 0.18s ease;
+}
+
+.liquid-crystal-pill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 220, 240, 0.80) 48%,
+    rgba(255, 255, 255, 0.96) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.liquid-crystal-pill:hover {
+  filter: brightness(1.03);
+}
+
+.liquid-crystal-pill:active {
+  transform: scale(0.985);
 }
 
 .glass-input {
@@ -78,7 +243,7 @@
   transform: scale(0.985);
 }
 
-/* Ambient Ribbons and Glow Keyframes (Stitch design) */
+/* Ambient Ribbons and Glow Keyframes (Dashboard background) */
 @keyframes ribbonFloatTop {
   0%, 100% {
     transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
@@ -114,5 +279,13 @@
 
 .mesh-glow {
   animation: pulseGlow 10s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-flow-top,
+  .ambient-flow-bottom,
+  .mesh-glow {
+    animation: none;
+  }
 }
 

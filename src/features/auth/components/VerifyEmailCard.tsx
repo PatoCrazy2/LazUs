@@ -1,6 +1,7 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { AlertCircle, ArrowRight, CheckCircle2, Loader2, Mail, Send, ShieldCheck } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
+import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { VerifyEmailInputSchema } from '../../../../shared'
 import { AuthApiError, authApi } from '../api/auth.api'
 import { useAuth } from '../hooks/useAuth'
@@ -90,13 +91,13 @@ export function VerifyEmailCard() {
 
   return (
     <div className="w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-between py-2">
-      {/* Encabezado Stitch */}
+      {/* Encabezado */}
       <section className="space-y-4">
         <div className="text-center pt-8 pb-3 space-y-1.5">
-          <h1 className="text-[34px] leading-tight font-bold tracking-tight text-[#18181B]">
+          <h1 className="font-brand-tagline text-[30px] leading-tight font-semibold tracking-tight text-[#1F0F1E]">
             Verificación de Correo
           </h1>
-          <p className="text-[15px] font-normal text-[#71717A] tracking-normal">
+          <p className="font-brand-tagline text-[15px] font-medium text-[#1F0F1E]/85 tracking-[-0.01em]">
             Protegiendo la privacidad de su espacio
           </p>
         </div>
@@ -106,7 +107,7 @@ export function VerifyEmailCard() {
       <section className="space-y-4 my-auto pt-1 pb-1">
         {isVerified ? (
           /* Case A: Success */
-          <div className="text-center space-y-5 py-4 px-2">
+          <div className="text-center space-y-5 py-5 px-4 rounded-[22px] bg-white/70 backdrop-blur-md border border-white/80 shadow-sm">
             <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-7 h-7" />
             </div>
@@ -114,7 +115,7 @@ export function VerifyEmailCard() {
               <h2 className="text-lg font-semibold text-[#18181B]">
                 ¡Correo verificado con éxito!
               </h2>
-              <p className="text-[13.5px] text-[#71717A] leading-relaxed">
+              <p className="text-[13.5px] text-[#52525B] leading-relaxed">
                 Tu cuenta está completamente validada y segura.
               </p>
             </div>
@@ -124,18 +125,36 @@ export function VerifyEmailCard() {
                 <button
                   type="button"
                   onClick={() => void navigate({ to: '/' })}
-                  className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer"
+                  className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
                 >
-                  <span>Continuar a nuestro espacio</span>
-                  <ArrowRight className="w-4 h-4 text-white/90" strokeWidth={2} />
+                  <img
+                    src={lazusChromeButton}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                  />
+                  <span className="relative z-10 flex items-center gap-2">
+                    <span>Continuar a nuestro espacio</span>
+                    <ArrowRight className="w-4 h-4 text-white/95" strokeWidth={2.2} />
+                  </span>
                 </button>
               ) : (
                 <Link
                   to="/login"
-                  className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight inline-flex items-center justify-center gap-2 active:scale-[0.985] transition-transform"
+                  className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight inline-flex items-center justify-center gap-2 active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
                 >
-                  <span>Iniciar sesión</span>
-                  <ArrowRight className="w-4 h-4 text-white/90" strokeWidth={2} />
+                  <img
+                    src={lazusChromeButton}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                  />
+                  <span className="relative z-10 inline-flex items-center gap-2">
+                    <span>Iniciar sesión</span>
+                    <ArrowRight className="w-4 h-4 text-white/95" strokeWidth={2.2} />
+                  </span>
                 </Link>
               )}
             </div>
@@ -192,24 +211,33 @@ export function VerifyEmailCard() {
                       type="button"
                       onClick={handleResend}
                       disabled={isResending}
-                      className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-50"
+                      className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-60 drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
                     >
-                      {isResending ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin text-white" />
-                          <span>Enviando enlace...</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>Reenviar nuevo enlace</span>
-                          <Send className="w-4 h-4 text-white/90" strokeWidth={1.8} />
-                        </>
-                      )}
+                      <img
+                        src={lazusChromeButton}
+                        alt=""
+                        aria-hidden="true"
+                        decoding="async"
+                        className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                      />
+                      <span className="relative z-10 flex items-center gap-2">
+                        {isResending ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin text-white" />
+                            <span>Enviando enlace...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Reenviar nuevo enlace</span>
+                            <Send className="w-4 h-4 text-white/95" strokeWidth={1.9} />
+                          </>
+                        )}
+                      </span>
                     </button>
                     <div className="text-center pt-1">
                       <Link
                         to="/"
-                        className="text-[13px] text-[#71717A] hover:text-[#18181B] transition-colors"
+                        className="text-[13px] font-medium text-[#2A1829]/85 hover:text-[#1F0F1E] transition-colors"
                       >
                         Ir a mi espacio por ahora
                       </Link>
@@ -218,7 +246,7 @@ export function VerifyEmailCard() {
                 ) : (
                   /* Unauthenticated resend: provide email field */
                   <form onSubmit={handleResend} className="space-y-3">
-                    <p className="text-[13.5px] text-[#71717A]">
+                    <p className="text-[13.5px] text-[#2A1829]/85">
                       Ingresa tu correo para recibir un nuevo enlace de activación:
                     </p>
                     <div className="bg-white/50 backdrop-blur-md border border-[#EAEAEA]/80 rounded-[15px] px-3.5 h-12 flex items-center gap-3 shadow-sm focus-within:border-[#18181B]/40 focus-within:bg-white transition-all">
@@ -239,19 +267,28 @@ export function VerifyEmailCard() {
                     <button
                       type="submit"
                       disabled={isResending || !resendEmail}
-                      className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-50"
+                      className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-60 drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
                     >
-                      {isResending ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin text-white" />
-                          <span>Solicitando enlace...</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>Enviar nuevo enlace</span>
-                          <Send className="w-4 h-4 text-white/90" strokeWidth={1.8} />
-                        </>
-                      )}
+                      <img
+                        src={lazusChromeButton}
+                        alt=""
+                        aria-hidden="true"
+                        decoding="async"
+                        className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                      />
+                      <span className="relative z-10 flex items-center gap-2">
+                        {isResending ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin text-white" />
+                            <span>Solicitando enlace...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Enviar nuevo enlace</span>
+                            <Send className="w-4 h-4 text-white/95" strokeWidth={1.9} />
+                          </>
+                        )}
+                      </span>
                     </button>
                   </form>
                 )}
@@ -260,7 +297,7 @@ export function VerifyEmailCard() {
           </div>
         ) : (
           /* Case C: Valid initial token state -> Interactive POST Confirmation */
-          <div className="text-center space-y-5 py-4 px-2">
+          <div className="text-center space-y-5 py-5 px-4 rounded-[22px] bg-white/70 backdrop-blur-md border border-white/80 shadow-sm">
             <div className="w-14 h-14 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-600 flex items-center justify-center mx-auto">
               <ShieldCheck className="w-7 h-7" />
             </div>
@@ -269,7 +306,7 @@ export function VerifyEmailCard() {
               <h2 className="text-lg font-semibold text-[#18181B]">
                 Confirma tu correo
               </h2>
-              <p className="text-[13.5px] text-[#71717A] leading-relaxed">
+              <p className="text-[13.5px] text-[#52525B] leading-relaxed">
                 Presiona el botón a continuación para verificar tu cuenta y activar la sincronización completa.
               </p>
             </div>
@@ -279,19 +316,28 @@ export function VerifyEmailCard() {
                 type="button"
                 onClick={handleVerify}
                 disabled={isVerifying}
-                className="specular-button w-full h-12 rounded-[15px] text-white text-[14.5px] font-medium tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-50"
+                className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-60 drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
               >
-                {isVerifying ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>Verificando tu cuenta...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Confirmar mi correo</span>
-                    <ArrowRight className="w-4 h-4 text-white/90" strokeWidth={2} />
-                  </>
-                )}
+                <img
+                  src={lazusChromeButton}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                />
+                <span className="relative z-10 flex items-center gap-2">
+                  {isVerifying ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-white" />
+                      <span>Verificando tu cuenta...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Confirmar mi correo</span>
+                      <ArrowRight className="w-4 h-4 text-white/95" strokeWidth={2.2} />
+                    </>
+                  )}
+                </span>
               </button>
             </div>
           </div>
@@ -302,7 +348,7 @@ export function VerifyEmailCard() {
       <footer className="pt-2 pb-1 text-center">
         <Link
           to="/"
-          className="text-[13px] text-[#71717A] hover:text-[#18181B] transition-colors"
+          className="text-[13.5px] font-medium text-[#2A1829]/85 hover:text-[#1F0F1E] transition-colors"
         >
           Volver a la aplicación
         </Link>

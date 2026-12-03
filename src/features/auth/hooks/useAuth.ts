@@ -1,15 +1,36 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { LoginInput, RegisterInput } from '../../../../shared'
+import { clearLocalSessionData } from '../../../db'
 import { authApi } from '../api/auth.api'
 import { authStore } from '../store/auth.store'
+import { authTransitionStore } from '../store/authTransition'
 
 export const AUTH_QUERY_KEY = ['auth', 'me'] as const
+
+function clearNonAuthQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.removeQueries({
+    predicate: (query) => query.queryKey[0] !== 'auth',
+  })
+}
 
 export function useAuth() {
   const queryClient = useQueryClient()
   const [hasResolvedInitialAuth, setHasResolvedInitialAuth] = useState(false)
   const [isDexieResolved, setIsDexieResolved] = useState(false)
+  const isAuthTransitioning = useSyncExternalStore(
+    authTransitionStore.subscribe,
+    authTransitionStore.getSnapshot,
+    () => false
+  )
+
+  const beginAuthTransition = useCallback(() => {
+    authTransitionStore.begin()
+  }, [])
+
+  const finishAuthTransition = useCallback(() => {
+    authTransitionStore.finish()
+  }, [])
 
   // Consulta de perfil en servidor con sincronización local en Dexie
   const meQuery = useQuery({
@@ -23,7 +44,9 @@ export function useAuth() {
         // Invariant 1.2: Solo un HTTP 401 explícito revoca el perfil local en Dexie
         const status = (err as { status?: number })?.status
         if (status === 401) {
-          await authStore.clearProfile()
+          await clearLocalSessionData()
+          clearNonAuthQueries(queryClient)
+          queryClient.setQueryData(AUTH_QUERY_KEY, null)
           throw err
         }
         // Fallos de red, ECONNREFUSED o 5xx: recuperar perfil de Dexie para mantener sesión offline
@@ -47,20 +70,23 @@ export function useAuth() {
 
   const { data } = meQuery
 
-  // 1. Sincronización proactiva instantánea desde Dexie al arrancar
+  // 1. Sincronización proactiva instantánea desde Dexie al arrancar (Instant-On)
   useEffect(() => {
     void authStore
       .getProfile()
       .then((localUser) => {
-        if (localUser && !queryClient.getQueryData(AUTH_QUERY_KEY)) {
-          queryClient.setQueryData(AUTH_QUERY_KEY, {
-            id: localUser.id,
-            email: localUser.email,
-            displayName: localUser.displayName,
-            avatarUrl: localUser.avatarUrl || null,
-            emailVerified: localUser.emailVerified ?? false,
-            hasPassword: localUser.hasPassword ?? true,
-          })
+        if (localUser) {
+          if (!queryClient.getQueryData(AUTH_QUERY_KEY)) {
+            queryClient.setQueryData(AUTH_QUERY_KEY, {
+              id: localUser.id,
+              email: localUser.email,
+              displayName: localUser.displayName,
+              avatarUrl: localUser.avatarUrl || null,
+              emailVerified: localUser.emailVerified ?? false,
+              hasPassword: localUser.hasPassword ?? true,
+            })
+          }
+          setHasResolvedInitialAuth(true)
         }
         setIsDexieResolved(true)
       })
@@ -91,6 +117,8 @@ export function useAuth() {
   const loginMutation = useMutation({
     mutationFn: async (input: LoginInput) => {
       const response = await authApi.login(input)
+      await clearLocalSessionData()
+      clearNonAuthQueries(queryClient)
       await authStore.saveProfile(response.user)
       queryClient.setQueryData(AUTH_QUERY_KEY, response.user)
       return response.user
@@ -101,6 +129,8 @@ export function useAuth() {
   const registerMutation = useMutation({
     mutationFn: async (input: RegisterInput) => {
       const response = await authApi.register(input)
+      await clearLocalSessionData()
+      clearNonAuthQueries(queryClient)
       await authStore.saveProfile(response.user)
       queryClient.setQueryData(AUTH_QUERY_KEY, response.user)
       return response.user
@@ -113,7 +143,8 @@ export function useAuth() {
       try {
         await authApi.logout()
       } finally {
-        await authStore.clearProfile()
+        await clearLocalSessionData()
+        clearNonAuthQueries(queryClient)
         queryClient.setQueryData(AUTH_QUERY_KEY, null)
       }
     },
@@ -124,6 +155,9 @@ export function useAuth() {
     hasResolvedInitialAuth,
     isLoading: !hasResolvedInitialAuth,
     isAuthenticated: Boolean(data),
+    isAuthTransitioning,
+    beginAuthTransition,
+    finishAuthTransition,
     isSyncingInBackground: meQuery.isFetching,
     isError: meQuery.isError,
     error: meQuery.error,
