@@ -51,18 +51,19 @@ export function DashboardPage() {
   const { user } = useAuth()
   const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
   const { pairingCelebration } = useCoupleRealtime()
-  const { onboardingStep, openCode, tapIntent } = authenticatedRoute.useSearch()
+  const { onboardingStep, openCode, postpone, tapIntent } = authenticatedRoute.useSearch()
   const navigate = useNavigate()
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
-  const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(false)
+  const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(Boolean(postpone))
   const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
   const [latchedOnboardingStep, setLatchedOnboardingStep] = useState(onboardingStep)
 
   useEffect(() => {
-    if (!onboardingStep && !openCode) return
+    if (!onboardingStep && !openCode && !postpone) return
     const capturedStep = onboardingStep
     const shouldOpenCode = Boolean(openCode)
+    const shouldPostpone = Boolean(postpone)
     void navigate({
       to: '/',
       search: tapIntent ? { tapIntent } : {},
@@ -70,8 +71,9 @@ export function DashboardPage() {
     }).then(() => {
       if (capturedStep) setLatchedOnboardingStep(capturedStep)
       if (shouldOpenCode) setIsPairingModalOpen(true)
+      if (shouldPostpone) setHasPostponedOnboarding(true)
     })
-  }, [onboardingStep, openCode, tapIntent, navigate])
+  }, [onboardingStep, openCode, postpone, tapIntent, navigate])
 
   // Keep continuous liquid silk background while couple status resolves (prevents white flash post-login / OAuth)
   if (!partner && isLoadingCouple && !hasPostponedOnboarding) {

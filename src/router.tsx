@@ -146,6 +146,7 @@ export const authenticatedRoute = createRoute({
     tapIntent?: TapIntent
     onboardingStep?: AuthenticatedOnboardingStep
     openCode?: boolean
+    postpone?: boolean
   } => {
     const parsed = TapIntentSchema.safeParse(search.tapIntent)
     const onboardingStep =
@@ -153,10 +154,12 @@ export const authenticatedRoute = createRoute({
         ? search.onboardingStep
         : undefined
     const openCode = search.openCode === true || search.openCode === 'true' ? true : undefined
+    const postpone = search.postpone === true || search.postpone === 'true' ? true : undefined
     return {
       tapIntent: parsed.success ? parsed.data : undefined,
       onboardingStep,
       openCode,
+      postpone,
     }
   },
   beforeLoad: ({ context }) => {

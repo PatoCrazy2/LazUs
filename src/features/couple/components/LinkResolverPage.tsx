@@ -265,6 +265,14 @@ export function LinkResolverPage() {
     })
   }
 
+  const handlePostponeToDashboard = () => {
+    void navigate({
+      to: '/',
+      search: { postpone: true },
+      replace: true,
+    })
+  }
+
   const handleGoHome = () => {
     void navigate({ to: '/', search: {} })
   }
@@ -308,6 +316,7 @@ export function LinkResolverPage() {
         userName={user?.displayName}
         onContinue={handleGoToStepPartnerOrHome}
         onOpenDigitalCode={handleOpenDigitalCodeAtStepPartner}
+        onPostpone={handlePostponeToDashboard}
       />
     )
   }

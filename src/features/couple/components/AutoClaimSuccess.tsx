@@ -19,21 +19,25 @@ export interface AutoClaimSuccessProps {
   /**
    * `'detecting'` keeps the top NFC crystal visor (`35dvh`, radius 34px) poised while
    * the virgin bracelet is verified/claimed; `'linked'` (default) runs the slow 2-stage
-   * GPU choreography: glide visor to center -> expand fullscreen -> Login 3D chrome check burst -> manual actions.
+   * GPU choreography: glide visor to center -> expand fullscreen -> Login 3D chrome check burst
+   * -> big white "Vinculación exitosa" hero -> manual Paso 2 card with 2 CTAs + "Hacerlo después".
    */
   phase?: 'detecting' | 'linked'
   /** Primary manual CTA: continue to Paso 2 ("Vincula con tu pareja"). */
   onContinue: () => void
   /** Secondary manual CTA: open digital code pairing flow (`LZ-XXXX`). */
   onOpenDigitalCode?: () => void
+  /** Discreet bottom link to skip straight to the dashboard. */
+  onPostpone?: () => void
 }
 
 const EASE_SILK = [0.22, 1, 0.36, 1] as const
 
-// Slow, deliberate 2-stage visor choreography timings (ms)
+// Slow, deliberate visor & celebration timings (ms)
 const T_CENTER_MS = 950 // Stage 1: top visor glides slowly down to vertical center (same size)
 const T_EXPAND_MS = 1200 // Stage 2: centered visor expands slowly to full screen (radius 34 -> 0)
 const T_CHECK_TRIGGER_MS = T_CENTER_MS + T_EXPAND_MS - 120 // Launch Login 3D chrome check right as expansion finishes
+const T_SUCCESS_HERO_HOLD_MS = 1250 // Calm hold on big white "Vinculación exitosa" before revealing Paso 2 card
 
 function easeInOutCubic(t: number): number {
   const x = Math.max(0, Math.min(1, t))
@@ -65,11 +69,14 @@ export const AutoClaimSuccess = memo(function AutoClaimSuccess({
   phase = 'linked',
   onContinue,
   onOpenDigitalCode,
+  onPostpone,
 }: AutoClaimSuccessProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
   const { tiltRef } = useViscousGyroscope(!shouldReduceMotion)
 
-  const [burstStage, setBurstStage] = useState<'visor' | 'check_burst' | 'ready'>('visor')
+  const [burstStage, setBurstStage] = useState<'visor' | 'check_burst' | 'success_hero' | 'ready'>(
+    'visor'
+  )
   const [burstMounted, setBurstMounted] = useState(false)
 
   const boxRectRef = useRef<VisorBoxRect | null>(
@@ -177,18 +184,26 @@ export const AutoClaimSuccess = memo(function AutoClaimSuccess({
   }, [isLinked, shouldReduceMotion])
 
   const handlePopStart = useCallback(() => {
-    setBurstStage('ready')
+    setBurstStage('success_hero')
   }, [])
 
   const handleBurstComplete = useCallback(() => {
     setBurstMounted(false)
-    setBurstStage('ready')
   }, [])
 
   const handleBurstFallback = useCallback(() => {
     setBurstMounted(false)
     setBurstStage('ready')
   }, [])
+
+  // Hold big white "Vinculación exitosa" briefly over expanded silk, then reveal manual Paso 2 card
+  useEffect(() => {
+    if (effectiveStage !== 'success_hero' || typeof window === 'undefined') return
+    const timerId = window.setTimeout(() => {
+      setBurstStage('ready')
+    }, T_SUCCESS_HERO_HOLD_MS)
+    return () => window.clearTimeout(timerId)
+  }, [effectiveStage])
 
   const showFullscreenSilk = effectiveStage === 'ready'
 
@@ -263,12 +278,54 @@ export const AutoClaimSuccess = memo(function AutoClaimSuccess({
         />
       )}
 
-      {/* Stage 4: Manual confirmation screen blooming right out of T_POP */}
+      {/* Stage 3b: "¡Pulsera lista!" with crystal pill, soft rose-plum halo & blur-to-focus reveal */}
+      <AnimatePresence>
+        {effectiveStage === 'success_hero' && (
+          <motion.div
+            key="auto-claim-success-hero"
+            initial={
+              shouldReduceMotion
+                ? false
+                : { opacity: 0, scale: 0.9, filter: 'blur(10px)' }
+            }
+            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+            exit={
+              shouldReduceMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: -14, scale: 0.96, filter: 'blur(6px)' }
+            }
+            transition={
+              shouldReduceMotion
+                ? { duration: 0 }
+                : { duration: 0.44, ease: EASE_SILK }
+            }
+            className="fixed inset-0 z-20 flex flex-col items-center justify-center px-6 text-center pointer-events-none"
+          >
+            <div
+              style={{
+                background:
+                  'radial-gradient(closest-side, rgba(132, 16, 78, 0.28) 0%, rgba(132, 16, 78, 0.08) 58%, rgba(132, 16, 78, 0) 100%)',
+              }}
+              className="flex flex-col items-center gap-3 px-8 py-10"
+            >
+              <h1 className="font-brand-tagline text-[38px] sm:text-[42px] leading-[1.06] font-bold tracking-[-0.028em] text-white drop-shadow-[0_6px_22px_rgba(110,12,68,0.48)]">
+                ¡Pulsera lista!
+              </h1>
+
+              <p className="font-ui-soft text-[15px] font-medium text-white/92 drop-shadow-[0_2px_10px_rgba(110,12,68,0.36)]">
+                Ya está conectada a ti
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Stage 4: Manual Paso 2 card blooming after "Vinculación exitosa" */}
       <AnimatePresence>
         {effectiveStage === 'ready' && (
           <motion.main
             key="auto-claim-ready"
-            initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.94, y: 10 }}
+            initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={
               shouldReduceMotion ? { duration: 0 } : { duration: 0.44, ease: EASE_SILK }
@@ -289,13 +346,13 @@ export const AutoClaimSuccess = memo(function AutoClaimSuccess({
                 <div className="space-y-5">
                   <div className="space-y-2.5">
                     <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
-                      Pulsera activada
+                      Paso 2 de 2
                     </p>
                     <h1 className="font-brand-tagline text-[26px] font-bold tracking-[-0.02em] text-[#1D0E1B] leading-tight">
-                      {firstName ? `¡Pulsera vinculada, ${firstName}!` : 'Pulsera vinculada'}
+                      {firstName ? `Vincula con tu pareja, ${firstName}` : 'Vincula con tu pareja'}
                     </h1>
                     <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[285px] mx-auto">
-                      Ya quedó enlazada a tu cuenta. Acerca tu teléfono a la pulsera de tu pareja o
+                      Tu pulsera ya quedó registrada. Acerca tu teléfono a la pulsera de tu pareja o
                       usa un código digital para unir su espacio.
                     </p>
                   </div>
@@ -332,7 +389,20 @@ export const AutoClaimSuccess = memo(function AutoClaimSuccess({
               </LiquidCrystalCard>
             </section>
 
-            <div className="h-6" aria-hidden="true" />
+            {/* Discreet postpone link for quick navigation into the dashboard */}
+            <div className="pt-4 pb-2 flex flex-col items-center gap-2 text-center">
+              <button
+                type="button"
+                onClick={onPostpone ?? onContinue}
+                className="group inline-flex flex-col items-center gap-1.5 text-[14px] font-medium text-[#4E2340] hover:text-[#1D0E1B] transition-colors cursor-pointer py-1"
+              >
+                <span>Hacerlo después</span>
+                <span
+                  aria-hidden="true"
+                  className="w-full h-[2px] rounded-full bg-gradient-to-r from-[#FF8CC8]/55 via-white/90 to-[#FF8CC8]/55 shadow-[0_1px_6px_rgba(255,255,255,0.75)] group-hover:opacity-100 opacity-85 transition-opacity"
+                />
+              </button>
+            </div>
           </motion.main>
         )}
       </AnimatePresence>
