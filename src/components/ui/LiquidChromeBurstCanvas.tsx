@@ -11,8 +11,11 @@ export interface LiquidChromeAnchor {
 
 export interface LiquidChromeBurstCanvasProps {
   anchor: LiquidChromeAnchor
-  /** `'button_morph'` (default, Login/Register) or `'center_check'` (blooms 3D chrome check & pop at center). */
-  mode?: 'button_morph' | 'center_check'
+  /**
+   * `'button_morph'` (default, Login/Register), `'center_check'` (Paso 1 auto-claim),
+   * or `'center_heart'` (Paso 2 partner pairing ritual with organic LazUs heart).
+   */
+  mode?: 'button_morph' | 'center_check' | 'center_heart'
   /** Fired at the exact T_POP frame so the next screen can mount beneath the evaporating chrome mist. */
   onPopStart?: () => void
   onBurstComplete: () => void
@@ -101,6 +104,7 @@ const FRAGMENT_SHADER_SOURCE = `
 
   uniform float u_checkProgress;
   uniform float u_checkSharp;
+  uniform float u_glyphType;
 
   uniform float u_thinFilm;
   uniform float u_popHole;
@@ -141,6 +145,45 @@ const FRAGMENT_SHADER_SOURCE = `
     float k = 0.042;
     float m = min(d1, d2);
     return m - k * log(exp(-(d1 - m) / k) + exp(-(d2 - m) / k)) + k * 0.693147;
+  }
+
+  // Organic rounded LazUs heart loop matching public/badge-96x96.png (plump, playful, non-geometric)
+  float sdOrganicHeart(vec2 p) {
+    vec2 p0  = vec2( 0.03, -0.13);
+    vec2 p1  = vec2( 0.24, -0.26);
+    vec2 p2  = vec2( 0.42, -0.14);
+    vec2 p3  = vec2( 0.39,  0.06);
+    vec2 p4  = vec2( 0.17,  0.16);
+    vec2 p5  = vec2( 0.03,  0.30);
+    vec2 p6  = vec2(-0.10,  0.35);
+    vec2 p7  = vec2(-0.27,  0.22);
+    vec2 p8  = vec2(-0.41,  0.04);
+    vec2 p9  = vec2(-0.40, -0.17);
+    vec2 p10 = vec2(-0.21, -0.29);
+    vec2 p11 = vec2(-0.05, -0.22);
+
+    float d0  = sdSegment(p, p0,  p1);
+    float d1  = sdSegment(p, p1,  p2);
+    float d2  = sdSegment(p, p2,  p3);
+    float d3  = sdSegment(p, p3,  p4);
+    float d4  = sdSegment(p, p4,  p5);
+    float d5  = sdSegment(p, p5,  p6);
+    float d6  = sdSegment(p, p6,  p7);
+    float d7  = sdSegment(p, p7,  p8);
+    float d8  = sdSegment(p, p8,  p9);
+    float d9  = sdSegment(p, p9,  p10);
+    float d10 = sdSegment(p, p10, p11);
+    float d11 = sdSegment(p, p11, p0);
+
+    float m = min(min(min(d0, d1), min(d2, d3)), min(min(d4, d5), min(d6, d7)));
+    m = min(m, min(min(d8, d9), min(d10, d11)));
+
+    float k = 0.034;
+    float s =
+      exp(-(d0 - m) / k) + exp(-(d1 - m) / k) + exp(-(d2 - m) / k) + exp(-(d3 - m) / k) +
+      exp(-(d4 - m) / k) + exp(-(d5 - m) / k) + exp(-(d6 - m) / k) + exp(-(d7 - m) / k) +
+      exp(-(d8 - m) / k) + exp(-(d9 - m) / k) + exp(-(d10 - m) / k) + exp(-(d11 - m) / k);
+    return max(0.0, m - k * log(max(s, 0.0001)) + k * 0.693147);
   }
 
   // Outer silhouette SDF combining contracting capsule, asymmetric Frame-01 droplet & molten rim waves
@@ -196,17 +239,22 @@ const FRAGMENT_SHADER_SOURCE = `
       cos((nq.x * 0.8 - nq.y * 1.1) * 2.2 + u_timeSec * 1.65) * 0.45;
     h += swim * u_baseR * 0.036 * u_internalWaveAmp * interiorMask;
 
-    // 3D Sculpted Embossed Checkmark + Smooth Concave Obsidian Moat (Storyboard Frames 04 -> 07)
+    // 3D Sculpted Embossed Glyph (Checkmark or Organic Heart) + Smooth Concave Obsidian Moat
     if (u_checkProgress > 0.001) {
-      float dc = sdSmoothCheck(nq);
-      float distFromCenter = length(nq - vec2(-0.02, 0.05));
-      float revealR = u_checkProgress * 0.84;
+      bool isHeart = u_glyphType > 0.5;
+      float dc = isHeart ? sdOrganicHeart(nq) : sdSmoothCheck(nq);
+      float distFromCenter = length(nq - (isHeart ? vec2(0.0, 0.02) : vec2(-0.02, 0.05)));
+      float revealR = u_checkProgress * 0.88;
       float revealMask =
         smoothstep(revealR + 0.22, revealR - 0.06, distFromCenter) *
         smoothstep(0.96, 0.73, s);
 
-      float sigmaRidge = mix(0.138, 0.096, u_checkSharp);
-      float sigmaMoat = mix(0.232, 0.185, u_checkSharp);
+      float sigmaRidge = isHeart
+        ? mix(0.112, 0.078, u_checkSharp)
+        : mix(0.138, 0.096, u_checkSharp);
+      float sigmaMoat = isHeart
+        ? mix(0.198, 0.152, u_checkSharp)
+        : mix(0.232, 0.185, u_checkSharp);
       float ampRidge = (0.16 + 0.25 * u_checkSharp) * u_baseR;
       float ampMoat = (0.04 + 0.175 * u_checkSharp) * u_baseR;
 
@@ -618,6 +666,7 @@ export function LiquidChromeBurstCanvas({
     const locHeroAlpha = gl.getUniformLocation(program, 'u_heroAlpha')
     const locCheckProgress = gl.getUniformLocation(program, 'u_checkProgress')
     const locCheckSharp = gl.getUniformLocation(program, 'u_checkSharp')
+    const locGlyphType = gl.getUniformLocation(program, 'u_glyphType')
     const locThinFilm = gl.getUniformLocation(program, 'u_thinFilm')
     const locPopHole = gl.getUniformLocation(program, 'u_popHole')
     const locPopOffset = gl.getUniformLocation(program, 'u_popOffset')
@@ -658,26 +707,27 @@ export function LiquidChromeBurstCanvas({
       onCompleteRef.current()
     }
 
-    const isCenterCheck = mode === 'center_check'
+    const isCenterMode = mode === 'center_check' || mode === 'center_heart'
+    const glyphType = mode === 'center_heart' ? 1.0 : 0.0
 
     const render = (now: number) => {
       if (isDisposed) return
       const rawElapsed = Math.max(0, now - startTime)
-      const elapsed = isCenterCheck ? T_CONTRACT_END + rawElapsed : rawElapsed
+      const elapsed = isCenterMode ? T_CONTRACT_END + rawElapsed : rawElapsed
       const dt = Math.min(Math.max((now - prevTime) / 1000, 0), 0.04)
       prevTime = now
       const timeSec = elapsed / 1000
 
-      // 1. Texture -> 3D MatCap cross-blend over the first 520ms (instant 3D MatCap in center_check)
-      const matcapMix = isCenterCheck
+      // 1. Texture -> 3D MatCap cross-blend over the first 520ms (instant 3D MatCap in center modes)
+      const matcapMix = isCenterMode
         ? 1.0
         : smoothstep01((elapsed - 45) / (T_MATCAP_FULL - 45))
 
       // 2. Hero position: stays in place during full 1.05s contraction, then glides smoothly to center
-      let heroX = isCenterCheck ? targetX : anchor.startCenterX
-      let heroY = isCenterCheck ? targetY : anchor.startCenterY
+      let heroX = isCenterMode ? targetX : anchor.startCenterX
+      let heroY = isCenterMode ? targetY : anchor.startCenterY
 
-      if (!isCenterCheck) {
+      if (!isCenterMode) {
         if (elapsed < T_CONTRACT_END) {
           // Subtle buoyancy hover (-6px) in the final 300ms of contraction as droplet rounds up
           const preHover = smoothstep01((elapsed - 720) / (T_CONTRACT_END - 720))
@@ -732,7 +782,7 @@ export function LiquidChromeBurstCanvas({
         // BEAT 2 (1050 -> 1750ms): Silky ascent & organic inflation (Frame 01 -> 02 -> 03)
         const uRise = clamp01((elapsed - T_CONTRACT_END) / (T_RISE_END - T_CONTRACT_END))
         const inflate = easeOutCubic(uRise)
-        if (isCenterCheck) {
+        if (isCenterMode) {
           baseR = Math.max(6, medallionR * inflate)
           heroAlpha = smoothstep01(uRise / 0.24)
           dropMode = 0.0
@@ -859,6 +909,7 @@ export function LiquidChromeBurstCanvas({
       gl.uniform1f(locHeroAlpha, heroAlpha)
       gl.uniform1f(locCheckProgress, checkProgress)
       gl.uniform1f(locCheckSharp, checkSharp)
+      gl.uniform1f(locGlyphType, glyphType)
       gl.uniform1f(locThinFilm, thinFilm)
       gl.uniform1f(locPopHole, popHole)
       gl.uniform2f(locPopOffset, medallionR * 0.20, -medallionR * 0.16)
