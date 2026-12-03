@@ -1,6 +1,7 @@
 import { Download, Images, Moon, RefreshCw, Share2, Sparkles, Sun } from 'lucide-react'
 import { useState } from 'react'
 import type { WeeklyCollageItem } from '../../../../shared'
+import { ChromeButton, CrystalPillButton, GlassPanel } from '../../../components/ui'
 import { mediaApi } from '../api/media.api'
 import { useWeeklyCollages } from '../hooks/useWeeklyCollages'
 import {
@@ -38,18 +39,20 @@ export function MomentsGalleryView({
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <Images className="w-4 h-4 text-[var(--brand-magenta)]" />
-          <h3 className="text-sm font-semibold text-[#18181B]">Nuestros Momentos</h3>
+          <h3 className="font-brand-tagline text-[15px] font-bold tracking-[-0.01em] text-[var(--brand-text)]">
+            Nuestros Momentos
+          </h3>
         </div>
 
         {collages.length > 0 && (
-          <div className="inline-flex items-center rounded-lg border border-[#EAEAEA] bg-white p-0.5 text-[11px]">
+          <div className="glass-chip inline-flex items-center rounded-full p-0.5 text-[11px] font-ui-soft">
             <button
               type="button"
               onClick={() => setSelectedTheme('light')}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full transition-all cursor-pointer ${
                 selectedTheme === 'light'
-                  ? 'bg-[#18181B] text-white font-medium'
-                  : 'text-zinc-500 hover:text-[#18181B]'
+                  ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-text)] font-semibold shadow-2xs'
+                  : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
               }`}
             >
               <Sun className="w-3 h-3" />
@@ -58,10 +61,10 @@ export function MomentsGalleryView({
             <button
               type="button"
               onClick={() => setSelectedTheme('night')}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full transition-all cursor-pointer ${
                 selectedTheme === 'night'
-                  ? 'bg-[#18181B] text-white font-medium'
-                  : 'text-zinc-500 hover:text-[#18181B]'
+                  ? 'bg-[var(--brand-text)] text-white font-semibold shadow-2xs'
+                  : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
               }`}
             >
               <Moon className="w-3 h-3" />
@@ -72,17 +75,23 @@ export function MomentsGalleryView({
       </div>
 
       {isLoading ? (
-        <div className="rounded-2xl border border-[#EAEAEA] bg-white p-5 text-xs text-zinc-400">
+        <GlassPanel
+          radius={26}
+          padding="md"
+          className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
+        >
           Cargando collages semanales...
-        </div>
+        </GlassPanel>
       ) : collages.length === 0 ? (
-        <div className="rounded-2xl border border-[#EAEAEA] bg-white p-5 text-center space-y-1">
-          <p className="text-xs font-medium text-zinc-600">Tu álbum semanal te espera</p>
-          <p className="text-[11px] text-zinc-400">
+        <GlassPanel radius={26} padding="md" className="text-center space-y-1">
+          <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
+            Tu álbum semanal te espera
+          </p>
+          <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/80">
             Al revelar retos de la semana, aquí podrás generar su collage 9:16 listo para guardar o
             compartir.
           </p>
-        </div>
+        </GlassPanel>
       ) : (
         <div className="space-y-3">
           {collages.map((collage) => {
@@ -94,14 +103,19 @@ export function MomentsGalleryView({
             const isSharingThis = sharingId === collage.id
 
             return (
-              <article
+              <GlassPanel
                 key={collage.id}
-                className="rounded-2xl border border-[#EAEAEA] bg-white p-4 space-y-3"
+                as="article"
+                radius={28}
+                padding="md"
+                className="space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-semibold text-[#18181B]">Semana {rangeLabel}</p>
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="font-brand-tagline text-[15px] font-bold text-[var(--brand-text)]">
+                      Semana {rangeLabel}
+                    </p>
+                    <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/80">
                       {collage.activities_count}{' '}
                       {collage.activities_count === 1
                         ? 'recuerdo revelado'
@@ -109,10 +123,10 @@ export function MomentsGalleryView({
                     </p>
                   </div>
                   <span
-                    className={`text-[10px] font-medium px-2.5 py-1 rounded-full border ${
+                    className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border ${
                       isRendered
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                        ? 'bg-emerald-50/85 text-emerald-700 border-emerald-200/80'
+                        : 'bg-[var(--brand-blush)]/85 text-[var(--brand-magenta)] border-white/85'
                     }`}
                   >
                     {isRendered ? 'Guardado' : 'Listo para crear'}
@@ -130,60 +144,51 @@ export function MomentsGalleryView({
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={isSharingThis || isRendering}
+                      <ChromeButton
+                        size="sm"
+                        fullWidth={false}
+                        className="flex-1"
+                        loading={isSharingThis}
+                        disabled={isRendering}
                         onClick={() => void onShare(collage)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#18181B] text-white text-xs font-medium hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
+                        icon={<Share2 className="w-3.5 h-3.5 shrink-0" />}
                       >
-                        {isSharingThis ? (
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Share2 className="w-3.5 h-3.5" />
-                        )}
-                        <span>Compartir / Guardar</span>
-                      </button>
+                        Compartir / Guardar
+                      </ChromeButton>
 
-                      <button
-                        type="button"
+                      <CrystalPillButton
+                        variant="compact"
                         disabled={isRendering || isSharingThis}
                         onClick={() => void onGenerate(collage, selectedTheme)}
                         title="Regenerar collage con el tema seleccionado"
-                        className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-[#EAEAEA] bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 transition-colors cursor-pointer"
+                        icon={<RefreshCw className={`w-3.5 h-3.5 ${isRendering ? 'animate-spin' : ''}`} />}
                       >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isRendering ? 'animate-spin' : ''}`} />
-                        <span>Actualizar</span>
-                      </button>
+                        Actualizar
+                      </CrystalPillButton>
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-dashed border-rose-200 bg-rose-50/40 p-4 space-y-3 text-center">
+                  <div className="rounded-2xl border border-dashed border-[var(--brand-pink)]/50 bg-white/55 backdrop-blur-xs p-4 space-y-3 text-center">
                     <div className="space-y-1">
-                      <p className="text-xs font-medium text-[#18181B]">
+                      <p className="font-brand-tagline text-xs font-bold text-[var(--brand-text)]">
                         ¡Su resumen semanal está listo!
                       </p>
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
                         Compilaremos sus fotos y mejores frases en una tarjeta 9:16 privada.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={isRendering}
+                    <ChromeButton
+                      size="sm"
+                      fullWidth={false}
+                      loading={isRendering}
                       onClick={() => void onGenerate(collage, selectedTheme)}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#18181B] text-white text-xs font-medium hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
+                      icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
                     >
-                      {isRendering ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
-                      )}
-                      <span>
-                        {isRendering ? 'Creando collage HD...' : 'Generar collage 9:16'}
-                      </span>
-                    </button>
+                      {isRendering ? 'Creando collage HD...' : 'Generar collage 9:16'}
+                    </ChromeButton>
                   </div>
                 )}
-              </article>
+              </GlassPanel>
             )
           })}
         </div>

@@ -1,5 +1,12 @@
-import { Bell, CheckCircle2, Loader2, X } from 'lucide-react'
+import { Bell, CheckCircle2, X } from 'lucide-react'
 import { useState } from 'react'
+import {
+  ChromeButton,
+  CrystalIconButton,
+  CrystalPillButton,
+  CrystalTile,
+  GlassPanel,
+} from '../../../components/ui'
 import { usePushNotifications } from '../hooks/usePushNotifications'
 import { IosStandaloneInstallGuide } from './IosStandaloneInstallGuide'
 
@@ -50,10 +57,15 @@ export function ContextualPushPrompt({
 
   if (justActivated) {
     return (
-      <div className="w-full rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-3 flex items-center gap-2.5 text-xs text-emerald-800">
+      <GlassPanel
+        variant="subtle"
+        radius={18}
+        padding="sm"
+        className="w-full flex items-center gap-2.5 text-xs font-ui-soft text-emerald-800 border-emerald-200/80"
+      >
         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
         <span>¡Listo! Te avisaremos en cuanto haya novedades en su espacio.</span>
-      </div>
+      </GlassPanel>
     )
   }
 
@@ -73,14 +85,14 @@ export function ContextualPushPrompt({
   if (uiState === 'ios_needs_install') {
     return (
       <div className="relative">
-        <button
-          type="button"
+        <CrystalIconButton
+          size="sm"
           onClick={handleDismiss}
           aria-label="Cerrar sugerencia de instalación"
-          className="absolute top-2.5 right-2.5 p-1 rounded-full text-zinc-400 hover:text-[#18181B] hover:bg-white/80 transition-colors cursor-pointer"
+          className="absolute top-2.5 right-2.5 z-10 w-7 h-7 rounded-full"
         >
           <X className="w-3.5 h-3.5" />
-        </button>
+        </CrystalIconButton>
         <IosStandaloneInstallGuide compact />
       </div>
     )
@@ -97,29 +109,42 @@ export function ContextualPushPrompt({
       : 'Avisos 100% privados (nunca mostramos el contenido en la pantalla de bloqueo).'
 
   return (
-    <div className="w-full rounded-xl border border-[#EAEAEA] bg-zinc-50/80 p-3.5 space-y-3 text-left relative">
-      <button
-        type="button"
+    <GlassPanel
+      variant="subtle"
+      radius={20}
+      padding="sm"
+      className="w-full space-y-3 text-left relative"
+    >
+      <CrystalIconButton
+        size="sm"
         onClick={handleDismiss}
         aria-label="Ahora no"
-        className="absolute top-2.5 right-2.5 p-1 rounded-full text-zinc-400 hover:text-[#18181B] hover:bg-white transition-colors cursor-pointer"
+        className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full"
       >
         <X className="w-3.5 h-3.5" />
-      </button>
+      </CrystalIconButton>
 
-      <div className="flex items-start gap-2.5 pr-5">
-        <div className="w-7 h-7 rounded-lg bg-white border border-[#EAEAEA] flex items-center justify-center shrink-0 text-[var(--brand-magenta)]">
-          <Bell className="w-3.5 h-3.5" />
-        </div>
+      <div className="flex items-start gap-2.5 pr-7">
+        <CrystalTile size="sm">
+          <Bell className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
+        </CrystalTile>
         <div className="space-y-0.5">
-          <p className="text-xs font-semibold text-[#18181B]">{headline}</p>
-          <p className="text-[11.5px] text-zinc-500 leading-relaxed">{subtitle}</p>
+          <p className="font-brand-tagline text-xs font-bold text-[var(--brand-text)]">
+            {headline}
+          </p>
+          <p className="text-[11.5px] font-ui-soft text-[var(--brand-text-muted)]/85 leading-relaxed">
+            {subtitle}
+          </p>
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        <button
-          type="button"
+        <ChromeButton
+          size="sm"
+          fullWidth={false}
+          className="flex-1"
+          loading={isSubscribing}
+          icon={<Bell className="w-3.5 h-3.5 shrink-0" />}
           onClick={async () => {
             try {
               await subscribe()
@@ -128,38 +153,22 @@ export function ContextualPushPrompt({
               // Error gestionado por subscribeError
             }
           }}
-          disabled={isSubscribing}
-          className="flex-1 py-2 px-3 rounded-lg bg-[#18181B] text-white text-xs font-medium hover:bg-zinc-800 active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
         >
-          {isSubscribing ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Activando...</span>
-            </>
-          ) : (
-            <>
-              <Bell className="w-3.5 h-3.5" />
-              <span>Activar avisos</span>
-            </>
-          )}
-        </button>
+          {isSubscribing ? 'Activando...' : 'Activar avisos'}
+        </ChromeButton>
 
-        <button
-          type="button"
-          onClick={handleDismiss}
-          className="py-2 px-3 rounded-lg bg-white border border-[#EAEAEA] text-zinc-600 text-xs font-medium hover:text-[#18181B] transition-colors cursor-pointer"
-        >
+        <CrystalPillButton variant="compact" onClick={handleDismiss}>
           Ahora no
-        </button>
+        </CrystalPillButton>
       </div>
 
       {subscribeError && (
-        <p className="text-[11px] text-rose-600">
+        <p className="text-[11px] font-medium text-rose-700">
           {subscribeError instanceof Error
             ? subscribeError.message
             : 'No se pudieron activar los avisos'}
         </p>
       )}
-    </div>
+    </GlassPanel>
   )
 }
