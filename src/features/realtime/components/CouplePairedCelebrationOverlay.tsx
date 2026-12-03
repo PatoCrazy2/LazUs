@@ -5,6 +5,8 @@ import type { PairingCelebration } from '../realtime.context'
 
 interface CouplePairedCelebrationOverlayProps {
   celebration: PairingCelebration | null
+  /** Clears the active pairing celebration in RealtimeProvider. */
+  onDismiss?: () => void
   /** Optional prop to skip the WebGL burst intro (useful for tests). */
   skipBurst?: boolean
 }
@@ -17,6 +19,7 @@ function extractPartnerFirstName(displayName?: string | null): string {
 
 export function CouplePairedCelebrationOverlay({
   celebration,
+  onDismiss,
   skipBurst = false,
 }: CouplePairedCelebrationOverlayProps) {
   const [dismissedId, setDismissedId] = useState<number | null>(null)
@@ -35,6 +38,13 @@ export function CouplePairedCelebrationOverlay({
   const isVisible = celebration !== null && celebration.id !== dismissedId
   const partnerFirstName = extractPartnerFirstName(celebration?.partnerDisplayName)
 
+  const handleDismiss = () => {
+    if (celebration) {
+      setDismissedId(celebration.id)
+    }
+    onDismiss?.()
+  }
+
   return (
     <div
       data-testid="couple-paired-celebration-overlay"
@@ -50,7 +60,7 @@ export function CouplePairedCelebrationOverlay({
           burstMode="center_check"
           burstAnchor={centerAnchor}
           skipBurst={skipBurst}
-          onContinue={() => setDismissedId(celebration.id)}
+          onContinue={handleDismiss}
         />
       ) : null}
     </div>

@@ -50,7 +50,7 @@ const queryClient = new QueryClient({
 export function DashboardPage() {
   const { user } = useAuth()
   const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
-  const { pairingCelebration } = useCoupleRealtime()
+  const { pairingCelebration, dismissPairingCelebration } = useCoupleRealtime()
   const { onboardingStep, openCode, openRadar, postpone, tapIntent } = authenticatedRoute.useSearch()
   const navigate = useNavigate()
 
@@ -59,12 +59,6 @@ export function DashboardPage() {
   const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
   const [latchedOnboardingStep, setLatchedOnboardingStep] = useState(onboardingStep)
   const [latchedOpenRadar, setLatchedOpenRadar] = useState(Boolean(openRadar))
-
-  useEffect(() => {
-    if (partner && isPairingModalOpen) {
-      setIsPairingModalOpen(false)
-    }
-  }, [partner, isPairingModalOpen])
 
   useEffect(() => {
     if (!onboardingStep && !openCode && !openRadar && !postpone) return
@@ -84,43 +78,41 @@ export function DashboardPage() {
     })
   }, [onboardingStep, openCode, openRadar, postpone, tapIntent, navigate])
 
-  // Keep continuous liquid silk background while couple status resolves (prevents white flash post-login / OAuth)
-  if (!partner && isLoadingCouple && !hasPostponedOnboarding) {
-    return (
-      <div className="relative z-10 min-h-[100dvh] w-full bg-transparent" aria-busy="true">
-        <LiquidSilkBackground />
-      </div>
-    )
-  }
-
-  // Conditional Post-Auth Onboarding when user has no partner yet (Email/Password + Google OAuth)
-  if (!partner && !hasPostponedOnboarding) {
-    return (
-      <>
-        <PostAuthOnboarding
-          displayName={user?.displayName}
-          myTagsCount={myTags.length}
-          initialStep={latchedOnboardingStep}
-          initialNfcRadarOpen={latchedOpenRadar}
-          enteredFromAuthBurst={enteredFromAuthBurst}
-          onOpenDigitalCode={() => setIsPairingModalOpen(true)}
-          onPostpone={() => setHasPostponedOnboarding(true)}
-          onRefreshCouple={() => void currentCoupleQuery.refetch()}
-        />
-        <CouplePairedCelebrationOverlay celebration={pairingCelebration} />
-        <PairingSettingsModal
-          isOpen={isPairingModalOpen}
-          onClose={() => setIsPairingModalOpen(false)}
-        />
-      </>
-    )
-  }
-
   return (
-    <PairedDashboardContent
-      isPairingModalOpen={isPairingModalOpen}
-      setIsPairingModalOpen={setIsPairingModalOpen}
-    />
+    <>
+      {!partner && isLoadingCouple && !hasPostponedOnboarding ? (
+        <div className="relative z-10 min-h-[100dvh] w-full bg-transparent" aria-busy="true">
+          <LiquidSilkBackground />
+        </div>
+      ) : !partner && !hasPostponedOnboarding ? (
+        <>
+          <PostAuthOnboarding
+            displayName={user?.displayName}
+            myTagsCount={myTags.length}
+            initialStep={latchedOnboardingStep}
+            initialNfcRadarOpen={latchedOpenRadar}
+            enteredFromAuthBurst={enteredFromAuthBurst}
+            onOpenDigitalCode={() => setIsPairingModalOpen(true)}
+            onPostpone={() => setHasPostponedOnboarding(true)}
+            onRefreshCouple={() => void currentCoupleQuery.refetch()}
+          />
+          <PairingSettingsModal
+            isOpen={isPairingModalOpen}
+            onClose={() => setIsPairingModalOpen(false)}
+          />
+        </>
+      ) : (
+        <PairedDashboardContent
+          isPairingModalOpen={isPairingModalOpen}
+          setIsPairingModalOpen={setIsPairingModalOpen}
+        />
+      )}
+
+      <CouplePairedCelebrationOverlay
+        celebration={pairingCelebration}
+        onDismiss={dismissPairingCelebration}
+      />
+    </>
   )
 }
 
@@ -135,7 +127,7 @@ function PairedDashboardContent({
 }: PairedDashboardContentProps) {
   const { user, logout, isLoggingOut } = useAuth()
   const { partner } = useCouple()
-  const { isPartnerOnline, affectionPulse, pairingCelebration } = useCoupleRealtime()
+  const { isPartnerOnline, affectionPulse } = useCoupleRealtime()
   const { sendAffection, isSending: isSendingAffection } = useSendAffection()
   const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
   const { tapIntent } = authenticatedRoute.useSearch()
@@ -172,7 +164,6 @@ function PairedDashboardContent({
       <AmbientRibbons />
       <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
       <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
-      <CouplePairedCelebrationOverlay celebration={pairingCelebration} />
 
       {/* Top Banner if email is not yet verified */}
       <UnverifiedEmailBanner />
