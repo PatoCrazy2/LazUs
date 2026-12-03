@@ -1,4 +1,4 @@
-import { ExternalLink, Pause, Play } from 'lucide-react'
+import { ExternalLink, Pause, Play, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { MusicTrack } from '../../../../shared'
 import { CrystalIconButton, GlassPanel } from '../../../components/ui'
@@ -7,12 +7,14 @@ interface MusicPlayerCardProps {
   track: MusicTrack
   showExternalLink?: boolean
   compact?: boolean
+  onClear?: () => void
 }
 
 export function MusicPlayerCard({
   track,
   showExternalLink = true,
   compact = false,
+  onClear,
 }: MusicPlayerCardProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -54,7 +56,18 @@ export function MusicPlayerCard({
   }
 
   return (
-    <GlassPanel variant="subtle" radius={20} padding="sm" className="space-y-2.5">
+    <GlassPanel variant="subtle" radius={20} padding="sm" className="relative space-y-2.5">
+      {onClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Cambiar canción"
+          title="Cambiar canción"
+          className="absolute -top-2 -right-2 z-10 w-6 h-6 rounded-full bg-white/95 border border-white shadow-[0_4px_12px_-3px_rgba(154,28,96,0.28)] flex items-center justify-center text-[var(--brand-text-muted)] hover:text-[var(--brand-magenta)] active:scale-95 transition-all cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" strokeWidth={2.4} />
+        </button>
+      )}
       <audio ref={audioRef} src={track.preview_url} preload="none" />
 
       <div className="flex items-center gap-3">

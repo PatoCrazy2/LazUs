@@ -354,7 +354,7 @@ export function ActivityInputs({
               )}
 
               {tracks.length > 0 && (
-                <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                <div className="max-h-56 overflow-y-auto no-scrollbar space-y-2">
                   {tracks.map((track) => (
                     <GlassPanel
                       key={track.track_id}
@@ -388,24 +388,20 @@ export function ActivityInputs({
               )}
             </>
           ) : (
-            <div className="space-y-2.5">
-              <MusicPlayerCard track={selectedTrack} showExternalLink={false} />
-              <div className="flex items-center justify-between gap-2">
-                <GlassInput
-                  type="text"
-                  value={musicNote}
-                  onChange={(e) => setMusicNote(e.target.value)}
-                  maxLength={500}
-                  placeholder="¿Por qué elegiste esta canción? (opcional)"
-                  className="flex-1 py-2 text-xs font-ui-soft"
-                />
-                <CrystalPillButton
-                  variant="compact"
-                  onClick={() => setSelectedTrack(null)}
-                >
-                  Cambiar
-                </CrystalPillButton>
-              </div>
+            <div className="space-y-3 pt-1">
+              <MusicPlayerCard
+                track={selectedTrack}
+                showExternalLink={false}
+                onClear={() => setSelectedTrack(null)}
+              />
+              <GlassInput
+                type="text"
+                value={musicNote}
+                onChange={(e) => setMusicNote(e.target.value)}
+                maxLength={500}
+                placeholder="¿Por qué elegiste esta canción? (opcional)"
+                className="font-ui-soft"
+              />
             </div>
           )}
         </div>

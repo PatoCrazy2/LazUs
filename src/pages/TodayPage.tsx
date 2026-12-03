@@ -1,7 +1,8 @@
-import { Heart } from 'lucide-react'
 import { useAppShell } from '../components/layout/AppShellContext'
-import { ChromeButton, CrystalPillButton, GlassPanel } from '../components/ui'
+import { ChromeButton, GlassPanel } from '../components/ui'
 import { TodayActivityCard } from '../features/activities/components'
+import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
+import { AffectionGestureCard } from '../features/affection'
 import { useAuth } from '../features/auth/hooks/useAuth'
 import { useCouple } from '../features/couple/hooks/useCouple'
 import { ContextualPushPrompt } from '../features/notifications'
@@ -9,10 +10,12 @@ import { ContextualPushPrompt } from '../features/notifications'
 export function TodayPage() {
   const { user } = useAuth()
   const { partner } = useCouple()
+  const { activity } = useTodayActivity()
   const { openPairingModal, sendQuickAffection, isSendingAffection, autoRevealLatched } =
     useAppShell()
 
   const firstName = (user?.displayName || 'Amor').trim().split(/\s+/)[0] || 'Amor'
+  const hasAnsweredToday = Boolean(activity?.my_submission)
 
   if (!partner) {
     return (
@@ -49,16 +52,13 @@ export function TodayPage() {
         }
       />
 
-      <CrystalPillButton
-        fullWidth
-        onClick={sendQuickAffection}
-        disabled={isSendingAffection}
-        icon={
-          <Heart className="w-4 h-4 text-[var(--brand-magenta)] fill-[var(--brand-magenta)] shrink-0" />
-        }
-      >
-        Enviar toque de afecto a {partner.display_name}
-      </CrystalPillButton>
+      {hasAnsweredToday && (
+        <AffectionGestureCard
+          partnerName={partner.display_name}
+          disabled={isSendingAffection}
+          onSend={sendQuickAffection}
+        />
+      )}
     </div>
   )
 }

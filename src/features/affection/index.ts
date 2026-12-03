@@ -4,6 +4,10 @@ export {
   type SendAffectionResponse,
 } from './api/affection.api'
 export {
+  AffectionGestureCard,
+  type AffectionGestureCardProps,
+} from './components/AffectionGestureCard'
+export {
   FloatingHeartBurst,
   type FloatingHeartBurstProps,
 } from './components/FloatingHeartBurst'

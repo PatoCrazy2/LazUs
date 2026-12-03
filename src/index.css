@@ -42,6 +42,16 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* Native-like scroll containers without visible scrollbar chrome */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Scoped minimalist luxury typography (testing on Login before global rollout) */
 .font-ui-soft {
   font-family: 'DM Sans', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

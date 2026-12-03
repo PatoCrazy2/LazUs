@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { motion, useReducedMotion } from 'framer-motion'
-import { Images, Sparkles, Users, type LucideIcon } from 'lucide-react'
+import { Images, Sun, Users, type LucideIcon } from 'lucide-react'
 
 export type AppNavTab = 'today' | 'moments' | 'us'
 
@@ -11,7 +11,7 @@ interface NavTabItem {
 }
 
 const NAV_TABS: readonly NavTabItem[] = [
-  { id: 'today', label: 'Hoy', icon: Sparkles },
+  { id: 'today', label: 'Hoy', icon: Sun },
   { id: 'moments', label: 'Momentos', icon: Images },
   { id: 'us', label: 'Nosotros', icon: Users },
 ]
