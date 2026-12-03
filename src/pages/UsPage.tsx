@@ -72,12 +72,19 @@ export function UsPage() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-white/85 bg-white/60 px-3.5 py-2.5 flex items-center justify-between text-xs font-ui-soft text-[var(--brand-text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
-                <span>Pulseras NFC vinculadas</span>
-              </span>
-              <strong className="text-[var(--brand-text)] font-semibold">{myTags.length}</strong>
+            <div className="rounded-2xl border border-white/85 bg-white/60 px-3.5 py-2.5 space-y-1.5 text-xs font-ui-soft text-[var(--brand-text-muted)]">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
+                  <span>Pulseras NFC vinculadas</span>
+                </span>
+                <strong className="text-[var(--brand-text)] font-semibold">{myTags.length}</strong>
+              </div>
+              <p className="text-[11px] leading-relaxed text-[var(--brand-text-muted)]/85">
+                Toca tu pulsera para abrir la actividad diaria. Si ya contestaste y{' '}
+                <strong className="text-[var(--brand-text)]">{partner.display_name}</strong> aún
+                no, acercarla le enviará un latido.
+              </p>
             </div>
           </>
         ) : (

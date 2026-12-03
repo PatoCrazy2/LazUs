@@ -1,3 +1,4 @@
+import { Smartphone } from 'lucide-react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { ChromeButton, GlassPanel } from '../components/ui'
 import { TodayActivityCard } from '../features/activities/components'
@@ -53,11 +54,28 @@ export function TodayPage() {
       />
 
       {hasAnsweredToday && (
-        <AffectionGestureCard
-          partnerName={partner.display_name}
-          disabled={isSendingAffection}
-          onSend={sendQuickAffection}
-        />
+        <div className="space-y-3">
+          <AffectionGestureCard
+            partnerName={partner.display_name}
+            disabled={isSendingAffection}
+            onSend={sendQuickAffection}
+          />
+
+          <GlassPanel
+            variant="subtle"
+            radius={18}
+            padding="sm"
+            className="flex items-start gap-2.5 text-left"
+          >
+            <Smartphone className="w-4 h-4 text-[var(--brand-magenta)] shrink-0 mt-0.5" />
+            <p className="text-[11.5px] font-ui-soft leading-relaxed text-[var(--brand-text-muted)]">
+              <strong className="text-[var(--brand-text)]">Tip de pulsera:</strong> al tocar tu
+              pulsera accedes directo a la actividad diaria; si ya contestaste y{' '}
+              <strong className="text-[var(--brand-text)]">{partner.display_name}</strong> aún no,
+              acercarla le enviará un latido.
+            </p>
+          </GlassPanel>
+        </div>
       )}
     </div>
   )
