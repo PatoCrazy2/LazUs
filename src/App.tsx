@@ -190,8 +190,10 @@ function PairedAppShellContent({
     () => ({
       openPushModal: () => setIsPushModalOpen(true),
       openPairingModal: () => setIsPairingModalOpen(true),
-      sendQuickAffection: () => {
-        setSentBurstId(Date.now())
+      sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => {
+        if (!options?.skipFloatingBurst) {
+          setSentBurstId(Date.now())
+        }
         void sendAffection('heart_tap')
       },
       isSendingAffection,

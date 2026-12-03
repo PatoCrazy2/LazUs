@@ -89,7 +89,7 @@ export function TodayPage() {
           <AffectionGestureCard
             partnerName={partner.display_name}
             disabled={isSendingAffection}
-            onSend={sendQuickAffection}
+            onSend={() => sendQuickAffection({ skipFloatingBurst: true })}
           />
 
           {!isNfcTipDismissed && (

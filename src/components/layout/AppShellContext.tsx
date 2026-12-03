@@ -3,7 +3,7 @@ import { createContext, useContext } from 'react'
 export interface AppShellContextValue {
   openPushModal: () => void
   openPairingModal: () => void
-  sendQuickAffection: () => void
+  sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => void
   isSendingAffection: boolean
   autoRevealLatched: boolean
 }
