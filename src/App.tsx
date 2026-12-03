@@ -1,17 +1,20 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
-import { RouterProvider, useNavigate } from '@tanstack/react-router'
-import { Bell, KeyRound, LogOut, Sparkles, User, Users } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
-import lazusWordmark from './assets/lazus-wordmark.webp'
 import {
-  ChromeButton,
-  CrystalIconButton,
-  GlassPanel,
-  LiquidSilkBackdropHost,
-  LiquidSilkBackground,
-} from './components/ui'
-import { ActivityHistoryList, TodayActivityCard } from './features/activities/components'
+  Outlet,
+  RouterProvider,
+  useNavigate,
+  useRouterState,
+  useSearch,
+} from '@tanstack/react-router'
+import { useEffect, useMemo, useState } from 'react'
+import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
+import {
+  AppShellContext,
+  AppTopBar,
+  FloatingBottomNav,
+  type AppNavTab,
+} from './components/layout'
+import { LiquidSilkBackdropHost, LiquidSilkBackground } from './components/ui'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
 import { AuthBurstHost, UnverifiedEmailBanner } from './features/auth/components'
 import { useAuth } from './features/auth/hooks/useAuth'
@@ -19,19 +22,25 @@ import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
 import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCouple'
-import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
-import { MomentsGallery } from './features/media'
-import {
-  ContextualPushPrompt,
-  PushSettingsModal,
-  usePushNotifications,
-} from './features/notifications'
+import { PushSettingsModal } from './features/notifications'
 import { AffectionHeartOverlay } from './features/realtime/components/AffectionHeartOverlay'
 import { CouplePairedCelebrationOverlay } from './features/realtime/components/CouplePairedCelebrationOverlay'
 import { PartnerPresenceBadge } from './features/realtime/components/PartnerPresenceBadge'
 import { useCoupleRealtime } from './features/realtime/hooks/useCoupleRealtime'
 import { RealtimeProvider } from './features/realtime/RealtimeProvider'
-import { authenticatedRoute, router } from './router'
+import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
+import { MomentsPage } from './pages/MomentsPage'
+import { TodayPage } from './pages/TodayPage'
+import { UsPage } from './pages/UsPage'
+import {
+  authenticatedLayoutRoute,
+  authenticatedRoute,
+  momentsRoute,
+  router,
+  usRoute,
+  type AuthenticatedOnboardingStep,
+} from './router'
+import type { TapIntent } from '../shared'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -42,15 +51,30 @@ const queryClient = new QueryClient({
   },
 })
 
+function resolveActiveTab(pathname: string): AppNavTab {
+  if (pathname.startsWith('/moments')) return 'moments'
+  if (pathname.startsWith('/us')) return 'us'
+  return 'today'
+}
+
+interface RootSearchParams {
+  tapIntent?: TapIntent
+  onboardingStep?: AuthenticatedOnboardingStep
+  openCode?: boolean
+  openRadar?: boolean
+  postpone?: boolean
+}
+
 /**
- * Guarded Dashboard Page for authenticated users.
+ * Guarded Layout Shell for authenticated users.
  * Keeps the Onboarding gate lightweight (no Push/Affection hooks mounted during post-burst reveal)
- * and renders `PairedDashboardContent` once paired or postponed.
+ * and renders `PairedAppShellContent` once paired or postponed.
  */
-export function DashboardPage() {
+export function AuthenticatedAppShell() {
   const { user } = useAuth()
   const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
-  const { onboardingStep, openCode, openRadar, postpone, tapIntent } = authenticatedRoute.useSearch()
+  const rootSearch = useSearch({ strict: false }) as RootSearchParams
+  const { onboardingStep, openCode, openRadar, postpone, tapIntent } = rootSearch
   const navigate = useNavigate()
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
@@ -101,7 +125,8 @@ export function DashboardPage() {
           />
         </>
       ) : (
-        <PairedDashboardContent
+        <PairedAppShellContent
+          tapIntent={tapIntent}
           isPairingModalOpen={isPairingModalOpen}
           setIsPairingModalOpen={setIsPairingModalOpen}
         />
@@ -110,21 +135,21 @@ export function DashboardPage() {
   )
 }
 
-interface PairedDashboardContentProps {
+interface PairedAppShellContentProps {
+  tapIntent?: TapIntent
   isPairingModalOpen: boolean
   setIsPairingModalOpen: (open: boolean) => void
 }
 
-function PairedDashboardContent({
+function PairedAppShellContent({
+  tapIntent,
   isPairingModalOpen,
   setIsPairingModalOpen,
-}: PairedDashboardContentProps) {
-  const { user, logout, isLoggingOut } = useAuth()
+}: PairedAppShellContentProps) {
   const { partner } = useCouple()
   const { isPartnerOnline, affectionPulse } = useCoupleRealtime()
   const { sendAffection, isSending: isSendingAffection } = useSendAffection()
-  const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
-  const { tapIntent } = authenticatedRoute.useSearch()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
 
   const [isPushModalOpen, setIsPushModalOpen] = useState(false)
@@ -148,164 +173,78 @@ function PairedDashboardContent({
     })
   }, [tapIntent, navigate])
 
-  const handleQuickAffection = () => {
-    setSentBurstId(Date.now())
-    void sendAffection('heart_tap')
+  const activeTab = resolveActiveTab(pathname)
+
+  const handleSelectTab = (tab: AppNavTab) => {
+    if (tab === activeTab) return
+    if (tab === 'today') {
+      void navigate({ to: '/', search: {} })
+    } else if (tab === 'moments') {
+      void navigate({ to: '/moments', search: {} })
+    } else {
+      void navigate({ to: '/us' })
+    }
   }
 
+  const shellContextValue = useMemo(
+    () => ({
+      openPushModal: () => setIsPushModalOpen(true),
+      openPairingModal: () => setIsPairingModalOpen(true),
+      sendQuickAffection: () => {
+        setSentBurstId(Date.now())
+        void sendAffection('heart_tap')
+      },
+      isSendingAffection,
+      autoRevealLatched: autoRevealLatched || tapIntent === 'reveal',
+    }),
+    [setIsPairingModalOpen, sendAffection, isSendingAffection, autoRevealLatched, tapIntent]
+  )
+
   return (
-    <div className="relative z-10 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[var(--brand-text)] pt-safe pb-safe">
-      <LiquidSilkBackground />
-      <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
-      <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
+    <AppShellContext.Provider value={shellContextValue}>
+      <div className="relative z-10 min-h-[100dvh] w-full flex flex-col overflow-x-hidden bg-transparent text-[var(--brand-text)]">
+        <LiquidSilkBackground />
+        <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
+        <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
 
-      {/* Top Banner if email is not yet verified */}
-      <UnverifiedEmailBanner />
+        {/* Top Banner if email is not yet verified */}
+        <UnverifiedEmailBanner />
 
-      <header className="w-full max-w-md mx-auto flex justify-between items-center px-5 py-3.5 border-b border-white/70 text-xs text-[var(--brand-text-muted)] relative z-10 bg-white/55 backdrop-blur-md">
-        <img
-          src={lazusWordmark}
-          alt="LazUs"
-          decoding="async"
-          className="h-[26px] w-auto object-contain opacity-95 drop-shadow-[0_4px_10px_rgba(24,24,27,0.12)] select-none"
+        <AppTopBar
+          partnerName={partner?.display_name}
+          presenceSlot={partner ? <PartnerPresenceBadge isOnline={isPartnerOnline} /> : null}
+          onPartnerClick={() => handleSelectTab('us')}
+          onOpenPairing={() => setIsPairingModalOpen(true)}
         />
 
-        <div className="flex items-center gap-2">
-          <CrystalIconButton
-            size="sm"
-            onClick={() => setIsPushModalOpen(true)}
-            aria-label="Configurar notificaciones privadas"
-            className="relative"
-            title="Avisos Privados"
-          >
-            <Bell className="w-4 h-4" />
-            {isSubscribedOnDevice && (
-              <span
-                aria-hidden="true"
-                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500"
-              />
-            )}
-            {(pushUiState === 'prompt' || pushUiState === 'ios_needs_install') && (
-              <span
-                aria-hidden="true"
-                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--brand-magenta)]"
-              />
-            )}
-          </CrystalIconButton>
+        <main className="relative z-10 flex flex-col items-center px-5 pt-4 pb-28 max-w-md mx-auto w-full flex-1">
+          <Outlet />
+        </main>
 
-          <CrystalIconButton
-            size="sm"
-            onClick={() => setIsPairingModalOpen(true)}
-            aria-label="Vincular pareja o ver código"
-            title="Vincular Pareja"
-          >
-            <KeyRound className="w-4 h-4" />
-          </CrystalIconButton>
+        <FloatingBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} />
 
-          <CrystalIconButton
-            size="sm"
-            onClick={() => void logout()}
-            disabled={isLoggingOut}
-            aria-label="Cerrar sesión"
-            className="hover:text-rose-600"
-          >
-            <LogOut className="w-4 h-4" />
-          </CrystalIconButton>
-        </div>
-      </header>
+        {/* Pairing Settings Modal (se cierra automáticamente al vincularse en tiempo real) */}
+        <PairingSettingsModal
+          isOpen={isPairingModalOpen && !partner}
+          onClose={() => setIsPairingModalOpen(false)}
+        />
 
-      <main className="relative z-10 flex flex-col items-center gap-6 px-5 py-6 max-w-md mx-auto w-full flex-1">
-        {/* Saludo y estado de pareja */}
-        <div className="w-full flex flex-wrap items-center justify-between gap-2">
-          <div className="glass-chip flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-[var(--brand-text-muted)] font-ui-soft">
-            <User className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
-            <span>
-              Hola,{' '}
-              <strong className="text-[var(--brand-text)] font-semibold">
-                {user?.displayName || 'Amor'}
-              </strong>
-            </span>
-          </div>
-
-          {partner ? (
-            <div className="glass-chip flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-[var(--brand-text-muted)] font-ui-soft">
-              <Users className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
-              <span>
-                Con{' '}
-                <strong className="text-[var(--brand-text)] font-semibold">
-                  {partner.display_name}
-                </strong>
-              </span>
-              <PartnerPresenceBadge isOnline={isPartnerOnline} />
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsPairingModalOpen(true)}
-              className="glass-chip flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-[var(--brand-magenta)] hover:brightness-105 transition-all cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Sin vincular • Toca aquí</span>
-            </button>
-          )}
-        </div>
-
-        {/* Protagonista: Reto de Hoy + Historial debajo */}
-        {partner ? (
-          <div className="w-full space-y-6">
-            <TodayActivityCard
-              autoReveal={autoRevealLatched || tapIntent === 'reveal'}
-              onSendQuickAffection={handleQuickAffection}
-              isSendingAffection={isSendingAffection}
-              waitingFooterSlot={
-                <ContextualPushPrompt
-                  partnerName={partner.display_name}
-                  variant="post_submission"
-                />
-              }
-            />
-            <MomentsGallery />
-            <ActivityHistoryList />
-          </div>
-        ) : (
-          <GlassPanel radius={32} padding="lg" className="w-full text-center space-y-5 my-auto">
-            <div className="space-y-2">
-              <h1 className="font-brand-tagline text-[22px] font-bold tracking-[-0.02em] text-[var(--brand-text)]">
-                Vincula tu espacio compartido
-              </h1>
-              <p className="font-ui-soft text-sm leading-relaxed text-[var(--brand-text-muted)]/85">
-                Acerca tu móvil a la pulsera NFC de tu pareja o genera un código digital para
-                desbloquear las actividades diarias.
-              </p>
-            </div>
-
-            <ChromeButton onClick={() => setIsPairingModalOpen(true)}>
-              Vincular pareja ahora
-            </ChromeButton>
-          </GlassPanel>
-        )}
-      </main>
-
-      {/* Pairing Settings Modal (se cierra automáticamente al vincularse en tiempo real) */}
-      <PairingSettingsModal
-        isOpen={isPairingModalOpen && !partner}
-        onClose={() => setIsPairingModalOpen(false)}
-      />
-
-      {/* Push Notifications Settings Modal */}
-      <PushSettingsModal
-        isOpen={isPushModalOpen}
-        onClose={() => setIsPushModalOpen(false)}
-        partnerName={partner?.display_name}
-      />
-    </div>
+        {/* Push Notifications Settings Modal */}
+        <PushSettingsModal
+          isOpen={isPushModalOpen}
+          onClose={() => setIsPushModalOpen(false)}
+          partnerName={partner?.display_name}
+        />
+      </div>
+    </AppShellContext.Provider>
   )
 }
 
-// Assign DashboardPage component to authenticatedRoute
-authenticatedRoute.update({
-  component: DashboardPage,
-})
+// Assign layout and tab page components to TanStack Router routes
+authenticatedLayoutRoute.update({ component: AuthenticatedAppShell })
+authenticatedRoute.update({ component: TodayPage })
+momentsRoute.update({ component: MomentsPage })
+usRoute.update({ component: UsPage })
 
 /**
  * AppRouter orchestrates router context injection and listens reactively to auth state.
@@ -379,4 +318,3 @@ export default function App() {
     </QueryClientProvider>
   )
 }
-

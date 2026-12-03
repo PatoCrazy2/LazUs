@@ -23,13 +23,15 @@ export interface RouterContext {
 }
 
 // 1. Root Route: Instant-On rendering (no double splash on /login or guest routes)
+const PROTECTED_APP_PATHS = new Set(['/', '/moments', '/us'])
+
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: function RootComponent() {
     const context = rootRoute.useRouteContext()
-    const isRootDashboard =
-      typeof window !== 'undefined' && window.location.pathname === '/'
+    const isProtectedAppPath =
+      typeof window !== 'undefined' && PROTECTED_APP_PATHS.has(window.location.pathname)
 
-    if (isRootDashboard && !context.auth?.hasResolvedInitialAuth) {
+    if (isProtectedAppPath && !context.auth?.hasResolvedInitialAuth) {
       return <div className="min-h-[100dvh] bg-white" aria-busy="true" />
     }
     return <Outlet />
@@ -134,11 +136,24 @@ export const tapRoute = createRoute({
   component: TapResolverPage,
 })
 
-// 6. Authenticated Route: Guarded couple space
+// 6. Authenticated Layout & Child Routes: Guarded couple space (/, /moments, /us)
 export type AuthenticatedOnboardingStep = 'step_bracelet' | 'step_partner'
+export type MomentsTab = 'history' | 'album'
+
+export const authenticatedLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'app',
+  beforeLoad: ({ context }) => {
+    // Invariant 1.1: Do not eject user while checking Dexie / session
+    if (!context.auth.hasResolvedInitialAuth) return
+    if (!context.auth.isAuthenticated) {
+      throw redirect({ to: '/login' })
+    }
+  },
+})
 
 export const authenticatedRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => authenticatedLayoutRoute,
   path: '/',
   validateSearch: (
     search: Record<string, unknown>
@@ -165,13 +180,21 @@ export const authenticatedRoute = createRoute({
       postpone,
     }
   },
-  beforeLoad: ({ context }) => {
-    // Invariant 1.1: Do not eject user while checking Dexie / session
-    if (!context.auth.hasResolvedInitialAuth) return
-    if (!context.auth.isAuthenticated) {
-      throw redirect({ to: '/login' })
+})
+
+export const momentsRoute = createRoute({
+  getParentRoute: () => authenticatedLayoutRoute,
+  path: '/moments',
+  validateSearch: (search: Record<string, unknown>): { tab?: MomentsTab } => {
+    return {
+      tab: search.tab === 'album' || search.tab === 'history' ? search.tab : undefined,
     }
   },
+})
+
+export const usRoute = createRoute({
+  getParentRoute: () => authenticatedLayoutRoute,
+  path: '/us',
 })
 
 // Assemble route tree
@@ -185,7 +208,7 @@ const routeTree = rootRoute.addChildren([
   verifyEmailRoute,
   linkRoute,
   tapRoute,
-  authenticatedRoute,
+  authenticatedLayoutRoute.addChildren([authenticatedRoute, momentsRoute, usRoute]),
 ])
 
 export const router = createRouter({
