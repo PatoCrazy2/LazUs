@@ -35,12 +35,18 @@ export function useAuth() {
   // Consulta de perfil en servidor con sincronización local en Dexie
   const meQuery = useQuery({
     queryKey: AUTH_QUERY_KEY,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       try {
         const response = await authApi.getMe()
+        if (signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError')
+        }
         await authStore.saveProfile(response.user)
         return response.user
       } catch (err: unknown) {
+        if (signal.aborted || authTransitionStore.getSnapshot()) {
+          throw err
+        }
         // Invariant 1.2: Solo un HTTP 401 explícito revoca el perfil local en Dexie
         const status = (err as { status?: number })?.status
         if (status === 401) {
@@ -116,7 +122,9 @@ export function useAuth() {
   // Mutación de Login
   const loginMutation = useMutation({
     mutationFn: async (input: LoginInput) => {
+      await queryClient.cancelQueries({ queryKey: AUTH_QUERY_KEY })
       const response = await authApi.login(input)
+      await queryClient.cancelQueries({ queryKey: AUTH_QUERY_KEY })
       await clearLocalSessionData()
       clearNonAuthQueries(queryClient)
       await authStore.saveProfile(response.user)
@@ -128,7 +136,9 @@ export function useAuth() {
   // Mutación de Registro
   const registerMutation = useMutation({
     mutationFn: async (input: RegisterInput) => {
+      await queryClient.cancelQueries({ queryKey: AUTH_QUERY_KEY })
       const response = await authApi.register(input)
+      await queryClient.cancelQueries({ queryKey: AUTH_QUERY_KEY })
       await clearLocalSessionData()
       clearNonAuthQueries(queryClient)
       await authStore.saveProfile(response.user)
@@ -143,6 +153,7 @@ export function useAuth() {
       try {
         await authApi.logout()
       } finally {
+        await queryClient.cancelQueries({ queryKey: AUTH_QUERY_KEY })
         await clearLocalSessionData()
         clearNonAuthQueries(queryClient)
         queryClient.setQueryData(AUTH_QUERY_KEY, null)
