@@ -1,11 +1,26 @@
 import { memo, useEffect, useRef, useState, type RefObject } from 'react'
 import type { ViscousTiltSample } from '../hooks/useViscousGyroscope'
 
+export interface VisorBoxRect {
+  x: number
+  y: number
+  width: number
+  height: number
+  radius: number
+}
+
 export interface ViscousGlitterCrownProps {
   tiltRef: RefObject<ViscousTiltSample>
   shouldReduceMotion?: boolean
   /** Corner radius in CSS pixels matching LiquidCrystalCard (default 34px). */
   radius?: number
+  /**
+   * Optional live box rectangle driven on a fixed full-viewport canvas (zero buffer
+   * reallocation during animations -> 60fps flicker-free movement & fullscreen expansion).
+   */
+  boxRectRef?: RefObject<VisorBoxRect | null>
+  /** Set true when pairing with `boxRectRef` on a fixed full-viewport container (bleed = 0). */
+  fullViewportCanvas?: boolean
 }
 
 // Overscan around the visor so the soft ambient rose glow & shadow never clip
@@ -27,6 +42,7 @@ const FRAGMENT_SHADER_SOURCE = `
 
   uniform vec2 u_canvasCss;
   uniform vec2 u_cardSize;
+  uniform vec2 u_boxOffset;
   uniform float u_bleed;
   uniform float u_dpr;
   uniform float u_radius;
@@ -161,7 +177,7 @@ const FRAGMENT_SHADER_SOURCE = `
       u_canvasCss.y - gl_FragCoord.y / u_dpr
     );
 
-    vec2 cardPos = canvasPos - vec2(u_bleed);
+    vec2 cardPos = canvasPos - vec2(u_bleed) - u_boxOffset;
     vec2 halfSize = u_cardSize * 0.5;
     vec2 p = cardPos - halfSize;
 
@@ -285,11 +301,14 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
   tiltRef,
   shouldReduceMotion = false,
   radius = 34,
+  boxRectRef,
+  fullViewportCanvas = false,
 }: ViscousGlitterCrownProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const targetRadiusRef = useRef(radius)
   const [isWebGLReady, setIsWebGLReady] = useState(false)
+  const isBoxDriven = fullViewportCanvas
 
   useEffect(() => {
     targetRadiusRef.current = radius
@@ -351,6 +370,7 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
 
     const uCanvasCss = gl.getUniformLocation(program, 'u_canvasCss')
     const uCardSize = gl.getUniformLocation(program, 'u_cardSize')
+    const uBoxOffset = gl.getUniformLocation(program, 'u_boxOffset')
     const uBleed = gl.getUniformLocation(program, 'u_bleed')
     const uDpr = gl.getUniformLocation(program, 'u_dpr')
     const uRadius = gl.getUniformLocation(program, 'u_radius')
@@ -391,8 +411,9 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       const rect = container.getBoundingClientRect()
       const cardW = Math.max(1, rect.width || window.innerWidth - 16)
       const cardH = Math.max(1, rect.height || 260)
-      const canvasCssW = cardW + CARD_BLEED_PX * 2
-      const canvasCssH = cardH + CARD_BLEED_PX * 2
+      const bleed = isBoxDriven ? 0 : CARD_BLEED_PX
+      const canvasCssW = cardW + bleed * 2
+      const canvasCssH = cardH + bleed * 2
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
       const pxW = Math.max(1, Math.round(canvasCssW * dpr))
       const pxH = Math.max(1, Math.round(canvasCssH * dpr))
@@ -403,10 +424,18 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       }
       gl.viewport(0, 0, pxW, pxH)
       gl.uniform2f(uCanvasCss, canvasCssW, canvasCssH)
-      gl.uniform2f(uCardSize, cardW, cardH)
-      gl.uniform1f(uBleed, CARD_BLEED_PX)
+      gl.uniform1f(uBleed, bleed)
       gl.uniform1f(uDpr, dpr)
-      gl.uniform1f(uRadius, currentRadius)
+      if (boxRectRef?.current) {
+        const b = boxRectRef.current
+        gl.uniform2f(uBoxOffset, b.x, b.y)
+        gl.uniform2f(uCardSize, Math.max(1, b.width), Math.max(1, b.height))
+        gl.uniform1f(uRadius, b.radius)
+      } else {
+        gl.uniform2f(uBoxOffset, 0, 0)
+        gl.uniform2f(uCardSize, cardW, cardH)
+        gl.uniform1f(uRadius, currentRadius)
+      }
     }
 
     const renderFrame = (now: number) => {
@@ -444,17 +473,23 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       creepX = 14.2 + Math.tanh((creepX - 14.2) / 12.0) * 12.0
       creepY = 8.6 + Math.tanh((creepY - 8.6) / 12.0) * 12.0
 
-      // Smoothly interpolate corner radius (e.g. 34px visor -> 0px full-screen expansion) without shader recompile
-      const radiusDelta = targetRadiusRef.current - currentRadius
-      if (Math.abs(radiusDelta) > 0.05) {
-        currentRadius += radiusDelta * (1 - Math.exp(-dt / 0.14))
-      } else {
-        currentRadius = targetRadiusRef.current
-      }
-
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
-      gl.uniform1f(uRadius, currentRadius)
+      if (boxRectRef?.current) {
+        const b = boxRectRef.current
+        gl.uniform2f(uBoxOffset, b.x, b.y)
+        gl.uniform2f(uCardSize, Math.max(1, b.width), Math.max(1, b.height))
+        gl.uniform1f(uRadius, b.radius)
+      } else {
+        // Smoothly interpolate corner radius without shader recompile
+        const radiusDelta = targetRadiusRef.current - currentRadius
+        if (Math.abs(radiusDelta) > 0.05) {
+          currentRadius += radiusDelta * (1 - Math.exp(-dt / 0.14))
+        } else {
+          currentRadius = targetRadiusRef.current
+        }
+        gl.uniform1f(uRadius, currentRadius)
+      }
       gl.uniform2f(uTilt, smoothTiltX, smoothTiltY)
       gl.uniform2f(uSlosh, sloshX, sloshY)
       gl.uniform2f(uCreep, creepX, creepY)
@@ -505,7 +540,9 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       gl.deleteShader(vertexShader)
       gl.deleteShader(fragmentShader)
     }
-  }, [shouldReduceMotion, tiltRef])
+  }, [boxRectRef, isBoxDriven, shouldReduceMotion, tiltRef])
+
+  const canvasBleed = isBoxDriven ? 0 : CARD_BLEED_PX
 
   return (
     <div
@@ -534,10 +571,10 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
           ref={canvasRef}
           data-testid="viscous-glitter-canvas"
           style={{
-            top: `-${CARD_BLEED_PX}px`,
-            left: `-${CARD_BLEED_PX}px`,
-            width: `calc(100% + ${CARD_BLEED_PX * 2}px)`,
-            height: `calc(100% + ${CARD_BLEED_PX * 2}px)`,
+            top: `-${canvasBleed}px`,
+            left: `-${canvasBleed}px`,
+            width: `calc(100% + ${canvasBleed * 2}px)`,
+            height: `calc(100% + ${canvasBleed * 2}px)`,
           }}
           className={`absolute block transition-opacity duration-300 ${
             isWebGLReady ? 'opacity-100' : 'opacity-0'

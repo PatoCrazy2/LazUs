@@ -178,32 +178,34 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     expect(html).not.toContain('Hacerlo después')
   })
 
-  it('renders AutoClaimSuccess seamlessly in detecting visor phase and fullscreen linked phase with 3D chrome check', () => {
+  it('renders AutoClaimSuccess seamlessly in detecting visor phase and linked choreography phase', () => {
     const detectingHtml = renderToStaticMarkup(
       <AutoClaimSuccess
         phase="detecting"
         userName="Emilio García"
         onContinue={() => {}}
+        onOpenDigitalCode={() => {}}
       />
     )
     expect(detectingHtml).toContain('data-testid="auto-claim-visor-scene"')
     expect(detectingHtml).toContain('data-phase="detecting"')
+    expect(detectingHtml).toContain('data-stage="detecting"')
     expect(detectingHtml).toContain('data-testid="viscous-glitter-crown"')
     expect(detectingHtml).toContain('Acerca aquí tu pulsera')
-    expect(detectingHtml).not.toContain('Pulsera vinculada')
+    expect(detectingHtml).not.toContain('Vincular con código')
 
     const linkedHtml = renderToStaticMarkup(
       <AutoClaimSuccess
         phase="linked"
         userName="Emilio García"
         onContinue={() => {}}
+        onOpenDigitalCode={() => {}}
       />
     )
     expect(linkedHtml).toContain('data-phase="linked"')
-    expect(linkedHtml).toContain('data-testid="chrome-check-emblem"')
-    expect(linkedHtml).toContain('Pulsera vinculada')
-    expect(linkedHtml).toContain('Ya está enlazada a tu cuenta, Emilio')
-    expect(linkedHtml).toContain('role="button"')
+    expect(linkedHtml).toContain('data-stage="visor"')
+    expect(linkedHtml).toContain('data-testid="viscous-glitter-crown"')
+    expect(linkedHtml).not.toContain('Acerca aquí tu pulsera')
   })
 
   it('mounts PostAuthOnboarding directly on Paso 2 when initialStep="step_partner" is supplied', () => {

@@ -142,15 +142,21 @@ export const authenticatedRoute = createRoute({
   path: '/',
   validateSearch: (
     search: Record<string, unknown>
-  ): { tapIntent?: TapIntent; onboardingStep?: AuthenticatedOnboardingStep } => {
+  ): {
+    tapIntent?: TapIntent
+    onboardingStep?: AuthenticatedOnboardingStep
+    openCode?: boolean
+  } => {
     const parsed = TapIntentSchema.safeParse(search.tapIntent)
     const onboardingStep =
       search.onboardingStep === 'step_bracelet' || search.onboardingStep === 'step_partner'
         ? search.onboardingStep
         : undefined
+    const openCode = search.openCode === true || search.openCode === 'true' ? true : undefined
     return {
       tapIntent: parsed.success ? parsed.data : undefined,
       onboardingStep,
+      openCode,
     }
   },
   beforeLoad: ({ context }) => {

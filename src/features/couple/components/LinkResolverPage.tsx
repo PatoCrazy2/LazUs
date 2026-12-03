@@ -257,6 +257,14 @@ export function LinkResolverPage() {
     })
   }
 
+  const handleOpenDigitalCodeAtStepPartner = () => {
+    void navigate({
+      to: '/',
+      search: partner ? {} : { onboardingStep: 'step_partner', openCode: true },
+      replace: true,
+    })
+  }
+
   const handleGoHome = () => {
     void navigate({ to: '/', search: {} })
   }
@@ -299,6 +307,7 @@ export function LinkResolverPage() {
         phase={isLinked ? 'linked' : 'detecting'}
         userName={user?.displayName}
         onContinue={handleGoToStepPartnerOrHome}
+        onOpenDigitalCode={handleOpenDigitalCodeAtStepPartner}
       />
     )
   }
