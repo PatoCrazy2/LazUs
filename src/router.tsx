@@ -135,13 +135,22 @@ export const tapRoute = createRoute({
 })
 
 // 6. Authenticated Route: Guarded couple space
+export type AuthenticatedOnboardingStep = 'step_bracelet' | 'step_partner'
+
 export const authenticatedRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  validateSearch: (search: Record<string, unknown>): { tapIntent?: TapIntent } => {
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { tapIntent?: TapIntent; onboardingStep?: AuthenticatedOnboardingStep } => {
     const parsed = TapIntentSchema.safeParse(search.tapIntent)
+    const onboardingStep =
+      search.onboardingStep === 'step_bracelet' || search.onboardingStep === 'step_partner'
+        ? search.onboardingStep
+        : undefined
     return {
       tapIntent: parsed.success ? parsed.data : undefined,
+      onboardingStep,
     }
   },
   beforeLoad: ({ context }) => {

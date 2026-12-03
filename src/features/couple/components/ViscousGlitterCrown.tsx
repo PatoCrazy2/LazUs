@@ -288,7 +288,12 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
 }: ViscousGlitterCrownProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const targetRadiusRef = useRef(radius)
   const [isWebGLReady, setIsWebGLReady] = useState(false)
+
+  useEffect(() => {
+    targetRadiusRef.current = radius
+  }, [radius])
 
   useEffect(() => {
     if (shouldReduceMotion) return
@@ -361,6 +366,7 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
     // Overdamped Kelvin-Voigt viscoelastic silk state (settles to true physical rest; never wraps!)
     let smoothTiltX = 0
     let smoothTiltY = 0
+    let currentRadius = targetRadiusRef.current
     let sloshX = -0.05
     let sloshY = 0.07
     let sloshVelX = 0.11
@@ -400,7 +406,7 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       gl.uniform2f(uCardSize, cardW, cardH)
       gl.uniform1f(uBleed, CARD_BLEED_PX)
       gl.uniform1f(uDpr, dpr)
-      gl.uniform1f(uRadius, radius)
+      gl.uniform1f(uRadius, currentRadius)
     }
 
     const renderFrame = (now: number) => {
@@ -438,8 +444,17 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       creepX = 14.2 + Math.tanh((creepX - 14.2) / 12.0) * 12.0
       creepY = 8.6 + Math.tanh((creepY - 8.6) / 12.0) * 12.0
 
+      // Smoothly interpolate corner radius (e.g. 34px visor -> 0px full-screen expansion) without shader recompile
+      const radiusDelta = targetRadiusRef.current - currentRadius
+      if (Math.abs(radiusDelta) > 0.05) {
+        currentRadius += radiusDelta * (1 - Math.exp(-dt / 0.14))
+      } else {
+        currentRadius = targetRadiusRef.current
+      }
+
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.uniform1f(uRadius, currentRadius)
       gl.uniform2f(uTilt, smoothTiltX, smoothTiltY)
       gl.uniform2f(uSlosh, sloshX, sloshY)
       gl.uniform2f(uCreep, creepX, creepY)
@@ -490,7 +505,7 @@ export const ViscousGlitterCrown = memo(function ViscousGlitterCrown({
       gl.deleteShader(vertexShader)
       gl.deleteShader(fragmentShader)
     }
-  }, [radius, shouldReduceMotion, tiltRef])
+  }, [shouldReduceMotion, tiltRef])
 
   return (
     <div
