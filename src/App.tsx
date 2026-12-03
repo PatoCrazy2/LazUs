@@ -50,7 +50,6 @@ const queryClient = new QueryClient({
 export function DashboardPage() {
   const { user } = useAuth()
   const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
-  const { pairingCelebration, dismissPairingCelebration } = useCoupleRealtime()
   const { onboardingStep, openCode, openRadar, postpone, tapIntent } = authenticatedRoute.useSearch()
   const navigate = useNavigate()
 
@@ -97,7 +96,7 @@ export function DashboardPage() {
             onRefreshCouple={() => void currentCoupleQuery.refetch()}
           />
           <PairingSettingsModal
-            isOpen={isPairingModalOpen}
+            isOpen={isPairingModalOpen && !partner}
             onClose={() => setIsPairingModalOpen(false)}
           />
         </>
@@ -107,11 +106,6 @@ export function DashboardPage() {
           setIsPairingModalOpen={setIsPairingModalOpen}
         />
       )}
-
-      <CouplePairedCelebrationOverlay
-        celebration={pairingCelebration}
-        onDismiss={dismissPairingCelebration}
-      />
     </>
   )
 }
@@ -338,6 +332,29 @@ export function AppRouter() {
   return <RouterProvider router={router} context={{ auth }} />
 }
 
+/**
+ * Root-level persistent host for realtime `couple_paired` celebrations.
+ * Mounted once in `App.tsx` above the router so the partner sees the fullscreen celebration
+ * whether they are waiting on `/`, `/link/:identifier` (AutoClaimSuccess), or inside a modal.
+ */
+function GlobalPairingCelebrationHost() {
+  const { pairingCelebration, dismissPairingCelebration } = useCoupleRealtime()
+
+  const handleDismiss = () => {
+    dismissPairingCelebration()
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      void router.navigate({ to: '/', search: {}, replace: true })
+    }
+  }
+
+  return (
+    <CouplePairedCelebrationOverlay
+      celebration={pairingCelebration}
+      onDismiss={handleDismiss}
+    />
+  )
+}
+
 export default function App() {
   // Mobile resilience: request persistent storage for offline database integrity
   useEffect(() => {
@@ -352,6 +369,7 @@ export default function App() {
         <LiquidSilkBackdropHost>
           <AppRouter />
           <AuthBurstHost />
+          <GlobalPairingCelebrationHost />
         </LiquidSilkBackdropHost>
       </RealtimeProvider>
     </QueryClientProvider>

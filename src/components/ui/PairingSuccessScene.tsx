@@ -15,6 +15,8 @@ export interface PairingSuccessSceneProps {
   /** `'button_morph'` for the confirming user (button -> droplet -> check -> pop), or `'center_check'` for the realtime partner. */
   burstMode: 'button_morph' | 'center_check'
   burstAnchor: LiquidChromeAnchor
+  /** Renders an inline silk backdrop at this z-index so opaque pages (like PairedDashboard) never bleed through. */
+  standaloneBackdrop?: boolean
   /** Skips the WebGL burst & hero hold (useful for tests or reduced motion). */
   skipBurst?: boolean
   onContinue: () => void
@@ -33,6 +35,7 @@ export const PairingSuccessScene = memo(function PairingSuccessScene({
   partnerFirstName,
   burstMode,
   burstAnchor,
+  standaloneBackdrop = false,
   skipBurst = false,
   onContinue,
 }: PairingSuccessSceneProps) {
@@ -69,7 +72,7 @@ export const PairingSuccessScene = memo(function PairingSuccessScene({
       data-stage={effectiveStage}
       className="fixed inset-0 z-50 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[#1F0F1E] select-none pt-safe pb-safe"
     >
-      <LiquidSilkBackground pulseActive={true} />
+      <LiquidSilkBackground pulseActive={true} standalone={standaloneBackdrop} />
 
       {/* 3D sculpted liquid-chrome checkmark burst (button_morph or center_check) */}
       {burstMounted && !shouldReduceMotion && (

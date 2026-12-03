@@ -304,25 +304,34 @@ export function PairingRitualScreen({
         />
       )}
 
-      <AnimatePresence mode="wait">
-        {isCelebrated ? (
-          <PairingSuccessScene
-            key="pairing-celebration"
-            partnerFirstName={partnerFirstName}
-            burstMode="button_morph"
-            burstAnchor={celebrationAnchor ?? centerAnchor}
-            onContinue={onSuccess}
-          />
-        ) : effectiveStage === 'ready' ? (
+      {/* Fullscreen phased celebration mounted immediately on frame 0 when pair() succeeds */}
+      {isCelebrated && (
+        <PairingSuccessScene
+          key="pairing-celebration"
+          partnerFirstName={partnerFirstName}
+          burstMode="button_morph"
+          burstAnchor={celebrationAnchor ?? centerAnchor}
+          onContinue={onSuccess}
+        />
+      )}
+
+      <AnimatePresence>
+        {effectiveStage === 'ready' ? (
           <motion.main
             key="pairing-confirmation"
             initial={shouldReduceMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -12 }}
+            animate={isCelebrated ? { opacity: 0 } : { opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={
-              shouldReduceMotion ? { duration: 0 } : { duration: 0.48, ease: EASE_SILK }
+              shouldReduceMotion
+                ? { duration: 0 }
+                : isCelebrated
+                  ? { duration: 0.22, ease: 'easeOut' }
+                  : { duration: 0.48, ease: EASE_SILK }
             }
-            className="relative z-20 w-full max-w-[390px] mx-auto min-h-[100dvh] flex flex-col justify-between px-5 py-8 pt-safe pb-safe"
+            className={`relative z-20 w-full max-w-[390px] mx-auto min-h-[100dvh] flex flex-col justify-between px-5 py-8 pt-safe pb-safe ${
+              isCelebrated ? 'pointer-events-none' : ''
+            }`}
           >
             <header className="flex justify-center pt-2">
               <img
@@ -421,7 +430,9 @@ export function PairingRitualScreen({
                       type="button"
                       onClick={() => void handleConfirmPair()}
                       disabled={!isOnline || isPairing}
-                      className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-all drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:opacity-55 disabled:cursor-not-allowed"
+                      className={`relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-all drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:opacity-55 disabled:cursor-not-allowed ${
+                        isCelebrated ? 'opacity-0 pointer-events-none' : ''
+                      }`}
                     >
                       <img
                         src={lazusChromeButton}
