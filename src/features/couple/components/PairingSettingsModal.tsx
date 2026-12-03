@@ -25,26 +25,42 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
   const { createInviteCode, isCreatingInviteCode } = useCouple()
 
   const [generatedCode, setGeneratedCode] = useState<string | null>(null)
+  const [generateError, setGenerateError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
   const [inputCode, setInputCode] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
 
+  const handleClose = () => {
+    setGenerateError(null)
+    setInputError(null)
+    onClose()
+  }
+
   const handleGenerateCode = async () => {
+    setGenerateError(null)
     try {
       const data = await createInviteCode()
       setGeneratedCode(data.invitation_code)
-    } catch {
-      // Ignorar o mostrar feedback
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'No se pudo generar el código. Verifica tu conexión e intenta de nuevo.'
+      setGenerateError(message)
     }
   }
 
   const handleCopy = async () => {
     if (!generatedCode) return
     const shareText = `¡Únete a mi espacio íntimo en LazUs! Usa este código de invitación: ${generatedCode} o entra en: ${window.location.origin}/link/${generatedCode}`
-    await navigator.clipboard.writeText(shareText)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(shareText)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setGenerateError('No se pudo copiar al portapapeles. Puedes copiar el código manualmente.')
+    }
   }
 
   const handleRedeemCode = (e: React.FormEvent) => {
@@ -73,7 +89,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
-          onClick={onClose}
+          onClick={handleClose}
           className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-[#2A1024]/28 backdrop-blur-md select-none"
         >
           <motion.div
@@ -96,7 +112,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
 
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={handleClose}
                     aria-label="Cerrar"
                     className="w-9 h-9 rounded-full bg-white/40 hover:bg-white/65 border border-white/80 flex items-center justify-center text-[#351B30] transition-colors cursor-pointer active:scale-95"
                   >
@@ -144,7 +160,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                       type="button"
                       onClick={() => void handleGenerateCode()}
                       disabled={isCreatingInviteCode}
-                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:cursor-not-allowed"
+                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-all drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:opacity-55 disabled:cursor-not-allowed"
                     >
                       <img
                         src={lazusChromeButton}
@@ -167,6 +183,12 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                         )}
                       </span>
                     </button>
+                  )}
+
+                  {generateError && (
+                    <p role="alert" className="text-rose-800 text-[12px] text-center font-ui-soft font-medium">
+                      {generateError}
+                    </p>
                   )}
                 </div>
 
@@ -207,7 +229,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                     <button
                       type="submit"
                       disabled={!inputCode.trim()}
-                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:cursor-not-allowed"
+                      className="relative w-full h-[52px] rounded-full overflow-hidden text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-all drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)] disabled:opacity-55 disabled:cursor-not-allowed"
                     >
                       <img
                         src={lazusChromeButton}

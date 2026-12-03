@@ -51,18 +51,26 @@ export function DashboardPage() {
   const { user } = useAuth()
   const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
   const { pairingCelebration } = useCoupleRealtime()
-  const { onboardingStep, openCode, postpone, tapIntent } = authenticatedRoute.useSearch()
+  const { onboardingStep, openCode, openRadar, postpone, tapIntent } = authenticatedRoute.useSearch()
   const navigate = useNavigate()
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
   const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(Boolean(postpone))
   const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
   const [latchedOnboardingStep, setLatchedOnboardingStep] = useState(onboardingStep)
+  const [latchedOpenRadar, setLatchedOpenRadar] = useState(Boolean(openRadar))
 
   useEffect(() => {
-    if (!onboardingStep && !openCode && !postpone) return
+    if (partner && isPairingModalOpen) {
+      setIsPairingModalOpen(false)
+    }
+  }, [partner, isPairingModalOpen])
+
+  useEffect(() => {
+    if (!onboardingStep && !openCode && !openRadar && !postpone) return
     const capturedStep = onboardingStep
     const shouldOpenCode = Boolean(openCode)
+    const shouldOpenRadar = Boolean(openRadar)
     const shouldPostpone = Boolean(postpone)
     void navigate({
       to: '/',
@@ -71,9 +79,10 @@ export function DashboardPage() {
     }).then(() => {
       if (capturedStep) setLatchedOnboardingStep(capturedStep)
       if (shouldOpenCode) setIsPairingModalOpen(true)
+      if (shouldOpenRadar) setLatchedOpenRadar(true)
       if (shouldPostpone) setHasPostponedOnboarding(true)
     })
-  }, [onboardingStep, openCode, postpone, tapIntent, navigate])
+  }, [onboardingStep, openCode, openRadar, postpone, tapIntent, navigate])
 
   // Keep continuous liquid silk background while couple status resolves (prevents white flash post-login / OAuth)
   if (!partner && isLoadingCouple && !hasPostponedOnboarding) {
@@ -92,6 +101,7 @@ export function DashboardPage() {
           displayName={user?.displayName}
           myTagsCount={myTags.length}
           initialStep={latchedOnboardingStep}
+          initialNfcRadarOpen={latchedOpenRadar}
           enteredFromAuthBurst={enteredFromAuthBurst}
           onOpenDigitalCode={() => setIsPairingModalOpen(true)}
           onPostpone={() => setHasPostponedOnboarding(true)}

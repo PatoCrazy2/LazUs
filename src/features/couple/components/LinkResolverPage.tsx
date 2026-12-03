@@ -8,6 +8,7 @@ import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
 import { LiquidSilkBackground } from '../../../components/ui/LiquidSilkBackground'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple, useResolveIdentifier } from '../hooks/useCouple'
+import { requestGyroscopePermissionFromGesture } from '../hooks/useViscousGyroscope'
 import { AutoClaimSuccess } from './AutoClaimSuccess'
 import { ContactlessChromeWaves } from './NfcTapToPayRadar'
 import { PairingRitualScreen } from './PairingRitualScreen'
@@ -257,6 +258,15 @@ export function LinkResolverPage() {
     })
   }
 
+  const handleOpenPartnerRadarFromAutoClaim = () => {
+    void requestGyroscopePermissionFromGesture()
+    void navigate({
+      to: '/',
+      search: partner ? {} : { onboardingStep: 'step_partner', openRadar: true },
+      replace: true,
+    })
+  }
+
   const handleOpenDigitalCodeAtStepPartner = () => {
     void navigate({
       to: '/',
@@ -314,7 +324,7 @@ export function LinkResolverPage() {
       <AutoClaimSuccess
         phase={isLinked ? 'linked' : 'detecting'}
         userName={user?.displayName}
-        onContinue={handleGoToStepPartnerOrHome}
+        onContinue={handleOpenPartnerRadarFromAutoClaim}
         onOpenDigitalCode={handleOpenDigitalCodeAtStepPartner}
         onPostpone={handlePostponeToDashboard}
       />

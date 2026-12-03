@@ -6,6 +6,7 @@ import lazusWordmark from '../../../assets/lazus-wordmark.webp'
 import { LiquidChromeText } from '../../../components/ui/LiquidChromeText'
 import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
 import { LiquidSilkBackground } from '../../../components/ui/LiquidSilkBackground'
+import { useCoupleRealtime } from '../../realtime/hooks/useCoupleRealtime'
 import { requestGyroscopePermissionFromGesture } from '../hooks/useViscousGyroscope'
 import { NfcTapToPayRadar } from './NfcTapToPayRadar'
 import {
@@ -53,6 +54,8 @@ export interface PostAuthOnboardingProps {
   myTagsCount: number
   /** Optional starting step (e.g. `'step_partner'` when returning from AutoClaimSuccess). */
   initialStep?: OnboardingStep
+  /** Opens the NFC Tap-to-Pay radar immediately on mount (e.g. from AutoClaimSuccess Step 2 CTA). */
+  initialNfcRadarOpen?: boolean
   /** True when arriving right on the Login/Register soap-bubble pop frame (`T_POP`). */
   enteredFromAuthBurst?: boolean
   onOpenDigitalCode: () => void
@@ -74,14 +77,16 @@ export function PostAuthOnboarding({
   displayName,
   myTagsCount,
   initialStep,
+  initialNfcRadarOpen = false,
   enteredFromAuthBurst = false,
   onOpenDigitalCode,
   onPostpone,
   onRefreshCouple,
 }: PostAuthOnboardingProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
+  const { connectionStatus } = useCoupleRealtime()
   const [step, setStep] = useState<OnboardingStep>(initialStep ?? 'welcome')
-  const [isNfcRadarOpen, setIsNfcRadarOpen] = useState(false)
+  const [isNfcRadarOpen, setIsNfcRadarOpen] = useState(Boolean(initialNfcRadarOpen))
   const firstName = extractFirstName(displayName)
 
   // Auto-advance from Step 1 to Step 2 as soon as a claimed bracelet is detected
@@ -89,9 +94,20 @@ export function PostAuthOnboarding({
     step === 'step_bracelet' && myTagsCount > 0 ? 'step_partner' : step
   const showNfcRadar =
     (effectiveStep === 'step_bracelet' || effectiveStep === 'step_partner') && isNfcRadarOpen
+  const isListeningRealtime = effectiveStep === 'step_partner' && connectionStatus === 'connected'
 
   useEffect(() => {
-    if (effectiveStep !== 'step_bracelet' || !onRefreshCouple || typeof window === 'undefined') {
+    if (initialNfcRadarOpen) {
+      setIsNfcRadarOpen(true)
+    }
+  }, [initialNfcRadarOpen])
+
+  useEffect(() => {
+    if (
+      (effectiveStep !== 'step_bracelet' && effectiveStep !== 'step_partner') ||
+      !onRefreshCouple ||
+      typeof window === 'undefined'
+    ) {
       return
     }
 
@@ -245,6 +261,9 @@ export function PostAuthOnboarding({
                   ? 'Acerca aquí su pulsera'
                   : 'Acerca aquí tu pulsera'
               }
+              realtimeStatusText={
+                isListeningRealtime ? 'Escuchando si tu pareja vincula primero' : null
+              }
             />
           ) : (
             <motion.section
@@ -285,6 +304,18 @@ export function PostAuthOnboarding({
                         ? 'Activa tu pulsera física LazUs acercándola a tu teléfono para empezar.'
                         : 'Acerca tu teléfono a su pulsera o usa un código digital.'}
                     </p>
+                    {isListeningRealtime && (
+                      <div
+                        data-testid="step-partner-realtime-status"
+                        className="flex items-center justify-center gap-2 pt-0.5 text-[12px] font-ui-soft font-medium text-[#5C294A]/85"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-2 h-2 rounded-full bg-[#D81B7A] animate-pulse shadow-[0_0_8px_rgba(216,27,122,0.55)]"
+                        />
+                        <span>Escuchando en tiempo real</span>
+                      </div>
+                    )}
                   </div>
 
                   {effectiveStep === 'step_bracelet' ? (
