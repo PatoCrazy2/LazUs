@@ -60,7 +60,7 @@ export function FloatingBottomNav({ activeTab, onSelectTab }: FloatingBottomNavP
                       : { type: 'spring', stiffness: 420, damping: 32 }
                   }
                   aria-hidden="true"
-                  className="absolute inset-0 rounded-full bg-[var(--brand-blush)]/85 border border-white/90 shadow-[0_4px_14px_-6px_rgba(255,46,147,0.35)]"
+                  className="glass-chip absolute inset-0 rounded-full"
                 />
               )}
               <Icon className="relative z-10 w-[18px] h-[18px]" strokeWidth={isActive ? 2.3 : 1.9} />
