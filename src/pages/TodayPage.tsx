@@ -1,4 +1,5 @@
-import { Smartphone } from 'lucide-react'
+import { Smartphone, X } from 'lucide-react'
+import { useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { ChromeButton, GlassPanel } from '../components/ui'
 import { TodayActivityCard } from '../features/activities/components'
@@ -8,12 +9,42 @@ import { useAuth } from '../features/auth/hooks/useAuth'
 import { useCouple } from '../features/couple/hooks/useCouple'
 import { ContextualPushPrompt } from '../features/notifications'
 
+const NFC_TIP_STORAGE_KEY_PREFIX = 'lazus_nfc_bracelet_tip_dismissed'
+
+function readTipDismissed(userId?: string): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false
+    const key = userId ? `${NFC_TIP_STORAGE_KEY_PREFIX}:${userId}` : NFC_TIP_STORAGE_KEY_PREFIX
+    return localStorage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
 export function TodayPage() {
   const { user } = useAuth()
   const { partner } = useCouple()
   const { activity } = useTodayActivity()
   const { openPairingModal, sendQuickAffection, isSendingAffection, autoRevealLatched } =
     useAppShell()
+
+  const [isNfcTipDismissed, setIsNfcTipDismissed] = useState<boolean>(() =>
+    readTipDismissed(user?.id)
+  )
+
+  const handleDismissNfcTip = () => {
+    setIsNfcTipDismissed(true)
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const key = user?.id
+          ? `${NFC_TIP_STORAGE_KEY_PREFIX}:${user.id}`
+          : NFC_TIP_STORAGE_KEY_PREFIX
+        localStorage.setItem(key, '1')
+      }
+    } catch {
+      // Ignorar si localStorage está restringido
+    }
+  }
 
   const firstName = (user?.displayName || 'Amor').trim().split(/\s+/)[0] || 'Amor'
   const hasAnsweredToday = Boolean(activity?.my_submission)
@@ -61,20 +92,31 @@ export function TodayPage() {
             onSend={sendQuickAffection}
           />
 
-          <GlassPanel
-            variant="subtle"
-            radius={18}
-            padding="sm"
-            className="flex items-start gap-2.5 text-left"
-          >
-            <Smartphone className="w-4 h-4 text-[var(--brand-magenta)] shrink-0 mt-0.5" />
-            <p className="text-[11.5px] font-ui-soft leading-relaxed text-[var(--brand-text-muted)]">
-              <strong className="text-[var(--brand-text)]">Tip de pulsera:</strong> al tocar tu
-              pulsera accedes directo a la actividad diaria; si ya contestaste y{' '}
-              <strong className="text-[var(--brand-text)]">{partner.display_name}</strong> aún no,
-              acercarla le enviará un latido.
-            </p>
-          </GlassPanel>
+          {!isNfcTipDismissed && (
+            <GlassPanel
+              variant="subtle"
+              radius={18}
+              padding="sm"
+              className="relative flex items-start gap-2.5 text-left"
+            >
+              <button
+                type="button"
+                onClick={handleDismissNfcTip}
+                aria-label="Cerrar tip de pulsera"
+                className="absolute top-2 right-2 p-1 rounded-full text-[var(--brand-text-muted)]/60 hover:text-[var(--brand-text)] hover:bg-white/70 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+
+              <Smartphone className="w-4 h-4 text-[var(--brand-magenta)] shrink-0 mt-0.5" />
+              <p className="pr-5 text-[11.5px] font-ui-soft leading-relaxed text-[var(--brand-text-muted)]">
+                <strong className="text-[var(--brand-text)]">Tip de pulsera:</strong> al tocar tu
+                pulsera accedes directo a la actividad diaria; si ya contestaste y{' '}
+                <strong className="text-[var(--brand-text)]">{partner.display_name}</strong> aún
+                no, acercarla le enviará un latido.
+              </p>
+            </GlassPanel>
+          )}
         </div>
       )}
     </div>
