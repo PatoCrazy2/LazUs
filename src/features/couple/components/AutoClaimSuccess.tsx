@@ -1,7 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { KeyRound, Sparkles } from 'lucide-react'
+import { Sparkles, Ticket } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
+import lazusLogo from '../../../assets/lazus-logo.png'
 import lazusWordmark from '../../../assets/lazus-wordmark.webp'
 import {
   LiquidChromeBurstCanvas,
@@ -11,7 +12,6 @@ import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
 import { LiquidSilkBackground } from '../../../components/ui/LiquidSilkBackground'
 import { useViscousGyroscope } from '../hooks/useViscousGyroscope'
 import { ContactlessChromeWaves } from './NfcTapToPayRadar'
-import { extractFirstName } from './onboarding.utils'
 import { ViscousGlitterCrown, type VisorBoxRect } from './ViscousGlitterCrown'
 
 export interface AutoClaimSuccessProps {
@@ -65,7 +65,6 @@ function computeTopVisorRect(w: number, h: number): VisorBoxRect {
  * 4. Al explotar la burbuja, muestra instrucciones y los 2 botones manuales (Pareja / Código).
  */
 export const AutoClaimSuccess = memo(function AutoClaimSuccess({
-  userName,
   phase = 'linked',
   onContinue,
   onOpenDigitalCode,
@@ -87,9 +86,6 @@ export const AutoClaimSuccess = memo(function AutoClaimSuccess({
 
   const isLinked = phase === 'linked'
   const effectiveStage = !isLinked ? 'detecting' : shouldReduceMotion ? 'ready' : burstStage
-
-  const hasCustomName = Boolean(userName && userName.trim() && userName.trim() !== 'ti')
-  const firstName = hasCustomName ? extractFirstName(userName) : null
 
   const centerAnchor = useMemo<LiquidChromeAnchor>(() => {
     const w = typeof window !== 'undefined' ? window.innerWidth : 390
@@ -344,16 +340,25 @@ export const AutoClaimSuccess = memo(function AutoClaimSuccess({
             <section className="flex-1 flex flex-col justify-center py-6">
               <LiquidCrystalCard radius={34} className="my-auto px-6 py-8 text-center">
                 <div className="space-y-5">
+                  <div className="liquid-crystal-tile w-[68px] h-[68px] mx-auto rounded-[20px] flex items-center justify-center p-2.5">
+                    <img
+                      src={lazusLogo}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                      className="w-full h-full object-contain drop-shadow-[0_4px_10px_rgba(24,24,27,0.18)] pointer-events-none select-none"
+                    />
+                  </div>
+
                   <div className="space-y-2.5">
                     <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
                       Paso 2 de 2
                     </p>
                     <h1 className="font-brand-tagline text-[26px] font-bold tracking-[-0.02em] text-[#1D0E1B] leading-tight">
-                      {firstName ? `Vincula con tu pareja, ${firstName}` : 'Vincula con tu pareja'}
+                      Vincula con tu pareja
                     </h1>
-                    <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[285px] mx-auto">
-                      Tu pulsera ya quedó registrada. Acerca tu teléfono a la pulsera de tu pareja o
-                      usa un código digital para unir su espacio.
+                    <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[260px] mx-auto">
+                      Acerca tu teléfono a su pulsera o usa un código digital.
                     </p>
                   </div>
 
@@ -381,7 +386,7 @@ export const AutoClaimSuccess = memo(function AutoClaimSuccess({
                       onClick={onOpenDigitalCode ?? onContinue}
                       className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <KeyRound className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
+                      <Ticket className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
                       <span>Vincular con código</span>
                     </button>
                   </div>
