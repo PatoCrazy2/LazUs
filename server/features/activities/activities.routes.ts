@@ -23,8 +23,7 @@ function getActivitiesService(c: any): ActivitiesService {
   return new ActivitiesService(
     db,
     () => new Date(),
-    fetch,
-    publisher,
+    (input, init) => fetch(input, init),    publisher,
     (task) => dispatchRealtimeTask(c, task),
     pushNotifier
   )
@@ -85,11 +84,19 @@ activitiesRouter.get('/history', authMiddleware, async (c) => {
 activitiesRouter.get('/music/search', authMiddleware, async (c) => {
   const q = c.req.query('q') || ''
   const service = getActivitiesService(c)
+  const startedAt = Date.now()
 
   try {
     const result = await service.searchMusic(q)
     return c.json(result, 200)
-  } catch {
+  } catch (error) {
+    // Solo metadata técnica: nunca loguear el término de búsqueda ni datos de usuario.
+    console.error('music_search_failed', {
+      error_name: error instanceof Error ? error.name : 'UnknownError',
+      error_message: error instanceof Error ? error.message : 'unknown',
+      status_code: 502,
+      latency_ms: Date.now() - startedAt,
+    })
     return c.json({ error: 'No se pudo realizar la búsqueda musical' }, 502)
   }
 })

@@ -26,6 +26,13 @@ export class ActivityImmutableConflictError extends Error {
   }
 }
 
+export class MusicSearchUpstreamError extends Error {
+  constructor(message = 'El catálogo musical respondió con un error') {
+    super(message)
+    this.name = 'MusicSearchUpstreamError'
+  }
+}
+
 export class ActivityIdempotencyHitError extends Error {
   public readonly responseBody: unknown
   public readonly responseCode: number

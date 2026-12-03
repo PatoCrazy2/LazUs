@@ -336,4 +336,30 @@ describe('Feature Activities - Hito 3 (Catálogo 3 Ejes & Zero-Leak Blind Reveal
     expect(musicResult.tracks[0].artwork_url).toContain('600x600bb.jpg')
     expect(musicResult.tracks[0].preview_url).toBe('https://audio-ssl.itunes.apple.com/preview.m4a')
   })
+
+  it('6. searchMusic invoca fetch sin `this` (regresión workerd "Illegal invocation") y valida respuesta', async () => {
+    const db = getDb(env.DATABASE_URL)
+    const body = JSON.stringify({ results: [] })
+
+    // Simula workerd: lanza si fetch se llama como método de otro objeto.
+    const strictFetch = function (this: unknown) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError('Illegal invocation')
+      }
+      return Promise.resolve(
+        new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })
+      )
+    } as unknown as typeof fetch
+
+    const service = new ActivitiesService(db, () => new Date(), strictFetch)
+    await expect(service.searchMusic('stuck')).resolves.toEqual({ tracks: [] })
+
+    const htmlFetch = (async () =>
+      new Response('<html></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })) as unknown as typeof fetch
+    const htmlService = new ActivitiesService(db, () => new Date(), htmlFetch)
+    await expect(htmlService.searchMusic('stuck')).rejects.toThrow(/no JSON/)
+  })
 })

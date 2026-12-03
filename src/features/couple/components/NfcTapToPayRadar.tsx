@@ -19,8 +19,6 @@ export interface NfcTapToPayRadarProps {
   instruction?: string
   /** Top prompt under the contactless indicator. */
   topPrompt?: string
-  /** Optional subtle realtime listening caption (used in Step 2). */
-  realtimeStatusText?: string | null
 }
 
 const EASE_SILK = [0.22, 1, 0.36, 1] as const
@@ -170,7 +168,6 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
   title = 'Vincula tu pulsera',
   instruction = 'Toca el borde superior con tu pulsera para enlazarla a tu cuenta.',
   topPrompt = 'Acerca aquí tu pulsera',
-  realtimeStatusText = null,
 }: NfcTapToPayRadarProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
   const { tiltRef } = useViscousGyroscope(!shouldReduceMotion)
@@ -226,15 +223,6 @@ export const NfcTapToPayRadar = memo(function NfcTapToPayRadar({
         <p className="font-ui-soft text-[15px] font-medium leading-[1.5] text-white/75 max-w-[270px] mx-auto">
           {instruction}
         </p>
-        {realtimeStatusText && (
-          <div className="pt-1 flex items-center justify-center gap-2 text-[12.5px] font-ui-soft text-white/70">
-            <span
-              aria-hidden="true"
-              className="w-2 h-2 rounded-full bg-[#FF8CC8] animate-pulse shadow-[0_0_8px_rgba(255,140,200,0.85)]"
-            />
-            <span>{realtimeStatusText}</span>
-          </div>
-        )}
       </div>
 
       {/* 3. Bottom Crystal Close Bubble (`✕`) */}

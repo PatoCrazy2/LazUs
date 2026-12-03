@@ -16,8 +16,11 @@ import {
   ActivityForbiddenError,
   ActivityIdempotencyHitError,
   ActivityValidationError,
+  MusicSearchUpstreamError,
 } from './activities.errors'
 import { ActivitiesRepository } from './activities.repository'
+
+const MUSIC_SEARCH_TIMEOUT_MS = 5000
 
 const DEFAULT_TIMEZONE = 'America/Mexico_City'
 
@@ -51,7 +54,7 @@ export class ActivitiesService {
   constructor(
     db: DbClient,
     private readonly nowProvider: () => Date = () => new Date(),
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init),
     private readonly realtimePublisher?: CoupleEventPublisher,
     private readonly scheduleBackground?: (task: Promise<unknown>) => Promise<void> | void,
     private readonly pushNotifier?: ActivityPushNotifier
@@ -210,12 +213,23 @@ export class ActivitiesService {
       trimmed
     )}&entity=song&limit=8&country=MX`
 
-    const response = await this.fetchImpl(url, {
-      headers: { Accept: 'application/json' },
+    // Se invoca como función libre: en workerd, `fetch` lanza "Illegal invocation"
+    // si se llama como método de otra instancia (this !== globalThis).
+    const doFetch = this.fetchImpl
+    const response = await doFetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'LazUs/1.0 (music-search)' },
+      signal: AbortSignal.timeout(MUSIC_SEARCH_TIMEOUT_MS),
     })
 
     if (!response.ok) {
-      throw new Error(`Error al consultar catálogo musical (${response.status})`)
+      throw new MusicSearchUpstreamError(`Error al consultar catálogo musical (${response.status})`)
+    }
+
+    const contentType = response.headers.get('content-type') ?? ''
+    if (!/json|javascript/i.test(contentType)) {
+      throw new MusicSearchUpstreamError(
+        `Respuesta no JSON del catálogo musical (${contentType || 'sin content-type'})`
+      )
     }
 
     const data = (await response.json()) as {

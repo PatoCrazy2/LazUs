@@ -1,4 +1,3 @@
-import { motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useRef } from 'react'
 import lazusChromeMatcapSrc from '../../assets/lazus-chrome-matcap.png'
 
@@ -114,15 +113,7 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 function evalBubbleField(qx: number, qy: number, baseR: number): number {
-  const rLen = Math.hypot(qx, qy)
-  const theta = Math.atan2(qy, qx)
-  const radialFade = smoothstep(0, baseR * 0.55, rLen)
-  const wave =
-    0.018 * Math.sin(5 * theta + 0.5) +
-    0.014 * Math.cos(6 * theta - 0.9) +
-    0.016 * Math.sin(3 * theta + 1.1) +
-    0.01 * Math.cos(2 * theta)
-  return rLen - baseR - baseR * 0.62 * wave * radialFade
+  return Math.hypot(qx, qy) - baseR
 }
 
 function evalBubbleHeight(qx: number, qy: number, baseR: number): number {
@@ -222,7 +213,6 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
   className = '',
 }: LiquidChromeHeartBubbleProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const shouldReduceMotion = Boolean(useReducedMotion())
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
@@ -296,15 +286,9 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
   }, [size])
 
   return (
-    <motion.div
+    <div
       data-testid="liquid-chrome-heart-bubble"
       aria-hidden="true"
-      animate={shouldReduceMotion ? undefined : { scale: [1, 1.032, 1], y: [0, -2.5, 0] }}
-      transition={
-        shouldReduceMotion
-          ? undefined
-          : { duration: 4.2, repeat: Number.POSITIVE_INFINITY, ease: 'easeInOut' }
-      }
       style={{ width: `${size}px`, height: `${size}px` }}
       className={`relative mx-auto inline-flex items-center justify-center drop-shadow-[0_14px_26px_rgba(32,12,34,0.28)] select-none pointer-events-none ${className}`}
     >
@@ -313,6 +297,6 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
         style={{ width: `${size}px`, height: `${size}px` }}
         className="block"
       />
-    </motion.div>
+    </div>
   )
 })
