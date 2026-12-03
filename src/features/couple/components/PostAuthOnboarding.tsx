@@ -1,7 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { KeyRound, ShoppingBag, Sparkles } from 'lucide-react'
+import { ShoppingBag, Sparkles, Ticket } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
+import lazusLogo from '../../../assets/lazus-logo.png'
 import lazusWordmark from '../../../assets/lazus-wordmark.webp'
 import { LiquidChromeText } from '../../../components/ui/LiquidChromeText'
 import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
@@ -87,7 +88,8 @@ export function PostAuthOnboarding({
   // Auto-advance from Step 1 to Step 2 as soon as a claimed bracelet is detected
   const effectiveStep: OnboardingStep =
     step === 'step_bracelet' && myTagsCount > 0 ? 'step_partner' : step
-  const showNfcRadar = effectiveStep === 'step_bracelet' && isNfcRadarOpen
+  const showNfcRadar =
+    (effectiveStep === 'step_bracelet' || effectiveStep === 'step_partner') && isNfcRadarOpen
 
   useEffect(() => {
     if (effectiveStep !== 'step_bracelet' || !onRefreshCouple || typeof window === 'undefined') {
@@ -231,6 +233,19 @@ export function PostAuthOnboarding({
             <NfcTapToPayRadar
               key="nfc-radar"
               onClose={() => setIsNfcRadarOpen(false)}
+              title={
+                effectiveStep === 'step_partner' ? 'Vincula con tu pareja' : 'Vincula tu pulsera'
+              }
+              instruction={
+                effectiveStep === 'step_partner'
+                  ? 'Toca el borde superior con la pulsera de tu pareja para unir su espacio.'
+                  : 'Toca el borde superior con tu pulsera para enlazarla a tu cuenta.'
+              }
+              topPrompt={
+                effectiveStep === 'step_partner'
+                  ? 'Acerca aquí su pulsera'
+                  : 'Acerca aquí tu pulsera'
+              }
             />
           ) : (
             <motion.section
@@ -243,80 +258,100 @@ export function PostAuthOnboarding({
             >
               <LiquidCrystalCard radius={34} className="my-auto px-6 py-8 text-center">
                 <div className="space-y-5">
-                <div className="liquid-crystal-tile w-[68px] h-[68px] mx-auto rounded-[20px] flex items-center justify-center">
-                  {effectiveStep === 'step_bracelet' ? (
-                    <ContactlessWavesIcon className="w-9 h-9 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]" />
-                  ) : (
-                    <Sparkles
-                      className="w-7 h-7 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]"
-                      strokeWidth={2}
-                    />
-                  )}
-                </div>
-
-                <div className="space-y-2.5">
-                  <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
-                    {effectiveStep === 'step_bracelet' ? 'Paso 1 de 2' : 'Paso 2 de 2'}
-                  </p>
-                  <h1 className="font-brand-tagline text-[26px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
-                    {effectiveStep === 'step_bracelet' ? 'Vincula tu pulsera' : 'Vincula con tu pareja'}
-                  </h1>
-                  <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[280px] mx-auto">
-                    {effectiveStep === 'step_bracelet'
-                      ? 'Activa tu pulsera física LazUs acercándola a tu teléfono para empezar.'
-                      : 'Acerca tu teléfono a la pulsera de tu pareja o comparte un código digital para unir su espacio.'}
-                  </p>
-                </div>
-
-                {effectiveStep === 'step_bracelet' ? (
-                  <div className="space-y-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleOpenNfcRadar}
-                      className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
-                    >
+                  <div
+                    className={`liquid-crystal-tile w-[68px] h-[68px] mx-auto rounded-[20px] flex items-center justify-center ${
+                      effectiveStep === 'step_partner' ? 'p-2.5' : ''
+                    }`}
+                  >
+                    {effectiveStep === 'step_bracelet' ? (
+                      <ContactlessWavesIcon className="w-9 h-9 text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.68)]" />
+                    ) : (
                       <img
-                        src={lazusChromeButton}
+                        src={lazusLogo}
                         alt=""
                         aria-hidden="true"
                         decoding="async"
-                        className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                        className="w-full h-full object-contain drop-shadow-[0_4px_10px_rgba(24,24,27,0.18)] pointer-events-none select-none"
                       />
-                      <span className="relative z-10 flex items-center gap-2">
-                        <ContactlessWavesIcon className="w-[19px] h-[19px] text-white" />
-                        <span>Vincular pulsera</span>
-                      </span>
-                    </button>
-
-                    <a
-                      href={BRACELET_STORE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <ShoppingBag className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
-                      <span>Conseguir pulsera</span>
-                    </a>
+                    )}
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onOpenDigitalCode}
-                    className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
-                  >
-                    <img
-                      src={lazusChromeButton}
-                      alt=""
-                      aria-hidden="true"
-                      decoding="async"
-                      className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
-                    />
-                    <span className="relative z-10 flex items-center gap-2">
-                      <KeyRound className="w-4 h-4" strokeWidth={2.2} />
-                      <span>Vincular con código</span>
-                    </span>
-                  </button>
-                )}
+
+                  <div className="space-y-2.5">
+                    <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
+                      {effectiveStep === 'step_bracelet' ? 'Paso 1 de 2' : 'Paso 2 de 2'}
+                    </p>
+                    <h1 className="font-brand-tagline text-[26px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
+                      {effectiveStep === 'step_bracelet'
+                        ? 'Vincula tu pulsera'
+                        : 'Vincula con tu pareja'}
+                    </h1>
+                    <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[260px] mx-auto">
+                      {effectiveStep === 'step_bracelet'
+                        ? 'Activa tu pulsera física LazUs acercándola a tu teléfono para empezar.'
+                        : 'Acerca tu teléfono a su pulsera o usa un código digital.'}
+                    </p>
+                  </div>
+
+                  {effectiveStep === 'step_bracelet' ? (
+                    <div className="space-y-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleOpenNfcRadar}
+                        className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
+                      >
+                        <img
+                          src={lazusChromeButton}
+                          alt=""
+                          aria-hidden="true"
+                          decoding="async"
+                          className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                        />
+                        <span className="relative z-10 flex items-center gap-2">
+                          <ContactlessWavesIcon className="w-[19px] h-[19px] text-white" />
+                          <span>Vincular pulsera</span>
+                        </span>
+                      </button>
+
+                      <a
+                        href={BRACELET_STORE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <ShoppingBag className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
+                        <span>Conseguir pulsera</span>
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleOpenNfcRadar}
+                        className="relative w-full h-[54px] rounded-full overflow-hidden text-white text-[15.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.25)]"
+                      >
+                        <img
+                          src={lazusChromeButton}
+                          alt=""
+                          aria-hidden="true"
+                          decoding="async"
+                          className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                        />
+                        <span className="relative z-10 flex items-center gap-2">
+                          <Sparkles className="w-4 h-4" strokeWidth={2.2} />
+                          <span>Vincular con mi pareja</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={onOpenDigitalCode}
+                        className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Ticket className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
+                        <span>Vincular con código</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </LiquidCrystalCard>
 
