@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { ACTIVITY_CALENDAR_QUERY_KEY } from '../activities/hooks/useActivityCalendar'
 import { ACTIVITY_HISTORY_QUERY_KEY } from '../activities/hooks/useActivityHistory'
 import { TODAY_ACTIVITY_QUERY_KEY } from '../activities/hooks/useTodayActivity'
 import { AUTH_QUERY_KEY, useAuth } from '../auth/hooks/useAuth'
@@ -63,6 +64,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
           },
           invalidateActivityHistory: () => {
             void queryClient.invalidateQueries({ queryKey: ACTIVITY_HISTORY_QUERY_KEY })
+            void queryClient.invalidateQueries({ queryKey: ACTIVITY_CALENDAR_QUERY_KEY })
             void queryClient.invalidateQueries({ queryKey: WEEKLY_COLLAGES_QUERY_KEY })
           },
           invalidateCoupleState: () => {

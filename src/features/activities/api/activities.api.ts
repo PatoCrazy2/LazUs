@@ -1,4 +1,5 @@
 import type {
+  ActivityCalendarResponse,
   ActivityHistoryResponse,
   MusicSearchResult,
   SubmitActivityInput,
@@ -67,6 +68,13 @@ export const activitiesApi = {
 
   async getHistory(): Promise<ActivityHistoryResponse> {
     return await request<ActivityHistoryResponse>('/api/activities/history', {
+      method: 'GET',
+    })
+  },
+
+  async getCalendarMonth(month: string): Promise<ActivityCalendarResponse> {
+    const encoded = encodeURIComponent(month)
+    return await request<ActivityCalendarResponse>(`/api/activities/calendar?month=${encoded}`, {
       method: 'GET',
     })
   },
