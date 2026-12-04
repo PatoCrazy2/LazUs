@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'framer-motion'
 import { Smartphone, X } from 'lucide-react'
 import { useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
@@ -39,8 +40,11 @@ export function TodayPage() {
     autoRevealLatched,
   } = useAppShell()
   const { uiState: pushUiState } = usePushNotifications()
+  const shouldReduceMotion = Boolean(useReducedMotion())
+  const [isSealing, setIsSealing] = useState(false)
 
   const handleActivitySealed = () => {
+    setIsSealing(false)
     if (shouldShowPostSealPushModal(pushUiState, user?.id)) {
       markPostSealPushModalSeen(user?.id)
       openPushModal()
@@ -100,13 +104,19 @@ export function TodayPage() {
         autoReveal={autoRevealLatched}
         paused={activeTab !== 'today'}
         onSealed={handleActivitySealed}
+        onSealingChange={setIsSealing}
         waitingFooterSlot={
           <ContextualPushPrompt partnerName={partner.display_name} variant="post_submission" />
         }
       />
 
-      {hasAnsweredToday && (
-        <div className="space-y-3">
+      {hasAnsweredToday && !isSealing && (
+        <motion.div
+          initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.28, ease: 'easeOut' }}
+          className="space-y-3"
+        >
           <AffectionGestureCard
             partnerName={partner.display_name}
             disabled={isSendingAffection}
@@ -138,7 +148,7 @@ export function TodayPage() {
               </p>
             </GlassPanel>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   )

@@ -24,9 +24,10 @@ import { CategoryBadge } from './CategoryBadge'
 import { ENVELOPE_SEAL_SIZE_PX, SealedEnvelopeCard } from './SealedEnvelopeCard'
 import { SubmissionPreview } from './SubmissionPreview'
 
-type SealingPhase = 'idle' | 'loading' | 'morphing' | 'docked'
+type SealingPhase = 'idle' | 'loading' | 'contracting' | 'forming_envelope' | 'docked'
 
 const SEAL_MIN_SHIMMER_MS = 380
+const ENVELOPE_FORM_PAUSE_MS = 560
 
 function computeAnchorFromButton(buttonEl: HTMLButtonElement | null): LiquidChromeAnchor {
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 390
@@ -83,6 +84,7 @@ export interface TodayActivityCardProps {
   paused?: boolean
   waitingFooterSlot?: ReactNode
   onSealed?: () => void
+  onSealingChange?: (isSealing: boolean) => void
 }
 
 export function TodayActivityCard({
@@ -90,6 +92,7 @@ export function TodayActivityCard({
   paused = false,
   waitingFooterSlot,
   onSealed,
+  onSealingChange,
 }: TodayActivityCardProps = {}) {
   const { partner } = useCouple()
   const { activity, isLoading, error, submitAnswer, isSubmitting, submitError } = useTodayActivity()
@@ -103,9 +106,18 @@ export function TodayActivityCard({
   const submitButtonRef = useRef<HTMLButtonElement | null>(null)
   const sealSlotRef = useRef<HTMLDivElement | null>(null)
   const onSealedRef = useRef(onSealed)
+  const onSealingChangeRef = useRef(onSealingChange)
   useEffect(() => {
     onSealedRef.current = onSealed
   }, [onSealed])
+  useEffect(() => {
+    onSealingChangeRef.current = onSealingChange
+  }, [onSealingChange])
+
+  const isSealingActive = sealingPhase !== 'idle'
+  useEffect(() => {
+    onSealingChangeRef.current?.(isSealingActive)
+  }, [isSealingActive])
 
   const isRevealedOpen = hasTappedReveal || autoReveal
 
@@ -119,6 +131,10 @@ export function TodayActivityCard({
       y: rect.top + rect.height / 2,
       radius: (rect.width || ENVELOPE_SEAL_SIZE_PX) * 0.435,
     }
+  }, [])
+
+  const handleContractEnd = useCallback(() => {
+    setSealingPhase('forming_envelope')
   }, [])
 
   const handlePopStart = useCallback(() => {
@@ -169,19 +185,26 @@ export function TodayActivityCard({
   const meta = ACTIVITY_CATEGORY_META[activity.category] ?? ACTIVITY_CATEGORY_META.getting_to_know
   const partnerName = partner?.display_name || 'tu pareja'
 
-  const isHoldingFormWhileSending = sealingPhase === 'loading'
-  const isMorphingToEnvelope = sealingPhase === 'morphing' || sealingPhase === 'docked'
+  const isHoldingFormWhileSending = sealingPhase === 'loading' || sealingPhase === 'contracting'
+  const isContractingButton = sealingPhase === 'contracting'
+  const isFormingOrDockingEnvelope =
+    sealingPhase === 'forming_envelope' || sealingPhase === 'docked'
+  const isBurstPortalActive =
+    sealingPhase === 'contracting' ||
+    sealingPhase === 'forming_envelope' ||
+    sealingPhase === 'docked'
 
   const isStateA =
-    (!activity.my_submission && activity.status === 'pending' && !isMorphingToEnvelope) ||
+    (!activity.my_submission && activity.status === 'pending' && !isFormingOrDockingEnvelope) ||
     isHoldingFormWhileSending
   const isStateB =
     !isHoldingFormWhileSending && Boolean(activity.my_submission) && activity.status === 'pending'
   const isStateC = !isHoldingFormWhileSending && activity.status === 'revealed'
 
-  // La card se comprime en sobre en Estado B, en Estado C sin abrir y mientras la gota viaja.
+  // La card se comprime en sobre solo después de que el botón terminó de compactarse en gota.
   const isEnvelopeMode =
-    !isHoldingFormWhileSending && (isMorphingToEnvelope || isStateB || (isStateC && !isRevealedOpen))
+    !isHoldingFormWhileSending &&
+    (isFormingOrDockingEnvelope || isStateB || (isStateC && !isRevealedOpen))
   const envelopeMode = activity.status === 'revealed' ? 'ready_to_open' : 'waiting'
 
   // Cálculo simple de coincidencia para tipo prediction al revelar
@@ -230,7 +253,7 @@ export function TodayActivityCard({
 
       setBurstAnchor(anchor)
       setIsSealRevealed(false)
-      setSealingPhase('morphing')
+      setSealingPhase('contracting')
     } catch {
       setSealingPhase('idle')
       setBurstAnchor(null)
@@ -239,7 +262,7 @@ export function TodayActivityCard({
   }
 
   const showBurstPortal =
-    typeof document !== 'undefined' && burstAnchor !== null && isMorphingToEnvelope
+    typeof document !== 'undefined' && burstAnchor !== null && isBurstPortalActive
 
   return (
     <div className="w-full space-y-4">
@@ -257,7 +280,7 @@ export function TodayActivityCard({
                   key="envelope"
                   initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.3, delay: shouldReduceMotion ? 0 : 0.18 }}
+                  transition={{ duration: shouldReduceMotion ? 0 : 0.28, ease: 'easeOut' }}
                 >
                   <SealedEnvelopeCard
                     mode={envelopeMode}
@@ -273,7 +296,7 @@ export function TodayActivityCard({
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: shouldReduceMotion ? 0 : 0.2 }}
+                  transition={{ duration: shouldReduceMotion ? 0 : 0.16 }}
                   className="space-y-5"
                 >
                   {/* Encabezado: Categoría + Fecha */}
@@ -306,6 +329,7 @@ export function TodayActivityCard({
                         responseType={activity.response_type}
                         promptConfig={activity.prompt_config}
                         isSubmitting={isSubmitting || isHoldingFormWhileSending}
+                        isMorphing={isContractingButton}
                         submitButtonRef={submitButtonRef}
                         onSubmit={handleSubmitActivity}
                       />
@@ -361,8 +385,16 @@ export function TodayActivityCard({
         </AnimatedHeight>
       </LiquidCrystalCard>
 
-      {/* Invitación a activar avisos: debajo del sobre, solo mientras se espera a la pareja */}
-      {isEnvelopeMode && envelopeMode === 'waiting' && waitingFooterSlot}
+      {/* Invitación a activar avisos: solo aparece cuando el corazón ya aterrizó en el sobre */}
+      {isEnvelopeMode && envelopeMode === 'waiting' && sealingPhase === 'idle' && waitingFooterSlot && (
+        <motion.div
+          initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: 'easeOut' }}
+        >
+          {waitingFooterSlot}
+        </motion.div>
+      )}
 
       {showBurstPortal &&
         burstAnchor &&
@@ -376,7 +408,9 @@ export function TodayActivityCard({
             <LiquidChromeBurstCanvas
               anchor={burstAnchor}
               mode="button_morph_heart"
+              postContractPauseMs={ENVELOPE_FORM_PAUSE_MS}
               getDockTarget={getDockTarget}
+              onContractEnd={handleContractEnd}
               onPopStart={handlePopStart}
               onDockArrive={handleDockArrive}
               onBurstComplete={handleBurstComplete}
