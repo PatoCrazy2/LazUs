@@ -1,6 +1,8 @@
 export { ActivityHistoryList } from './ActivityHistoryList'
 export { ActivityInputs } from './ActivityInputs'
 export { CategoryBadge } from './CategoryBadge'
+export { MemoryDetailCard, type MemoryDetailCardProps } from './MemoryDetailCard'
+export { MomentsCalendar } from './MomentsCalendar'
 export { MusicPlayerCard } from './MusicPlayerCard'
 export { SealedEnvelopeCard, type SealedEnvelopeCardProps } from './SealedEnvelopeCard'
 export { SubmissionPreview } from './SubmissionPreview'

@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { BookHeart, Images } from 'lucide-react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { ChromeButton, GlassPanel } from '../components/ui'
-import { ActivityHistoryList } from '../features/activities/components'
+import { MomentsCalendar } from '../features/activities/components'
 import { useCouple } from '../features/couple/hooks/useCouple'
 import { MomentsGallery } from '../features/media'
 import type { MomentsTab } from '../router'
@@ -88,7 +88,7 @@ export function MomentsPage() {
         </div>
       </div>
 
-      {activeTab === 'history' ? <ActivityHistoryList /> : <MomentsGallery />}
+      {activeTab === 'history' ? <MomentsCalendar /> : <MomentsGallery />}
     </div>
   )
 }
