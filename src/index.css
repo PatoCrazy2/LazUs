@@ -310,31 +310,6 @@
   animation: pulseGlow 10s ease-in-out infinite alternate;
 }
 
-/* Liquid Chrome circular day orb for Moments calendar */
-.chrome-orb-day {
-  background: radial-gradient(
-    130% 130% at 28% 20%,
-    #f4f4f7 0%,
-    #8f93a2 24%,
-    #2b2c33 56%,
-    #141419 82%,
-    #3d2436 100%
-  );
-  box-shadow:
-    inset 0 1.5px 2.5px rgba(255, 255, 255, 0.78),
-    inset 0 -2px 4px rgba(255, 98, 176, 0.28),
-    0 8px 16px -6px rgba(24, 24, 27, 0.36);
-}
-
-.chrome-orb-day-selected {
-  box-shadow:
-    inset 0 1.5px 3px rgba(255, 255, 255, 0.88),
-    inset 0 -2px 5px rgba(255, 98, 176, 0.42),
-    0 0 0 2px rgba(255, 255, 255, 0.92),
-    0 0 0 4px rgba(255, 46, 147, 0.72),
-    0 12px 22px -6px rgba(255, 46, 147, 0.42);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .ambient-flow-top,
   .ambient-flow-bottom,

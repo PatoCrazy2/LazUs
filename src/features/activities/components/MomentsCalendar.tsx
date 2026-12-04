@@ -3,8 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { BookHeart, CalendarHeart, ChevronLeft, ChevronRight, Loader2, Sparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { ActivityCalendarDay } from '../../../../shared'
-import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
-import { CrystalPillButton, GlassPanel } from '../../../components/ui'
+import { CrystalPillButton, GlassPanel, VolumetricChromeHeart } from '../../../components/ui'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useActivityCalendar } from '../hooks/useActivityCalendar'
 import {
@@ -177,19 +176,16 @@ export function MomentsCalendar() {
                     aria-label={`Ver recuerdo del ${formatShortDateEs(cell.date)}`}
                     onClick={() => handleSelectDay(revealed)}
                     className={clsx(
-                      'relative w-9 h-9 rounded-full overflow-hidden inline-flex items-center justify-center text-xs font-ui-soft font-bold text-white select-none transition-transform duration-150 cursor-pointer active:scale-95',
-                      'chrome-orb-day',
-                      isSelected && 'chrome-orb-day-selected scale-[1.07]'
+                      'relative w-10 h-10 inline-flex items-center justify-center text-[11.5px] font-ui-soft font-bold text-white select-none transition-transform duration-150 cursor-pointer active:scale-95',
+                      isSelected &&
+                        'scale-[1.12] drop-shadow-[0_0_10px_rgba(255,46,147,0.72)]'
                     )}
                   >
-                    <img
-                      src={lazusChromeButton}
-                      alt=""
-                      aria-hidden="true"
-                      decoding="async"
-                      className="absolute inset-0 w-full h-full object-cover opacity-90 pointer-events-none select-none"
+                    <VolumetricChromeHeart
+                      size={40}
+                      className="absolute inset-0 pointer-events-none select-none"
                     />
-                    <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]">
+                    <span className="relative z-10 -translate-y-[1px] drop-shadow-[0_1px_2.5px_rgba(0,0,0,0.72)]">
                       {cell.dayNumber}
                     </span>
                   </button>
@@ -257,7 +253,7 @@ export function MomentsCalendar() {
                 <span>
                   {selectedDay
                     ? `Viendo ${formatShortDateEs(selectedDay.logical_date)}`
-                    : 'Toca un círculo cromado para revivir ese recuerdo'}
+                    : 'Toca un corazón cromado para revivir ese recuerdo'}
                 </span>
                 {firstRevealedDate && (
                   <span className="text-[var(--brand-text-muted)]/70">

@@ -31,3 +31,7 @@ export {
   LiquidSilkBackground,
   type LiquidSilkBackgroundProps,
 } from './LiquidSilkBackground'
+export {
+  VolumetricChromeHeart,
+  type VolumetricChromeHeartProps,
+} from './VolumetricChromeHeart'
