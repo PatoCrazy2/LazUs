@@ -163,6 +163,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 - **Zona Horaria y Fechas Especiales:** Cálculo de `logical_date` según `couples.timezone` con prioridad para `anniversary_date` y fechas `MM-DD` (`02-14`, `12-25`, `01-01`).
 - **Formatos Interactivos:** `text_only`, `choice`, `scale`, `prediction` y `music` híbrido (buscador iTunes Search API con portada HD + preview 30s + enlace externo), dejando `photo_only`, `both` y `voice` listos en esquema para R2 (Hito 6).
 - **Invariante *Zero-Leak* e Inmutabilidad:** Mientras `status !== 'revealed'`, SQL omite físicamente el contenido/payload de la pareja; las respuestas quedan selladas (`409` ante re-envío) y se desbloquean atómicamente al llegar la segunda respuesta.
+- **Calendario de Recuerdos Bajo Demanda (`/moments`):** `GET /api/activities/calendar?month=YYYY-MM` consulta únicamente fechas `revealed` (cero `submissions` ni firmas R2 al cargar la vista). `MomentsCalendar` renderiza los días con recuerdos en círculos cromados Liquid Crystal y descarga el detalle (`GET /api/activities/:id/results` vía `MemoryDetailCard`) solo al tocar un día.
 
 ---
 
@@ -198,7 +199,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 El proyecto cuenta con una suite completa de pruebas unitarias, de integración, middleware y seguridad ejecutadas secuencialmente (`fileParallelism: false`) para garantizar aislamiento por `TRUNCATE` *(nota: `pnpm test` limpia las tablas de usuario/pareja en la BD local; para probar resiliencia offline con recarga de página usa `pnpm run build && pnpm run preview`)*:
 
 ```bash
-# Ejecutar la suite completa de tests (173 tests / 37 suites)
+# Ejecutar la suite completa de tests (209 tests / 41 suites)
 pnpm test
 
 # Comprobar linter sin errores
@@ -220,12 +221,13 @@ pnpm run build
   - `tests/unit/webpush.crypto.test.ts`: Generación VAPID P-256, JWT ES256 (RFC 8292), cifrado/descifrado `aes128gcm` (RFC 8291) y contrato Zero-Leak.
   - `tests/unit/notifications.support.test.ts`: Detección iOS Safari vs Standalone, supresión en primer plano y rutas seguras en Service Worker.
   - `tests/unit/schemas.test.ts`: Validación de contratos de dominio y outbox.
+  - `tests/unit/calendar-utils.test.ts`: Grilla mensual Lunes→Domingo en fechas locales y formateo en español.
 - **Middleware:**
   - `tests/middleware/auth.middleware.test.ts`: Tokens válidos/manipulados, sliding expiration y código 401.
 - **API & Integración:**
   - `tests/api/notifications.push.test.ts`: Suscripciones multi-dispositivo, `POST /test`, auto-purga `410 Gone`, disparadores Zero-Leak e idempotencia.
   - `tests/frontend/notifications.ui.test.tsx`: Guía iOS 2 pasos, *Contextual Soft-Ask* y modal de Ajustes Push.
-  - `tests/api/activities.test.ts`: Concurrencia diaria, Zero-Leak en JSON, `403` antes de revelar, inmutabilidad (`409`), idempotencia, vigencia diaria, fechas especiales y buscador musical.
+  - `tests/api/activities.test.ts`: Concurrencia diaria, Zero-Leak en JSON, `403` antes de revelar, inmutabilidad (`409`), idempotencia, vigencia diaria, fechas especiales, buscador musical y calendario mensual `GET /api/activities/calendar` Zero-Leak.
   - `tests/api/realtime.durable-object.test.ts`: Hibernation API (`ping`/`pong`, `serializeAttachment`), presencia multi-pestaña, rechazo Zero-Leak y autolimpieza de sala de espera `user:<userId>`.
   - `tests/api/realtime.routes.test.ts`: Autorización en `GET /api/realtime/ws`, enrutamiento dinámico `user:<id>` vs `couple:<id>` y anti-spoofing.
   - `tests/api/realtime.activities-events.test.ts`: Emisión de `partner_submission_completed`, `activity_ready_to_reveal` y `affection_received` sin duplicados por idempotencia.
