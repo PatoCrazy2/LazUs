@@ -11,6 +11,7 @@ import { useCouple, useResolveIdentifier } from '../hooks/useCouple'
 import { requestGyroscopePermissionFromGesture } from '../hooks/useViscousGyroscope'
 import { AutoClaimSuccess } from './AutoClaimSuccess'
 import { ContactlessChromeWaves } from './NfcTapToPayRadar'
+import { shouldRedirectOwnedLinkToTap } from './onboarding.utils'
 import { PairingRitualScreen } from './PairingRitualScreen'
 
 const EASE_SILK = [0.22, 1, 0.36, 1] as const
@@ -250,6 +251,20 @@ export function LinkResolverPage() {
     }
   }, [isAuthenticated, tagData, hasAutoClaimed, claimError, claimTag])
 
+  const shouldRedirectOwnedTagToTap =
+    isAuthenticated && shouldRedirectOwnedLinkToTap(tagData?.state, Boolean(partner))
+
+  // 3. Respaldo inteligente: si la pulsera ya es propia y ya existe pareja activa,
+  //    delegar al flujo diario /tap/:tagId (actividad / pulso / revelar)
+  useEffect(() => {
+    if (!shouldRedirectOwnedTagToTap || !tagData) return
+    void navigate({
+      to: '/tap/$tagId',
+      params: { tagId: tagData.identifier },
+      replace: true,
+    })
+  }, [shouldRedirectOwnedTagToTap, tagData, navigate])
+
   const handleGoToStepPartnerOrHome = () => {
     void navigate({
       to: '/',
@@ -344,7 +359,19 @@ export function LinkResolverPage() {
     )
   }
 
-  // CASO 3: 'owned_by_me' -> La pulsera ya pertenece a este usuario
+  // CASO 3: 'owned_by_me' -> Si ya tiene pareja, redirige a /tap/:tagId sin flash de tarjeta
+  if (shouldRedirectOwnedTagToTap) {
+    return (
+      <div
+        className="relative z-10 min-h-[100dvh] w-full bg-transparent select-none"
+        aria-busy="true"
+        aria-label="Conectando con tu espacio"
+      >
+        <LiquidSilkBackground />
+      </div>
+    )
+  }
+
   if (tagData?.state === 'owned_by_me') {
     return (
       <LinkStatusCard
