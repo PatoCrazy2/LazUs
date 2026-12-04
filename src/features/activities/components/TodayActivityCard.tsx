@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { CheckCircle2, Sparkles } from 'lucide-react'
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -81,12 +82,14 @@ export interface TodayActivityCardProps {
   autoReveal?: boolean
   paused?: boolean
   waitingFooterSlot?: ReactNode
+  onSealed?: () => void
 }
 
 export function TodayActivityCard({
   autoReveal = false,
   paused = false,
   waitingFooterSlot,
+  onSealed,
 }: TodayActivityCardProps = {}) {
   const { partner } = useCouple()
   const { activity, isLoading, error, submitAnswer, isSubmitting, submitError } = useTodayActivity()
@@ -99,6 +102,10 @@ export function TodayActivityCard({
 
   const submitButtonRef = useRef<HTMLButtonElement | null>(null)
   const sealSlotRef = useRef<HTMLDivElement | null>(null)
+  const onSealedRef = useRef(onSealed)
+  useEffect(() => {
+    onSealedRef.current = onSealed
+  }, [onSealed])
 
   const isRevealedOpen = hasTappedReveal || autoReveal
 
@@ -126,12 +133,14 @@ export function TodayActivityCard({
     setSealingPhase('idle')
     setBurstAnchor(null)
     setIsSealRevealed(true)
+    onSealedRef.current?.()
   }, [])
 
   const handleWebGLFallback = useCallback(() => {
     setSealingPhase('idle')
     setBurstAnchor(null)
     setIsSealRevealed(true)
+    onSealedRef.current?.()
   }, [])
 
   if (isLoading) {
@@ -210,6 +219,7 @@ export function TodayActivityCard({
       if (shouldReduceMotion || typeof document === 'undefined') {
         setSealingPhase('idle')
         setIsSealRevealed(true)
+        onSealedRef.current?.()
         return
       }
 

@@ -7,7 +7,12 @@ import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
 import { AffectionGestureCard } from '../features/affection'
 import { useAuth } from '../features/auth/hooks/useAuth'
 import { useCouple } from '../features/couple/hooks/useCouple'
-import { ContextualPushPrompt } from '../features/notifications'
+import {
+  ContextualPushPrompt,
+  markPostSealPushModalSeen,
+  shouldShowPostSealPushModal,
+  usePushNotifications,
+} from '../features/notifications'
 
 const NFC_TIP_STORAGE_KEY_PREFIX = 'lazus_nfc_bracelet_tip_dismissed'
 
@@ -28,10 +33,19 @@ export function TodayPage() {
   const {
     activeTab,
     openPairingModal,
+    openPushModal,
     sendQuickAffection,
     isSendingAffection,
     autoRevealLatched,
   } = useAppShell()
+  const { uiState: pushUiState } = usePushNotifications()
+
+  const handleActivitySealed = () => {
+    if (shouldShowPostSealPushModal(pushUiState, user?.id)) {
+      markPostSealPushModalSeen(user?.id)
+      openPushModal()
+    }
+  }
 
   const [isNfcTipDismissed, setIsNfcTipDismissed] = useState<boolean>(() =>
     readTipDismissed(user?.id)
@@ -85,6 +99,7 @@ export function TodayPage() {
       <TodayActivityCard
         autoReveal={autoRevealLatched}
         paused={activeTab !== 'today'}
+        onSealed={handleActivitySealed}
         waitingFooterSlot={
           <ContextualPushPrompt partnerName={partner.display_name} variant="post_submission" />
         }
