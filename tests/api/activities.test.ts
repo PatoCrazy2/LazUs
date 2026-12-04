@@ -362,4 +362,81 @@ describe('Feature Activities - Hito 3 (Catálogo 3 Ejes & Zero-Leak Blind Reveal
     const htmlService = new ActivitiesService(db, () => new Date(), htmlFetch)
     await expect(htmlService.searchMusic('stuck')).rejects.toThrow(/no JSON/)
   })
+
+  it('7. GET /api/activities/calendar solo expone días revealed de la pareja sin contenido ni fugas', async () => {
+    const coupleA = await createPairedCouple('cal-a')
+    const coupleB = await createPairedCouple('cal-b')
+    const db = getDb(env.DATABASE_URL)
+
+    await db.insert(dailyActivities).values([
+      {
+        coupleId: coupleA.coupleId,
+        logicalDate: '2026-10-12',
+        prompt: 'Secreto de octubre',
+        category: 'memories',
+        tone: 'tender',
+        occasion: 'daily',
+        responseType: 'text_only',
+        status: 'revealed',
+        revealedAt: new Date('2026-10-12T20:00:00Z'),
+      },
+      {
+        coupleId: coupleA.coupleId,
+        logicalDate: '2026-11-05',
+        prompt: 'Secreto revelado noviembre',
+        category: 'gratitude',
+        tone: 'deep',
+        occasion: 'daily',
+        responseType: 'text_only',
+        status: 'revealed',
+        revealedAt: new Date('2026-11-05T20:00:00Z'),
+      },
+      {
+        coupleId: coupleA.coupleId,
+        logicalDate: '2026-11-10',
+        prompt: 'Secreto pendiente',
+        category: 'play',
+        tone: 'playful',
+        occasion: 'daily',
+        responseType: 'text_only',
+        status: 'pending',
+      },
+      {
+        coupleId: coupleB.coupleId,
+        logicalDate: '2026-11-07',
+        prompt: 'Secreto de otra pareja',
+        category: 'romance',
+        tone: 'tender',
+        occasion: 'daily',
+        responseType: 'text_only',
+        status: 'revealed',
+        revealedAt: new Date('2026-11-07T20:00:00Z'),
+      },
+    ])
+
+    const res = await app.request(
+      '/api/activities/calendar?month=2026-11',
+      { method: 'GET', headers: { Cookie: coupleA.userA.cookie } },
+      env
+    )
+    expect(res.status).toBe(200)
+
+    const body = (await res.json()) as any
+    expect(body.month).toBe('2026-11')
+    expect(body.first_revealed_date).toBe('2026-10-12')
+    expect(body.latest_revealed_date).toBe('2026-11-05')
+    expect(body.days).toHaveLength(1)
+    expect(body.days[0].logical_date).toBe('2026-11-05')
+    expect(body.days[0].category).toBe('gratitude')
+    expect(body.days[0].prompt).toBeUndefined()
+    expect(body.days[0].my_submission).toBeUndefined()
+    expect(body.days[0].partner_submission).toBeUndefined()
+
+    const invalidRes = await app.request(
+      '/api/activities/calendar?month=2026-13',
+      { method: 'GET', headers: { Cookie: coupleA.userA.cookie } },
+      env
+    )
+    expect(invalidRes.status).toBe(400)
+  })
 })
