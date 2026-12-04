@@ -1,11 +1,13 @@
-import type {
-  ActivityHistoryResponse,
-  MusicSearchResult,
-  MusicTrack,
-  PromptConfig,
-  SubmitActivityInput,
-  SubmitActivityResponse,
-  TodayActivityResponse,
+import {
+  ActivityCalendarMonthSchema,
+  type ActivityCalendarResponse,
+  type ActivityHistoryResponse,
+  type MusicSearchResult,
+  type MusicTrack,
+  type PromptConfig,
+  type SubmitActivityInput,
+  type SubmitActivityResponse,
+  type TodayActivityResponse,
 } from '../../../shared'
 import type { DbClient } from '../../db'
 import type { dailyActivities } from '../../db/schema'
@@ -201,6 +203,24 @@ export class ActivitiesService {
     const coupleCtx = await this.requireCoupleContext(userId)
     const items = await this.repo.findRevealedHistory(coupleCtx.coupleId, userId)
     return { items }
+  }
+
+  async getCalendarMonth(userId: string, rawMonth?: string): Promise<ActivityCalendarResponse> {
+    const coupleCtx = await this.requireCoupleContext(userId)
+
+    let resolvedMonth: string
+    if (rawMonth !== undefined && rawMonth.trim() !== '') {
+      const parsed = ActivityCalendarMonthSchema.safeParse(rawMonth.trim())
+      if (!parsed.success) {
+        throw new ActivityValidationError('El mes debe tener el formato YYYY-MM')
+      }
+      resolvedMonth = parsed.data
+    } else {
+      const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, this.nowProvider())
+      resolvedMonth = logicalDate.slice(0, 7)
+    }
+
+    return await this.repo.findRevealedCalendarMonth(coupleCtx.coupleId, resolvedMonth)
   }
 
   async searchMusic(query: string): Promise<MusicSearchResult> {

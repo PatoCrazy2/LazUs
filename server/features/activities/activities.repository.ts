@@ -1,5 +1,6 @@
-import { and, desc, eq, inArray, isNull, lte, ne, notInArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, notInArray, sql } from 'drizzle-orm'
 import type {
+  ActivityCalendarResponse,
   ActivityCategory,
   ActivityHistoryItem,
   ActivityOccasion,
@@ -518,5 +519,54 @@ export class ActivitiesRepository {
           : null,
       }
     })
+  }
+
+  async findRevealedCalendarMonth(
+    coupleId: string,
+    month: string
+  ): Promise<ActivityCalendarResponse> {
+    const monthStart = `${month}-01`
+    const monthEnd = `${month}-31`
+
+    const [daysRows, boundsRows] = await Promise.all([
+      this.db
+        .select({
+          id: dailyActivities.id,
+          logicalDate: dailyActivities.logicalDate,
+          category: dailyActivities.category,
+          occasion: dailyActivities.occasion,
+        })
+        .from(dailyActivities)
+        .where(
+          and(
+            eq(dailyActivities.coupleId, coupleId),
+            eq(dailyActivities.status, 'revealed'),
+            gte(dailyActivities.logicalDate, monthStart),
+            lte(dailyActivities.logicalDate, monthEnd)
+          )
+        )
+        .orderBy(asc(dailyActivities.logicalDate)),
+      this.db
+        .select({
+          firstRevealedDate: sql<string | null>`min(${dailyActivities.logicalDate})`,
+          latestRevealedDate: sql<string | null>`max(${dailyActivities.logicalDate})`,
+        })
+        .from(dailyActivities)
+        .where(and(eq(dailyActivities.coupleId, coupleId), eq(dailyActivities.status, 'revealed'))),
+    ])
+
+    const bounds = boundsRows[0]
+
+    return {
+      month,
+      days: daysRows.map((row) => ({
+        id: row.id,
+        logical_date: row.logicalDate,
+        category: row.category,
+        occasion: row.occasion,
+      })),
+      first_revealed_date: bounds?.firstRevealedDate ?? null,
+      latest_revealed_date: bounds?.latestRevealedDate ?? null,
+    }
   }
 }
