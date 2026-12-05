@@ -31,6 +31,7 @@ export {
   LiquidSilkBackground,
   type LiquidSilkBackgroundProps,
 } from './LiquidSilkBackground'
+export { SilkThemeOrbPicker } from './SilkThemeOrbPicker'
 export {
   VolumetricChromeHeart,
   type VolumetricChromeHeartProps,
