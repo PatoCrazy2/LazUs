@@ -4,6 +4,11 @@ import {
   SILK_EPOCH_MS,
 } from '../../lib/liquidSilkBackdropStore'
 import { LIQUID_SILK_AMBIENT_GLSL } from '../../lib/liquidSilkShader'
+import {
+  createMutableSilkColors,
+  silkThemeStore,
+  stepSilkColors,
+} from '../../lib/silkThemeStore'
 
 export interface LiquidCrystalCardProps {
   children: React.ReactNode
@@ -296,6 +301,12 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
     const uTime = gl.getUniformLocation(program, 'u_time')
     const uIntensity = gl.getUniformLocation(program, 'u_intensity')
     const uFrost = gl.getUniformLocation(program, 'u_frost')
+    const uSilkC0 = gl.getUniformLocation(program, 'u_silk_c0')
+    const uSilkC1 = gl.getUniformLocation(program, 'u_silk_c1')
+    const uSilkC2 = gl.getUniformLocation(program, 'u_silk_c2')
+    const uSilkC3 = gl.getUniformLocation(program, 'u_silk_c3')
+
+    const silkColors = createMutableSilkColors(silkThemeStore.getPalette())
 
     let rafId = 0
     let isDisposed = false
@@ -330,6 +341,7 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
       if (Math.abs(targetFrost - currentFrost) < 0.002) {
         currentFrost = targetFrost
       }
+      stepSilkColors(silkColors, silkThemeStore.getPalette(), 0.1)
 
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -338,6 +350,10 @@ export const LiquidCrystalCard = memo(function LiquidCrystalCard({
       gl.uniform1f(uBleed, CARD_BLEED_PX)
       gl.uniform2f(uCardSize, cardW, cardH)
       gl.uniform4f(uCardRect, rect.left, rect.top, cardW, cardH)
+      gl.uniform3f(uSilkC0, silkColors[0], silkColors[1], silkColors[2])
+      gl.uniform3f(uSilkC1, silkColors[3], silkColors[4], silkColors[5])
+      gl.uniform3f(uSilkC2, silkColors[6], silkColors[7], silkColors[8])
+      gl.uniform3f(uSilkC3, silkColors[9], silkColors[10], silkColors[11])
       gl.uniform2f(
         uViewport,
         Math.max(1, window.innerWidth),

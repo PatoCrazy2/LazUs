@@ -13,6 +13,11 @@ import {
   type LiquidSilkBackdropSnapshot,
 } from '../../lib/liquidSilkBackdropStore'
 import { LIQUID_SILK_AMBIENT_GLSL } from '../../lib/liquidSilkShader'
+import {
+  createMutableSilkColors,
+  silkThemeStore,
+  stepSilkColors,
+} from '../../lib/silkThemeStore'
 
 export interface LiquidSilkBackgroundProps {
   pulseActive?: boolean
@@ -85,6 +90,13 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
     const pulseRef = useRef(pulseActive)
     const [isWebGLReady, setIsWebGLReady] = useState(false)
+    const themeId = useSyncExternalStore(
+      silkThemeStore.subscribe,
+      silkThemeStore.getThemeId,
+      () => 'rose' as const
+    )
+    const activePalette = silkThemeStore.getPalette()
+    void themeId
 
     useEffect(() => {
       pulseRef.current = pulseActive
@@ -150,6 +162,12 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       const uTime = gl.getUniformLocation(program, 'u_time')
       const uResolution = gl.getUniformLocation(program, 'u_resolution')
       const uIntensity = gl.getUniformLocation(program, 'u_intensity')
+      const uSilkC0 = gl.getUniformLocation(program, 'u_silk_c0')
+      const uSilkC1 = gl.getUniformLocation(program, 'u_silk_c1')
+      const uSilkC2 = gl.getUniformLocation(program, 'u_silk_c2')
+      const uSilkC3 = gl.getUniformLocation(program, 'u_silk_c3')
+
+      const silkColors = createMutableSilkColors(silkThemeStore.getPalette())
 
       let rafId = 0
       let isDisposed = false
@@ -172,8 +190,13 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       const renderFrame = (now: number) => {
         if (isDisposed || isPaused) return
         const elapsed = (now - SILK_EPOCH_MS) * 0.001
+        stepSilkColors(silkColors, silkThemeStore.getPalette(), 0.1)
         gl.uniform1f(uTime, elapsed)
         gl.uniform1f(uIntensity, pulseRef.current ? 1.2 : 1.0)
+        gl.uniform3f(uSilkC0, silkColors[0], silkColors[1], silkColors[2])
+        gl.uniform3f(uSilkC1, silkColors[3], silkColors[4], silkColors[5])
+        gl.uniform3f(uSilkC2, silkColors[6], silkColors[7], silkColors[8])
+        gl.uniform3f(uSilkC3, silkColors[9], silkColors[10], silkColors[11])
         gl.drawArrays(gl.TRIANGLES, 0, 6)
         rafId = window.requestAnimationFrame(renderFrame)
       }
@@ -214,10 +237,9 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         aria-hidden="true"
         data-testid="liquid-silk-backdrop"
         style={{
-          background:
-            'radial-gradient(75% 60% at 22% 24%, rgba(255, 242, 250, 0.92) 0%, rgba(255, 186, 226, 0.68) 46%, rgba(244, 89, 177, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(255, 232, 246, 0.88) 0%, rgba(255, 146, 208, 0.58) 52%, rgba(244, 89, 177, 0) 100%), linear-gradient(145deg, #FF9ED6 0%, #F45EB3 52%, #FFB8E2 100%)',
+          background: activePalette.fallbackBackground,
         }}
-        className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden"
+        className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500"
       >
         {/* Real-time 100% procedural GPU liquid silk wave shader */}
         <canvas
