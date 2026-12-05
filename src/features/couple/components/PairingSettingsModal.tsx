@@ -4,6 +4,7 @@ import { ArrowRight, Check, Clock, Copy, Loader2, Mail, X } from 'lucide-react'
 import { useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
+import { useLockBodyScroll } from '../../../hooks/useLockBodyScroll'
 import { useCouple } from '../hooks/useCouple'
 
 interface PairingSettingsModalProps {
@@ -20,6 +21,7 @@ const EASE_SILK = [0.22, 1, 0.36, 1] as const
  * 2. Canjear un código compartido por la pareja para redirigir a `/link/:code`.
  */
 export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalProps) {
+  useLockBodyScroll(isOpen)
   const navigate = useNavigate()
   const shouldReduceMotion = Boolean(useReducedMotion())
   const { createInviteCode, isCreatingInviteCode } = useCouple()

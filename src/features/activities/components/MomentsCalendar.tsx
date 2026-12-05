@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ActivityCalendarDay } from '../../../../shared'
 import { CrystalPillButton, GlassPanel, VolumetricChromeHeart } from '../../../components/ui'
+import { useLockBodyScroll } from '../../../hooks/useLockBodyScroll'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useActivityCalendar } from '../hooks/useActivityCalendar'
 import {
@@ -43,6 +44,8 @@ export function MomentsCalendar() {
 
   const selectedDay = selectedDate ? (dayByDate.get(selectedDate) ?? null) : null
   const selectedIndex = selectedDay ? days.findIndex((d) => d.id === selectedDay.id) : -1
+
+  useLockBodyScroll(Boolean(selectedDay))
 
   useEffect(() => {
     if (!selectedDay) return

@@ -14,6 +14,10 @@
     --glass-border: rgba(255, 255, 255, 0.85);
     --glass-shadow: 0 12px 34px -12px rgba(255, 46, 147, 0.12), 0 6px 18px -8px rgba(24, 24, 27, 0.06);
   }
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
   body {
     background-color: #FFFFFF;
     color: #18181B;
@@ -22,6 +26,11 @@
     user-select: none;
     -webkit-tap-highlight-color: transparent;
     overflow-x: hidden;
+  }
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
   }
 }
 
