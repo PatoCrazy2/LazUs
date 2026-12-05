@@ -19,6 +19,7 @@ import {
 } from '../../../components/ui'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useTodayActivity } from '../hooks/useTodayActivity'
+import { formatEditorialMonthDay } from '../utils/calendar-utils'
 import { ActivityInputs } from './ActivityInputs'
 import { CategoryBadge } from './CategoryBadge'
 import { ENVELOPE_SEAL_SIZE_PX, SealedEnvelopeCard } from './SealedEnvelopeCard'
@@ -303,7 +304,7 @@ export function TodayActivityCard({
                   <div className="flex items-center justify-between gap-2">
                     <CategoryBadge category={activity.category} occasion={activity.occasion} />
                     <span className="font-ui-soft text-[11px] font-medium text-[var(--brand-text-muted)]/70">
-                      {activity.logical_date}
+                      {formatEditorialMonthDay(activity.logical_date)}
                     </span>
                   </div>
 

@@ -81,6 +81,18 @@ export function formatShortDateEs(logicalDate: string): string {
   return `${day} ${MONTHS_ES_SHORT[monthIndex]} ${year}`
 }
 
+export function formatEditorialMonthDay(logicalDate: string): string {
+  const [, mStr, dStr] = logicalDate.split('-')
+  const monthIndex = Number(mStr) - 1
+  const day = Number(dStr)
+  if (!Number.isFinite(day) || monthIndex < 0 || monthIndex > 11) {
+    return logicalDate
+  }
+  const monthShort = MONTHS_ES_SHORT[monthIndex]
+  const capitalized = monthShort.charAt(0).toUpperCase() + monthShort.slice(1)
+  return `${capitalized}, ${String(day).padStart(2, '0')}`
+}
+
 /**
  * Construye las celdas del mes en formato Lunes -> Domingo usando fechas locales puras.
  */

@@ -5,6 +5,10 @@ import { useAppShell } from '../components/layout/AppShellContext'
 import { ChromeButton, GlassPanel } from '../components/ui'
 import { TodayActivityCard } from '../features/activities/components'
 import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
+import {
+  formatEditorialMonthDay,
+  getTodayLocalDate,
+} from '../features/activities/utils/calendar-utils'
 import { AffectionGestureCard } from '../features/affection'
 import { useAuth } from '../features/auth/hooks/useAuth'
 import { useCouple } from '../features/couple/hooks/useCouple'
@@ -16,6 +20,13 @@ import {
 } from '../features/notifications'
 
 const NFC_TIP_STORAGE_KEY_PREFIX = 'lazus_nfc_bracelet_tip_dismissed'
+
+function getTimeOfDayGreeting(now: Date = new Date()): string {
+  const hour = now.getHours()
+  if (hour >= 5 && hour < 12) return 'Buenos días'
+  if (hour >= 12 && hour < 20) return 'Buenas tardes'
+  return 'Buenas noches'
+}
 
 function readTipDismissed(userId?: string): boolean {
   try {
@@ -70,6 +81,8 @@ export function TodayPage() {
   }
 
   const firstName = (user?.displayName || 'Amor').trim().split(/\s+/)[0] || 'Amor'
+  const greeting = getTimeOfDayGreeting()
+  const editorialDate = formatEditorialMonthDay(activity?.logical_date ?? getTodayLocalDate())
   const hasAnsweredToday = Boolean(activity?.my_submission)
 
   if (!partner) {
@@ -94,11 +107,15 @@ export function TodayPage() {
 
   return (
     <div className="w-full space-y-5">
-      <div className="px-1 space-y-0.5 text-left">
-        <p className="font-brand-tagline text-[15px] font-medium text-[var(--brand-text-muted)]/85">
-          Hola, <span className="font-bold text-[var(--brand-text)]">{firstName}</span>
+      <header className="px-1 space-y-0.5 text-left">
+        <p className="font-ui-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/60">
+          {editorialDate}
         </p>
-      </div>
+        <h1 className="font-brand-tagline text-[24px] tracking-[-0.02em] leading-tight">
+          <span className="font-medium text-[var(--brand-text-muted)]/80">{greeting}, </span>
+          <span className="font-bold text-[var(--brand-text)]">{firstName}</span>
+        </h1>
+      </header>
 
       <TodayActivityCard
         autoReveal={autoRevealLatched}
