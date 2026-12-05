@@ -1,7 +1,8 @@
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BookHeart, CalendarHeart, ChevronLeft, ChevronRight, Loader2, Sparkles } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ActivityCalendarDay } from '../../../../shared'
 import { CrystalPillButton, GlassPanel, VolumetricChromeHeart } from '../../../components/ui'
 import { useCouple } from '../../couple/hooks/useCouple'
@@ -42,6 +43,17 @@ export function MomentsCalendar() {
 
   const selectedDay = selectedDate ? (dayByDate.get(selectedDate) ?? null) : null
   const selectedIndex = selectedDay ? days.findIndex((d) => d.id === selectedDay.id) : -1
+
+  useEffect(() => {
+    if (!selectedDay) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedDate(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedDay])
 
   const canGoNextMonth = visibleMonth < currentMonth
   const earliestMonth = firstRevealedDate ? firstRevealedDate.slice(0, 7) : null
@@ -160,7 +172,7 @@ export function MomentsCalendar() {
           >
             {cells.map((cell) => {
               if (!cell.date || cell.dayNumber === null) {
-                return <div key={cell.key} className="w-9 h-9" aria-hidden="true" />
+                return <div key={cell.key} className="w-11 h-11" aria-hidden="true" />
               }
 
               const revealed = dayByDate.get(cell.date)
@@ -176,16 +188,16 @@ export function MomentsCalendar() {
                     aria-label={`Ver recuerdo del ${formatShortDateEs(cell.date)}`}
                     onClick={() => handleSelectDay(revealed)}
                     className={clsx(
-                      'relative w-10 h-10 inline-flex items-center justify-center text-[11.5px] font-ui-soft font-bold text-white select-none transition-transform duration-150 cursor-pointer active:scale-95',
+                      'relative w-11 h-11 inline-flex items-center justify-center text-xs font-ui-soft font-bold text-white select-none transition-transform duration-150 cursor-pointer active:scale-95',
                       isSelected &&
-                        'scale-[1.12] drop-shadow-[0_0_10px_rgba(255,46,147,0.72)]'
+                        'scale-[1.12] drop-shadow-[0_0_12px_rgba(255,46,147,0.75)]'
                     )}
                   >
                     <VolumetricChromeHeart
-                      size={40}
-                      className="absolute inset-0 pointer-events-none select-none"
+                      size={46}
+                      className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none select-none"
                     />
-                    <span className="relative z-10 -translate-y-[1px] drop-shadow-[0_1px_2.5px_rgba(0,0,0,0.72)]">
+                    <span className="relative z-10 -translate-y-[1.5px] drop-shadow-[0_1px_2.5px_rgba(0,0,0,0.72)]">
                       {cell.dayNumber}
                     </span>
                   </button>
@@ -197,10 +209,10 @@ export function MomentsCalendar() {
                   key={cell.key}
                   aria-label={isToday ? `Hoy, ${formatShortDateEs(cell.date)}` : undefined}
                   className={clsx(
-                    'w-9 h-9 rounded-full inline-flex items-center justify-center text-xs font-ui-soft select-none',
+                    'w-10 h-10 rounded-full inline-flex items-center justify-center text-xs font-ui-soft select-none transition-colors',
                     isToday
-                      ? 'border border-[var(--brand-magenta)]/45 bg-[var(--brand-blush)]/50 text-[var(--brand-magenta)] font-semibold'
-                      : 'text-[var(--brand-text-muted)]/55 font-medium'
+                      ? 'border border-[var(--brand-magenta)]/45 bg-[var(--brand-blush)]/75 text-[var(--brand-magenta)] font-semibold'
+                      : 'text-[var(--brand-text-muted)]/55 font-medium hover:bg-[var(--brand-blush)]/55 hover:text-[var(--brand-magenta)]'
                   )}
                 >
                   {cell.dayNumber}
@@ -266,28 +278,47 @@ export function MomentsCalendar() {
         )}
       </GlassPanel>
 
-      {/* Detalle bajo demanda (solo se consulta /results cuando hay un día seleccionado) */}
-      <AnimatePresence mode="wait">
-        {selectedDay && (
-          <motion.div
-            key={selectedDay.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-          >
-            <MemoryDetailCard
-              day={selectedDay}
-              partnerName={partnerName}
-              hasPrev={selectedIndex > 0}
-              hasNext={selectedIndex >= 0 && selectedIndex < days.length - 1}
-              onPrev={handlePrevMemory}
-              onNext={handleNextMemory}
-              onClose={() => setSelectedDate(null)}
-            />
-          </motion.div>
+      {/* Detalle bajo demanda sobre el calendario (solo se consulta /results cuando hay un día seleccionado) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {selectedDay && (
+              <motion.div
+                key="memory-detail-overlay"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Recuerdo del ${formatShortDateEs(selectedDay.logical_date)}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                onClick={() => setSelectedDate(null)}
+                className="fixed inset-0 z-40 flex items-center justify-center p-5 bg-[var(--brand-text)]/20 backdrop-blur-xs"
+              >
+                <motion.div
+                  key={selectedDay.id}
+                  initial={{ opacity: 0, scale: 0.95, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 6 }}
+                  transition={{ duration: 0.2, ease: 'easeOut' }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md max-h-[82dvh] overflow-y-auto no-scrollbar rounded-[28px]"
+                >
+                  <MemoryDetailCard
+                    day={selectedDay}
+                    partnerName={partnerName}
+                    hasPrev={selectedIndex > 0}
+                    hasNext={selectedIndex >= 0 && selectedIndex < days.length - 1}
+                    onPrev={handlePrevMemory}
+                    onNext={handleNextMemory}
+                    onClose={() => setSelectedDate(null)}
+                  />
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </section>
   )
 }

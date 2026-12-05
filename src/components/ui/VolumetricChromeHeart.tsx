@@ -250,7 +250,7 @@ export const VolumetricChromeHeart = memo(function VolumetricChromeHeart({
       const pixels = imgData.data
       const halfW = pw * 0.5
       const halfH = ph * 0.5
-      const scale = Math.min(pw, ph) * 0.44
+      const scale = Math.min(pw, ph) * 0.48
       const eps = 1.15 / scale
       const aaWidth = 1.35 / scale
 

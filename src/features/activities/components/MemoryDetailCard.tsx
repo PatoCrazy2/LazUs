@@ -32,7 +32,7 @@ export function MemoryDetailCard({
   const meta = ACTIVITY_CATEGORY_META[category] ?? ACTIVITY_CATEGORY_META.getting_to_know
 
   return (
-    <GlassPanel as="article" radius={28} padding="md" className="space-y-3.5">
+    <GlassPanel as="article" radius={28} padding="md" className="space-y-3.5 bg-white/90">
       <div className="flex items-center justify-between gap-2">
         <CategoryBadge category={category} occasion={occasion} />
         <div className="flex items-center gap-2">
