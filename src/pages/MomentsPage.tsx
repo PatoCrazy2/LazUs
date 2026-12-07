@@ -7,7 +7,7 @@ import { useAppShell } from '../components/layout/AppShellContext'
 import { ChromeButton, GlassPanel } from '../components/ui'
 import { MomentsCalendar } from '../features/activities/components'
 import { useCouple } from '../features/couple/hooks/useCouple'
-import { MomentsGallery } from '../features/media'
+import { LazUsModeOverlay, MomentsGallery } from '../features/media'
 import type { MomentsTab } from '../router'
 
 export function MomentsPage() {
@@ -159,18 +159,12 @@ export function MomentsPage() {
         </motion.div>
       </AnimatePresence>
 
-      {isLazUsMode && (
-        <div className="pt-2">
-          <MomentsGallery
-            mode="monthly"
-            selectedMonthKey={month ?? null}
-            onSelectMonthKey={handleSelectMonth}
-          />
-          <button type="button" onClick={closeLazUsMode} className="sr-only">
-            Salir de Modo LazUs
-          </button>
-        </div>
-      )}
+      <LazUsModeOverlay
+        isOpen={isLazUsMode}
+        onClose={closeLazUsMode}
+        selectedMonthKey={month ?? null}
+        onSelectMonthKey={handleSelectMonth}
+      />
     </div>
   )
 }

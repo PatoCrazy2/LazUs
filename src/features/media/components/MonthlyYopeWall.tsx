@@ -51,6 +51,9 @@ export interface MonthlyYopeWallProps {
   lockInfo?: MonthlyCollageLockInfo | null
   monthOptions?: MonthlyWallMonthOption[]
   onSelectMonth?: (monthKey: string) => void
+  isFullScreen?: boolean
+  onCloseFullScreen?: () => void
+  revealReady?: boolean
   isExporting?: boolean
   onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs) => Promise<void>
 }

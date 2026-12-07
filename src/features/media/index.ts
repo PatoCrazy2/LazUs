@@ -32,9 +32,17 @@ export { VoiceRecorderInput } from './components/VoiceRecorderInput'
 export { PrivateMediaImage } from './components/PrivateMediaImage'
 export { PrivateVoicePlayer } from './components/PrivateVoicePlayer'
 export { MomentsGallery, MomentsGalleryView, type AlbumPeriod } from './components/MomentsGallery'
+export {
+  LazUsModeOverlay,
+  LazUsModeOverlayContent,
+  LAZUS_MURAL_ONBOARDED_KEY,
+  type LazUsModeOverlayProps,
+  type LazUsModeOverlayContentProps,
+} from './components/LazUsModeOverlay'
 export { AlbumScrapbookBoard, type ScrapbookPhotoItem } from './components/AlbumScrapbookBoard'
 export {
   MonthlyYopeWall,
+  type MonthlyWallMonthOption,
   type MonthlyYopePhotoItem,
   type MonthlyYopeWallProps,
 } from './components/MonthlyYopeWall'

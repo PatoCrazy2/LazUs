@@ -47,6 +47,9 @@ interface MomentsGalleryViewProps {
   initialPeriod?: AlbumPeriod
   selectedMonthKey?: string | null
   onSelectMonthKey?: (monthKey: string) => void
+  isFullScreen?: boolean
+  onCloseFullScreen?: () => void
+  revealReady?: boolean
   exportingId: string | null
   feedbackMessage: string | null
   errorMessage: string | null
@@ -65,6 +68,9 @@ export function MomentsGalleryView({
   initialPeriod = 'weekly',
   selectedMonthKey: controlledMonthKey,
   onSelectMonthKey,
+  isFullScreen = false,
+  onCloseFullScreen,
+  revealReady = true,
   exportingId,
   feedbackMessage,
   errorMessage,
@@ -132,7 +138,10 @@ export function MomentsGalleryView({
   const toastVisible = Boolean(feedbackMessage || errorMessage)
 
   return (
-    <section className="w-full space-y-3 text-left" aria-labelledby="moments-gallery-heading">
+    <section
+      className={isFullScreen ? 'w-full h-full text-left' : 'w-full space-y-3 text-left'}
+      aria-labelledby="moments-gallery-heading"
+    >
       <h2 id="moments-gallery-heading" className="sr-only">
         {period === 'weekly' ? 'Nuestros Momentos' : 'Mural LazUs'}
       </h2>
@@ -203,13 +212,31 @@ export function MomentsGalleryView({
           </div>
         )
       ) : isMonthlyLoading ? (
-        <GlassPanel
-          radius={26}
-          padding="md"
-          className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
-        >
-          Cargando álbum mensual...
-        </GlassPanel>
+        isFullScreen ? (
+          <div className="relative flex h-full w-full items-center justify-center px-6">
+            {onCloseFullScreen && (
+              <button
+                type="button"
+                onClick={onCloseFullScreen}
+                aria-label="Salir del modo LazUs"
+                className="absolute right-4 top-[calc(0.75rem+env(safe-area-inset-top,0px))] inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/12 text-white/90 backdrop-blur-xl transition-all hover:bg-white/20 active:scale-95 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+            <div className="rounded-full border border-white/18 bg-white/10 px-4 py-2 text-xs font-ui-soft text-white/80 backdrop-blur-xl">
+              Preparando tu mural...
+            </div>
+          </div>
+        ) : (
+          <GlassPanel
+            radius={26}
+            padding="md"
+            className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
+          >
+            Cargando álbum mensual...
+          </GlassPanel>
+        )
       ) : activeMonthlyEntry ? (
         (() => {
           const monthOptions = monthlyEntries.map((entry) => {
@@ -230,6 +257,7 @@ export function MomentsGalleryView({
                 animate={{ opacity: 1, y: 0 }}
                 exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -3 }}
                 transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+                className={isFullScreen ? 'h-full w-full' : undefined}
               >
                 {(() => {
                   const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
@@ -259,6 +287,9 @@ export function MomentsGalleryView({
                         lockInfo={activeMonthlyEntry.lockInfo}
                         monthOptions={monthOptions}
                         onSelectMonth={handleSelectMonth}
+                        isFullScreen={isFullScreen}
+                        onCloseFullScreen={onCloseFullScreen}
+                        revealReady={revealReady}
                       />
                     )
                   }
@@ -282,6 +313,9 @@ export function MomentsGalleryView({
                       isUnlocked={true}
                       monthOptions={monthOptions}
                       onSelectMonth={handleSelectMonth}
+                      isFullScreen={isFullScreen}
+                      onCloseFullScreen={onCloseFullScreen}
+                      revealReady={revealReady}
                       isExporting={exportingId === collage.id}
                       onExportPng={(layoutPrefs) =>
                         onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
@@ -293,6 +327,28 @@ export function MomentsGalleryView({
             </AnimatePresence>
           )
         })()
+      ) : isFullScreen ? (
+        <div className="relative flex h-full w-full items-center justify-center px-6">
+          {onCloseFullScreen && (
+            <button
+              type="button"
+              onClick={onCloseFullScreen}
+              aria-label="Salir del modo LazUs"
+              className="absolute right-4 top-[calc(0.75rem+env(safe-area-inset-top,0px))] inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/12 text-white/90 backdrop-blur-xl transition-all hover:bg-white/20 active:scale-95 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+          <div className="w-full max-w-xs rounded-[28px] border border-white/18 bg-white/[0.08] px-5 py-7 text-center space-y-2 backdrop-blur-xl">
+            <Calendar className="w-5 h-5 text-[var(--brand-pink)] mx-auto opacity-90" />
+            <p className="font-brand-tagline text-sm font-semibold text-white">
+              Tu mural mensual te espera
+            </p>
+            <p className="text-xs font-ui-soft text-white/75">
+              Al revelar fotos durante el mes, aquí aparecerá su mural listo para compartir.
+            </p>
+          </div>
+        </div>
       ) : (
         <GlassPanel radius={26} padding="md" className="text-center space-y-1.5">
           <Calendar className="w-5 h-5 text-[var(--brand-magenta)] mx-auto opacity-80" />
@@ -317,7 +373,11 @@ export function MomentsGalleryView({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
                 transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
-                className="fixed left-1/2 -translate-x-1/2 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-50 w-max max-w-[calc(100vw-2.5rem)]"
+                className={`fixed left-1/2 -translate-x-1/2 w-max max-w-[calc(100vw-2.5rem)] ${
+                  isFullScreen
+                    ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-[60]'
+                    : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-50'
+                }`}
               >
                 <div
                   className={`flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-ui-soft font-medium border backdrop-blur-md shadow-lg ${
@@ -356,12 +416,18 @@ export interface MomentsGalleryProps {
   mode?: AlbumPeriod
   selectedMonthKey?: string | null
   onSelectMonthKey?: (monthKey: string) => void
+  isFullScreen?: boolean
+  onCloseFullScreen?: () => void
+  revealReady?: boolean
 }
 
 export function MomentsGallery({
   mode = 'weekly',
   selectedMonthKey = null,
   onSelectMonthKey,
+  isFullScreen = false,
+  onCloseFullScreen,
+  revealReady = true,
 }: MomentsGalleryProps) {
   const { user } = useAuth()
   const { partner } = useCouple()
@@ -455,6 +521,9 @@ export function MomentsGallery({
       mode={mode}
       selectedMonthKey={selectedMonthKey}
       onSelectMonthKey={onSelectMonthKey}
+      isFullScreen={isFullScreen}
+      onCloseFullScreen={onCloseFullScreen}
+      revealReady={revealReady}
       exportingId={exportingId}
       feedbackMessage={feedback}
       errorMessage={exportError}
