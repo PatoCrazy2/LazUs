@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarHeart, ChevronLeft, ChevronRight, Loader2, Sparkles } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { CalendarHeart, ChevronDown, ChevronLeft, ChevronRight, Loader2, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ActivityCalendarDay } from '../../../../shared'
 import { CrystalPillButton, GlassPanel, VolumetricChromeHeart } from '../../../components/ui'
@@ -28,6 +28,8 @@ export function MomentsCalendar() {
 
   const [visibleMonth, setVisibleMonth] = useState<string>(currentMonth)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [canScrollModalDown, setCanScrollModalDown] = useState(false)
+  const modalScrollRef = useRef<HTMLDivElement | null>(null)
 
   const { days, firstRevealedDate, latestRevealedDate, isLoading, isFetching, error, refetch } =
     useActivityCalendar(visibleMonth)
@@ -58,6 +60,28 @@ export function MomentsCalendar() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selectedDay])
 
+  useEffect(() => {
+    const el = modalScrollRef.current
+    if (!selectedDay || !el) {
+      setCanScrollModalDown(false)
+      return
+    }
+
+    const updateScrollCue = () => {
+      setCanScrollModalDown(el.scrollHeight - el.clientHeight - el.scrollTop > 12)
+    }
+
+    updateScrollCue()
+    el.addEventListener('scroll', updateScrollCue, { passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateScrollCue) : null
+    ro?.observe(el)
+
+    return () => {
+      el.removeEventListener('scroll', updateScrollCue)
+      ro?.disconnect()
+    }
+  }, [selectedDay])
+
   const canGoNextMonth = visibleMonth < currentMonth
   const earliestMonth = firstRevealedDate ? firstRevealedDate.slice(0, 7) : null
   const canGoPrevMonth = !earliestMonth || visibleMonth > earliestMonth
@@ -72,6 +96,11 @@ export function MomentsCalendar() {
     const targetMonth = latestRevealedDate.slice(0, 7)
     setVisibleMonth(targetMonth)
     setSelectedDate(latestRevealedDate)
+  }
+
+  const handleJumpToCurrentMonth = () => {
+    setVisibleMonth(currentMonth)
+    setSelectedDate(null)
   }
 
   const handleSelectDay = (day: ActivityCalendarDay) => {
@@ -111,7 +140,7 @@ export function MomentsCalendar() {
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <div className="flex flex-col items-center">
+          <div className="flex flex-col items-center gap-0.5">
             <div className="flex items-center gap-1.5">
               <span className="font-brand-tagline text-[16px] font-bold tracking-[-0.01em] text-[var(--brand-text)]">
                 {formatMonthTitle(visibleMonth)}
@@ -123,11 +152,22 @@ export function MomentsCalendar() {
                 />
               )}
             </div>
-            {days.length > 0 && (
-              <span className="text-[11px] font-ui-soft font-medium text-[var(--brand-text-muted)]/80">
-                {days.length} {days.length === 1 ? 'recuerdo revelado' : 'recuerdos revelados'}
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {days.length > 0 && (
+                <span className="text-[11px] font-ui-soft font-medium text-[var(--brand-text-muted)]/80">
+                  {days.length} {days.length === 1 ? 'recuerdo revelado' : 'recuerdos revelados'}
+                </span>
+              )}
+              {visibleMonth !== currentMonth && (
+                <button
+                  type="button"
+                  onClick={handleJumpToCurrentMonth}
+                  className="text-[10px] font-ui-soft font-semibold text-[var(--brand-magenta)] bg-[var(--brand-blush)]/85 hover:bg-[var(--brand-blush)] px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                >
+                  Hoy
+                </button>
+              )}
+            </div>
           </div>
 
           <button
@@ -167,11 +207,11 @@ export function MomentsCalendar() {
           <div
             role="grid"
             aria-label={`Calendario de ${formatMonthTitle(visibleMonth)}`}
-            className="grid grid-cols-7 gap-y-2 gap-x-1 place-items-center"
+            className="grid grid-cols-7 gap-y-1.5 gap-x-0.5 sm:gap-y-2 sm:gap-x-1 place-items-center"
           >
             {cells.map((cell) => {
               if (!cell.date || cell.dayNumber === null) {
-                return <div key={cell.key} className="w-11 h-11" aria-hidden="true" />
+                return <div key={cell.key} className="w-10 h-10 sm:w-11 sm:h-11" aria-hidden="true" />
               }
 
               const revealed = dayByDate.get(cell.date)
@@ -187,13 +227,13 @@ export function MomentsCalendar() {
                     aria-label={`Ver recuerdo del ${formatShortDateEs(cell.date)}`}
                     onClick={() => handleSelectDay(revealed)}
                     className={clsx(
-                      'relative w-11 h-11 inline-flex items-center justify-center text-xs font-ui-soft font-bold text-white select-none transition-transform duration-150 cursor-pointer active:scale-95',
+                      'relative w-10 h-10 sm:w-11 sm:h-11 inline-flex items-center justify-center text-xs font-ui-soft font-bold text-white select-none transition-transform duration-150 cursor-pointer active:scale-95',
                       isSelected &&
                         'scale-[1.12] drop-shadow-[0_0_12px_rgba(255,46,147,0.75)]'
                     )}
                   >
                     <VolumetricChromeHeart
-                      size={46}
+                      size={42}
                       className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none select-none"
                     />
                     <span className="relative z-10 -translate-y-[1.5px] drop-shadow-[0_1px_2.5px_rgba(0,0,0,0.72)]">
@@ -208,7 +248,7 @@ export function MomentsCalendar() {
                   key={cell.key}
                   aria-label={isToday ? `Hoy, ${formatShortDateEs(cell.date)}` : undefined}
                   className={clsx(
-                    'w-10 h-10 rounded-full inline-flex items-center justify-center text-xs font-ui-soft select-none transition-colors',
+                    'w-9 h-9 sm:w-10 sm:h-10 rounded-full inline-flex items-center justify-center text-xs font-ui-soft select-none transition-colors',
                     isToday
                       ? 'border border-[var(--brand-magenta)]/45 bg-[var(--brand-blush)]/75 text-[var(--brand-magenta)] font-semibold'
                       : 'text-[var(--brand-text-muted)]/55 font-medium hover:bg-[var(--brand-blush)]/55 hover:text-[var(--brand-magenta)]'
@@ -295,23 +335,37 @@ export function MomentsCalendar() {
                 className="fixed inset-0 z-40 flex items-center justify-center p-5 bg-[var(--brand-text)]/20 backdrop-blur-xs"
               >
                 <motion.div
+                  ref={modalScrollRef}
                   key={selectedDay.id}
                   initial={{ opacity: 0, scale: 0.95, y: 8 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.96, y: 6 }}
                   transition={{ duration: 0.2, ease: 'easeOut' }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md max-h-[82dvh] overflow-y-auto no-scrollbar rounded-[28px]"
+                  className="relative w-full max-w-md max-h-[82dvh] overflow-y-auto no-scrollbar rounded-[28px]"
                 >
                   <MemoryDetailCard
                     day={selectedDay}
                     partnerName={partnerName}
+                    currentPosition={selectedIndex >= 0 ? selectedIndex + 1 : undefined}
+                    totalInMonth={days.length > 0 ? days.length : undefined}
                     hasPrev={selectedIndex > 0}
                     hasNext={selectedIndex >= 0 && selectedIndex < days.length - 1}
                     onPrev={handlePrevMemory}
                     onNext={handleNextMemory}
                     onClose={() => setSelectedDate(null)}
                   />
+                  {canScrollModalDown && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none sticky bottom-0 inset-x-0 flex justify-center pb-2 pt-5 bg-gradient-to-t from-white/95 via-white/70 to-transparent"
+                    >
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/90 border border-white px-2.5 py-0.5 text-[10px] font-ui-soft font-semibold text-[var(--brand-magenta)] shadow-xs">
+                        <ChevronDown className="w-3 h-3" />
+                        <span>Desliza para ver más</span>
+                      </span>
+                    </div>
+                  )}
                 </motion.div>
               </motion.div>
             )}
