@@ -2,15 +2,11 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Camera, Move, Share2, Sparkles, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChromeButton } from '../../../components/ui'
-import { silkThemeStore } from '../../../lib/silkThemeStore'
+import { ChromeButton, LiquidSilkBackground } from '../../../components/ui'
 import { useMonthlyCollages } from '../hooks/useMonthlyCollages'
 import { MomentsGallery } from './MomentsGallery'
 
 export const LAZUS_MURAL_ONBOARDED_KEY = 'lazus_mural_onboarded_v1'
-
-const SILK_GRAIN_DATA_URI =
-  "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.85'/%3E%3C/svg%3E\")"
 
 function readHasOnboarded(): boolean {
   try {
@@ -57,7 +53,6 @@ export function LazUsModeOverlayContent({
   const shouldReduceMotion = useReducedMotion()
   const useLiquidPaint = Boolean(originPoint) && !shouldReduceMotion
   const [isBgPainted, setIsBgPainted] = useState<boolean>(() => !useLiquidPaint)
-  const palette = silkThemeStore.getPalette()
   const onboardingTitle = isUnlockedHint ? 'Comparte tu mes' : 'Explora tu mes'
   const onboardingCta = isUnlockedHint ? 'Ver y compartir' : 'Explorar mural'
 
@@ -100,19 +95,8 @@ export function LazUsModeOverlayContent({
       }}
       className="fixed inset-0 z-50 h-[100dvh] w-full overflow-hidden bg-[#07080D] text-white"
     >
-      {/* Fondo Seda Obsidiana con pliegues tenues del tema activo + textura orgánica */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage: `radial-gradient(80% 55% at 18% 12%, ${palette.brandMagenta}26 0%, transparent 62%), radial-gradient(75% 55% at 86% 84%, ${palette.brandPink}20 0%, transparent 64%), linear-gradient(155deg, rgba(255,255,255,0.045) 0%, rgba(7,8,13,0) 42%, rgba(255,255,255,0.025) 100%)`,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-[0.055] mix-blend-overlay"
-        style={{ backgroundImage: SILK_GRAIN_DATA_URI, backgroundSize: '180px 180px' }}
-      />
+      {/* Mismo shader WebGL de seda líquida (sincronizado con SILK_EPOCH_MS) en tonos negros exclusivos del Modo LazUs */}
+      <LiquidSilkBackground standalone obsidianMode />
 
       {/* Onda sutil de líquido negro expandiéndose desde la gota explotada */}
       {useLiquidPaint && (
@@ -126,7 +110,7 @@ export function LazUsModeOverlayContent({
             height: 48,
             marginLeft: -24,
             marginTop: -24,
-            boxShadow: `0 0 60px 24px ${palette.brandMagenta}33, inset 0 0 28px rgba(0,0,0,0.85)`,
+            boxShadow: '0 0 56px 20px rgba(7, 8, 13, 0.72), inset 0 0 28px rgba(0, 0, 0, 0.85)',
           }}
           initial={{ scale: 0.4, opacity: 0.9 }}
           animate={{ scale: 42, opacity: 0 }}

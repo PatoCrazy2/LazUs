@@ -17,12 +17,31 @@ import {
   createMutableSilkColors,
   silkThemeStore,
   stepSilkColors,
+  type SilkThemePalette,
 } from '../../lib/silkThemeStore'
 
 export interface LiquidSilkBackgroundProps {
   pulseActive?: boolean
   /** Renders its own WebGL silk layer inside the current stacking context (e.g. z-50 fullscreen overlay over opaque pages). */
   standalone?: boolean
+  /** Internal dark obsidian silk tones used exclusively while Modo LazUs is open (never selectable as a user theme). */
+  obsidianMode?: boolean
+}
+
+const OBSIDIAN_SILK_PALETTE: SilkThemePalette = {
+  id: 'titanium',
+  label: 'Obsidiana',
+  c0: [0.02, 0.022, 0.032],
+  c1: [0.065, 0.07, 0.092],
+  c2: [0.145, 0.152, 0.19],
+  c3: [0.255, 0.265, 0.315],
+  brandPink: '#3e4250',
+  brandMagenta: '#242732',
+  brandBlush: '#13151e',
+  themeColor: '#07080D',
+  swatchGradient: 'linear-gradient(145deg, #0D0E14 0%, #07080D 52%, #13151E 100%)',
+  fallbackBackground:
+    'radial-gradient(75% 60% at 22% 24%, rgba(76, 80, 96, 0.42) 0%, rgba(28, 30, 38, 0.72) 48%, rgba(7, 8, 13, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(62, 66, 82, 0.36) 0%, rgba(20, 22, 30, 0.65) 52%, rgba(7, 8, 13, 0) 100%), linear-gradient(145deg, #0D0E14 0%, #07080D 52%, #13151E 100%)',
 }
 
 export interface LiquidSilkBackdropHostProps {
@@ -86,21 +105,26 @@ const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
  * for `pulseActive` so toggling pulse intensity never tears down the WebGL context.
  */
 const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkCanvasLayer({ pulseActive = false }) {
+  function LiquidSilkCanvasLayer({ pulseActive = false, standalone = false, obsidianMode = false }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
     const pulseRef = useRef(pulseActive)
+    const obsidianRef = useRef(obsidianMode)
     const [isWebGLReady, setIsWebGLReady] = useState(false)
     const themeId = useSyncExternalStore(
       silkThemeStore.subscribe,
       silkThemeStore.getThemeId,
       () => 'rose' as const
     )
-    const activePalette = silkThemeStore.getPalette()
+    const activePalette = obsidianMode ? OBSIDIAN_SILK_PALETTE : silkThemeStore.getPalette()
     void themeId
 
     useEffect(() => {
       pulseRef.current = pulseActive
     }, [pulseActive])
+
+    useEffect(() => {
+      obsidianRef.current = obsidianMode
+    }, [obsidianMode])
 
     useEffect(() => {
       const canvas = canvasRef.current
@@ -167,7 +191,9 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       const uSilkC2 = gl.getUniformLocation(program, 'u_silk_c2')
       const uSilkC3 = gl.getUniformLocation(program, 'u_silk_c3')
 
-      const silkColors = createMutableSilkColors(silkThemeStore.getPalette())
+      const silkColors = createMutableSilkColors(
+        obsidianRef.current ? OBSIDIAN_SILK_PALETTE : silkThemeStore.getPalette()
+      )
 
       let rafId = 0
       let isDisposed = false
@@ -190,7 +216,11 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       const renderFrame = (now: number) => {
         if (isDisposed || isPaused) return
         const elapsed = (now - SILK_EPOCH_MS) * 0.001
-        stepSilkColors(silkColors, silkThemeStore.getPalette(), 0.1)
+        stepSilkColors(
+          silkColors,
+          obsidianRef.current ? OBSIDIAN_SILK_PALETTE : silkThemeStore.getPalette(),
+          0.1
+        )
         gl.uniform1f(uTime, elapsed)
         gl.uniform1f(uIntensity, pulseRef.current ? 1.2 : 1.0)
         gl.uniform3f(uSilkC0, silkColors[0], silkColors[1], silkColors[2])
@@ -239,7 +269,9 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         style={{
           background: activePalette.fallbackBackground,
         }}
-        className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500"
+        className={`${
+          standalone ? 'absolute' : 'fixed'
+        } inset-0 pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500`}
       >
         {/* Real-time 100% procedural GPU liquid silk wave shader */}
         <canvas
@@ -281,18 +313,24 @@ export const LiquidSilkBackdropHost: React.FC<LiquidSilkBackdropHostProps> = mem
  * persistent root WebGL canvas so route transitions have zero wave jumps or flashes.
  */
 export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkBackground({ pulseActive = false, standalone = false }) {
+  function LiquidSilkBackground({ pulseActive = false, standalone = false, obsidianMode = false }) {
     const hasRootHost = useContext(LiquidSilkHostContext)
 
     useEffect(() => {
-      if (!hasRootHost || standalone) return
+      if (!hasRootHost || standalone || obsidianMode) return
       return liquidSilkBackdropStore.acquire(pulseActive)
-    }, [hasRootHost, pulseActive, standalone])
+    }, [hasRootHost, pulseActive, standalone, obsidianMode])
 
-    if (hasRootHost && !standalone) {
+    if (hasRootHost && !standalone && !obsidianMode) {
       return null
     }
 
-    return <LiquidSilkCanvasLayer pulseActive={pulseActive} />
+    return (
+      <LiquidSilkCanvasLayer
+        pulseActive={pulseActive}
+        standalone={standalone}
+        obsidianMode={obsidianMode}
+      />
+    )
   }
 )
