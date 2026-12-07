@@ -636,9 +636,37 @@ export function MonthlyYopeWall({
       : `Faltan ${lockInfo.days_remaining}d`
     : 'En progreso'
 
-  const backdropCount = placements.filter((p) => p.renderMode === 'full').length
-  let backdropOrder = 0
-  let foregroundOrder = 0
+  // Orden de aparición de abajo hacia arriba (mayor cyPct primero) con ritmo más pausado en las primeras fotos
+  const revealDelayById = useMemo(() => {
+    const map = new Map<string, number>()
+    const stepForIndex = (idx: number): number => {
+      if (idx === 0) return 0
+      if (idx === 1) return 0.22
+      if (idx === 2) return 0.42
+      if (idx === 3) return 0.6
+      return 0.6 + (idx - 3) * 0.13
+    }
+
+    const backdropsBottomUp = placements
+      .filter((p) => p.renderMode === 'full')
+      .sort((a, b) => b.slot.cyPct - a.slot.cyPct)
+    backdropsBottomUp.forEach((p, idx) => {
+      map.set(p.id, stepForIndex(idx))
+    })
+
+    const lastBackdropDelay =
+      backdropsBottomUp.length > 0 ? stepForIndex(backdropsBottomUp.length - 1) : -0.18
+    const fgStartOffset = lastBackdropDelay + 0.18
+
+    const foregroundsBottomUp = placements
+      .filter((p) => p.renderMode !== 'full')
+      .sort((a, b) => b.slot.cyPct - a.slot.cyPct)
+    foregroundsBottomUp.forEach((p, idx) => {
+      map.set(p.id, fgStartOffset + stepForIndex(idx))
+    })
+
+    return map
+  }, [placements])
 
   // Estilos Liquid Glass adaptados a Seda Obsidiana (full-screen) vs superficie clara
   const hudPillClass = isFullScreen
@@ -710,8 +738,7 @@ export function MonthlyYopeWall({
                 const canToggle = Boolean(asset?.hasSilhouette)
 
                 if (isBackdrop) {
-                  const enterDelay = backdropOrder * 0.11
-                  backdropOrder += 1
+                  const enterDelay = revealDelayById.get(placement.id) ?? 0
 
                   return (
                     <button
@@ -743,14 +770,14 @@ export function MonthlyYopeWall({
                     >
                       <motion.div
                         className="w-full h-full flex items-center justify-center"
-                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.92 }}
+                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.9, y: 28 }}
                         animate={
                           revealReady
-                            ? { opacity: 1, scale: 1 }
-                            : { opacity: 0, scale: 0.92 }
+                            ? { opacity: 1, scale: 1, y: 0 }
+                            : { opacity: 0, scale: 0.9, y: 28 }
                         }
                         transition={{
-                          duration: shouldReduceMotion ? 0 : 0.48,
+                          duration: shouldReduceMotion ? 0 : 0.56,
                           delay: shouldReduceMotion ? 0 : enterDelay,
                           ease: [0.22, 1, 0.36, 1],
                         }}
@@ -785,8 +812,7 @@ export function MonthlyYopeWall({
                   )
                 }
 
-                const fgEnterDelay = backdropCount * 0.11 + 0.12 + foregroundOrder * 0.14
-                foregroundOrder += 1
+                const fgEnterDelay = revealDelayById.get(placement.id) ?? 0
 
                 const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
                 const isDraggingThis = draggingMediaKey === placement.mediaKey
@@ -837,20 +863,20 @@ export function MonthlyYopeWall({
                   >
                     <motion.div
                       className={`w-full h-full flex ${alignClass}`}
-                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.84, y: 16 }}
+                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.88, y: 30 }}
                       animate={
                         revealReady
                           ? { opacity: 1, scale: 1, y: 0 }
-                          : { opacity: 0, scale: 0.84, y: 16 }
+                          : { opacity: 0, scale: 0.88, y: 30 }
                       }
                       transition={
                         shouldReduceMotion
                           ? { duration: 0 }
                           : {
                               type: 'spring',
-                              stiffness: 230,
+                              stiffness: 205,
                               damping: 24,
-                              mass: 0.85,
+                              mass: 0.9,
                               delay: fgEnterDelay,
                             }
                       }
