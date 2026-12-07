@@ -211,114 +211,88 @@ export function MomentsGalleryView({
           Cargando álbum mensual...
         </GlassPanel>
       ) : activeMonthlyEntry ? (
-        <div className="space-y-2.5">
-          {/* Tira horizontal de pills de meses (solo cuando hay más de 1 mes, mostrando 1 mural a la vez) */}
-          {monthlyEntries.length > 1 && (
-            <div
-              role="tablist"
-              aria-label="Meses del mural"
-              className="flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
-              {monthlyEntries.map((entry) => {
-                const stamp = formatMonthStampParts(entry.monthKey)
-                const isSelected = entry.monthKey === activeMonthlyEntry.monthKey
-                return (
-                  <button
-                    key={entry.monthKey}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => handleSelectMonth(entry.monthKey)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-ui-soft border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-[var(--brand-blush)]/95 text-[var(--brand-magenta)] border-[var(--brand-magenta)]/30 font-semibold shadow-2xs'
-                        : 'bg-white/60 text-[var(--brand-text-muted)] border-white/85 hover:bg-white/85 hover:text-[var(--brand-text)]'
-                    }`}
-                  >
-                    <span>
-                      {stamp.monthShort} {stamp.year}
-                    </span>
-                    {!entry.isUnlocked && (
-                      <span className="text-[9px] font-semibold opacity-80">· En progreso</span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          )}
+        (() => {
+          const monthOptions = monthlyEntries.map((entry) => {
+            const stamp = formatMonthStampParts(entry.monthKey)
+            return {
+              monthKey: entry.monthKey,
+              label: formatMonthLabel(entry.monthKey),
+              shortLabel: `${stamp.monthShort} ${stamp.year}`,
+              isUnlocked: entry.isUnlocked,
+            }
+          })
 
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={activeMonthlyEntry.monthKey}
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -3 }}
-              transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: 'easeOut' }}
-            >
-              {(() => {
-                const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
-                const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
+          return (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeMonthlyEntry.monthKey}
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -3 }}
+                transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+              >
+                {(() => {
+                  const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
+                  const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
 
-                if (!activeMonthlyEntry.isUnlocked) {
-                  const lockedCollage = activeMonthlyEntry.collage
-                  const inProgressPhotos = (lockedCollage?.photos ?? [])
-                    .slice(0, 12)
-                    .map((p, idx) => ({
-                      id: `${lockedCollage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
-                      mediaKey: p.media_key,
-                      dateLabel: formatShortDateLabel(p.logical_date),
-                    }))
+                  if (!activeMonthlyEntry.isUnlocked) {
+                    const lockedCollage = activeMonthlyEntry.collage
+                    const inProgressPhotos = (lockedCollage?.photos ?? [])
+                      .slice(0, 12)
+                      .map((p, idx) => ({
+                        id: `${lockedCollage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
+                        mediaKey: p.media_key,
+                        dateLabel: formatShortDateLabel(p.logical_date),
+                      }))
+
+                    return (
+                      <MonthlyYopeWall
+                        key={activeMonthlyEntry.monthKey}
+                        monthKey={activeMonthlyEntry.monthKey}
+                        monthTitle={monthLabel}
+                        stampTop={stamp.monthShort}
+                        stampBottom={stamp.year}
+                        photos={inProgressPhotos}
+                        activitiesCount={lockedCollage?.activities_count ?? 0}
+                        photosCount={lockedCollage?.photos_count ?? inProgressPhotos.length}
+                        isUnlocked={false}
+                        lockInfo={activeMonthlyEntry.lockInfo}
+                        monthOptions={monthOptions}
+                        onSelectMonth={handleSelectMonth}
+                      />
+                    )
+                  }
+
+                  const collage = activeMonthlyEntry.collage
 
                   return (
                     <MonthlyYopeWall
-                      key={activeMonthlyEntry.monthKey}
-                      monthKey={activeMonthlyEntry.monthKey}
+                      key={collage.id}
+                      monthKey={collage.month_key}
                       monthTitle={monthLabel}
                       stampTop={stamp.monthShort}
                       stampBottom={stamp.year}
-                      photos={inProgressPhotos}
-                      categories={[]}
-                      activitiesCount={lockedCollage?.activities_count ?? 0}
-                      photosCount={lockedCollage?.photos_count ?? inProgressPhotos.length}
-                      isUnlocked={false}
-                      lockInfo={activeMonthlyEntry.lockInfo}
+                      photos={collage.photos.slice(0, 12).map((p, idx) => ({
+                        id: `${collage.id}-${idx}-${p.media_key}`,
+                        mediaKey: p.media_key,
+                        dateLabel: formatShortDateLabel(p.logical_date),
+                      }))}
+                      activitiesCount={collage.activities_count}
+                      photosCount={collage.photos_count}
+                      isUnlocked={true}
+                      monthOptions={monthOptions}
+                      onSelectMonth={handleSelectMonth}
+                      isExporting={exportingId === collage.id}
+                      onExportPng={(layoutPrefs) =>
+                        onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
+                      }
                     />
                   )
-                }
-
-                const collage = activeMonthlyEntry.collage
-                const categories = extractStickerCategories(
-                  collage.highlights,
-                  collage.top_categories,
-                  5
-                )
-
-                return (
-                  <MonthlyYopeWall
-                    key={collage.id}
-                    monthKey={collage.month_key}
-                    monthTitle={monthLabel}
-                    stampTop={stamp.monthShort}
-                    stampBottom={stamp.year}
-                    photos={collage.photos.slice(0, 12).map((p, idx) => ({
-                      id: `${collage.id}-${idx}-${p.media_key}`,
-                      mediaKey: p.media_key,
-                      dateLabel: formatShortDateLabel(p.logical_date),
-                    }))}
-                    categories={categories}
-                    activitiesCount={collage.activities_count}
-                    photosCount={collage.photos_count}
-                    isUnlocked={true}
-                    isExporting={exportingId === collage.id}
-                    onExportPng={(layoutPrefs) =>
-                      onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
-                    }
-                  />
-                )
-              })()}
-            </motion.div>
-          </AnimatePresence>
-        </div>
+                })()}
+              </motion.div>
+            </AnimatePresence>
+          )
+        })()
       ) : (
         <GlassPanel radius={26} padding="md" className="text-center space-y-1.5">
           <Calendar className="w-5 h-5 text-[var(--brand-magenta)] mx-auto opacity-80" />

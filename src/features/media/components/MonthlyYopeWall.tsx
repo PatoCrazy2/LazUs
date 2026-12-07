@@ -26,17 +26,26 @@ export interface MonthlyYopePhotoItem {
   dateLabel: string
 }
 
+export interface MonthlyWallMonthOption {
+  monthKey: string
+  label: string
+  shortLabel: string
+  isUnlocked: boolean
+}
+
 export interface MonthlyYopeWallProps {
   monthKey?: string
   monthTitle: string
   stampTop: string
   stampBottom: string
   photos: MonthlyYopePhotoItem[]
-  categories: ActivityCategory[]
+  categories?: ActivityCategory[]
   activitiesCount: number
   photosCount: number
   isUnlocked: boolean
   lockInfo?: MonthlyCollageLockInfo | null
+  monthOptions?: MonthlyWallMonthOption[]
+  onSelectMonth?: (monthKey: string) => void
   isExporting?: boolean
   onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs) => Promise<void>
 }
@@ -228,7 +237,7 @@ export function MonthlyYopeWall({
   stampTop,
   stampBottom,
   photos,
-  categories,
+  categories = [],
   activitiesCount,
   photosCount,
   isUnlocked,
