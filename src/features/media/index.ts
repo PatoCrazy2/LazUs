@@ -11,6 +11,7 @@ export {
   formatShortDateLabel,
   extractWeeklyPhotoEntries,
   extractFeaturedMusicHighlight,
+  extractStickerCategories,
   computeMonthlyYopeSlots,
   COLLAGE_WIDTH,
   COLLAGE_HEIGHT,
@@ -31,3 +32,4 @@ export { VoiceRecorderInput } from './components/VoiceRecorderInput'
 export { PrivateMediaImage } from './components/PrivateMediaImage'
 export { PrivateVoicePlayer } from './components/PrivateVoicePlayer'
 export { MomentsGallery, MomentsGalleryView, type AlbumPeriod } from './components/MomentsGallery'
+export { AlbumScrapbookBoard, type ScrapbookPhotoItem } from './components/AlbumScrapbookBoard'

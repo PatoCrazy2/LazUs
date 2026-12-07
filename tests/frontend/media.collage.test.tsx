@@ -6,6 +6,7 @@ import {
   MomentsGalleryView,
   computeMonthlyYopeSlots,
   extractFeaturedMusicHighlight,
+  extractStickerCategories,
   extractWeeklyPhotoEntries,
   formatMonthLabel,
   formatMonthStampParts,
@@ -14,7 +15,7 @@ import {
   shareOrDownloadCollageImage,
 } from '../../src/features/media'
 
-describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', () => {
+describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -62,7 +63,7 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
     expect(result).toBe('cancelled')
   })
 
-  it('renderiza MomentsGalleryView en estado vacío, ready y rendered con botón de compartir', () => {
+  it('renderiza MomentsGalleryView en vivo con Polaroids, sello de fecha y sin textos de respuestas', () => {
     const queryClient = new QueryClient()
     const noop = async () => undefined
 
@@ -71,10 +72,8 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
         <MomentsGalleryView
           collages={[]}
           isLoading={false}
-          isRendering={false}
-          onGenerate={noop}
-          onShare={noop}
-          sharingId={null}
+          onExportWeekly={noop}
+          exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
@@ -83,70 +82,58 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
     expect(emptyHtml).toContain('Nuestros Momentos')
     expect(emptyHtml).toContain('Tu álbum semanal te espera')
 
-    const readyCollage: WeeklyCollageItem = {
+    const photoKey = 'couples/c1/photo/polaroid-1.webp'
+    queryClient.setQueryData(
+      getSignedMediaQueryKey(photoKey),
+      'https://acc.r2.cloudflarestorage.com/lazus-media/couples/c1/photo/polaroid-1.webp?sig=ok'
+    )
+
+    const weeklyCollage: WeeklyCollageItem = {
       id: '11111111-1111-4111-8111-111111111111',
       couple_id: '22222222-2222-4222-8222-222222222222',
       week_start_date: '2026-11-23',
       week_end_date: '2026-11-29',
       status: 'ready',
       media_key: null,
-      highlights: [],
+      highlights: [
+        {
+          activity_id: '33333333-3333-4333-8333-333333333333',
+          logical_date: '2026-11-25',
+          prompt: 'Prompt secreto que no debe mostrarse',
+          category: 'memories',
+          response_type: 'both',
+          my_content: 'Texto que no debe aparecer en el álbum',
+          my_media_key: photoKey,
+          my_name: 'Sofía',
+        },
+      ],
       activities_count: 4,
       rendered_at: null,
       created_at: '2026-11-26T19:00:00.000Z',
     }
 
-    const readyHtml = renderToStaticMarkup(
+    const liveHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MomentsGalleryView
-          collages={[readyCollage]}
+          collages={[weeklyCollage]}
           isLoading={false}
-          isRendering={false}
-          onGenerate={noop}
-          onShare={noop}
-          sharingId={null}
+          onExportWeekly={noop}
+          exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
       </QueryClientProvider>
     )
-    expect(readyHtml).toContain('Listo para crear')
-    expect(readyHtml).toContain('Generar collage 9:16')
-    expect(readyHtml).toContain('4 recuerdos revelados')
 
-    const renderedKey = 'couples/c1/collage/week-1.png'
-    queryClient.setQueryData(
-      getSignedMediaQueryKey(renderedKey),
-      'https://acc.r2.cloudflarestorage.com/lazus-media/couples/c1/collage/week-1.png?sig=ok'
-    )
-
-    const renderedHtml = renderToStaticMarkup(
-      <QueryClientProvider client={queryClient}>
-        <MomentsGalleryView
-          collages={[
-            {
-              ...readyCollage,
-              status: 'rendered',
-              media_key: renderedKey,
-              rendered_at: '2026-11-26T19:10:00.000Z',
-            },
-          ]}
-          isLoading={false}
-          isRendering={false}
-          onGenerate={noop}
-          onShare={noop}
-          sharingId={null}
-          feedbackMessage={null}
-          errorMessage={null}
-        />
-      </QueryClientProvider>
-    )
-    expect(renderedHtml).toContain('Guardado')
-    expect(renderedHtml).toContain('Compartir / Guardar')
-    expect(renderedHtml).toContain('week-1.png')
+    expect(liveHtml).toContain('4 recuerdos revelados')
+    expect(liveHtml).toContain('SEMANA')
+    expect(liveHtml).toContain('polaroid-1.webp')
+    expect(liveHtml).toContain('Toca las fotos para descargarlas en PNG con stickers')
+    expect(liveHtml).not.toContain('Prompt secreto que no debe mostrarse')
+    expect(liveHtml).not.toContain('Texto que no debe aparecer en el álbum')
   })
 
-  it('calcula slots tipo Yope para 1 a 12 fotos y extrae música/fotos semanales', () => {
+  it('calcula slots tipo Yope para 1 a 12 fotos y extrae música, fotos y categorías de stickers', () => {
     expect(computeMonthlyYopeSlots(0)).toHaveLength(0)
     expect(computeMonthlyYopeSlots(1)).toHaveLength(1)
     expect(computeMonthlyYopeSlots(5)).toHaveLength(5)
@@ -204,9 +191,12 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
     const music = extractFeaturedMusicHighlight(mockWeekly.highlights)
     expect(music?.track.title).toBe('Golden Hour')
     expect(music?.ownerName).toBe('Ana')
+
+    const categories = extractStickerCategories(mockWeekly.highlights)
+    expect(categories).toEqual(['memories', 'music'])
   })
 
-  it('renderiza MomentsGalleryView en pestaña Mensual con estado bloqueado y desbloqueado', () => {
+  it('renderiza MomentsGalleryView en pestaña Mensual con estado bloqueado y desbloqueado en vivo', () => {
     const queryClient = new QueryClient()
     const noop = async () => undefined
 
@@ -224,13 +214,11 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
         <MomentsGalleryView
           collages={[]}
           isLoading={false}
-          isRendering={false}
-          onGenerate={noop}
-          onShare={noop}
+          onExportWeekly={noop}
           monthlyCollages={[]}
           currentMonthLock={lockInfo}
           initialPeriod="monthly"
-          sharingId={null}
+          exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
@@ -262,22 +250,19 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
         <MomentsGalleryView
           collages={[]}
           isLoading={false}
-          isRendering={false}
-          onGenerate={noop}
-          onShare={noop}
+          onExportWeekly={noop}
           monthlyCollages={[unlockedMonthly]}
           currentMonthLock={{ ...lockInfo, is_unlocked: true, days_remaining: 0 }}
-          onGenerateMonthly={noop}
-          onShareMonthly={noop}
+          onExportMonthly={noop}
           initialPeriod="monthly"
-          sharingId={null}
+          exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
       </QueryClientProvider>
     )
-    expect(unlockedHtml).toContain('Desbloqueado')
-    expect(unlockedHtml).toContain('Generar álbum mensual 9:16')
     expect(unlockedHtml).toContain('14 recuerdos · 8 fotos')
+    expect(unlockedHtml).toContain('2026')
+    expect(unlockedHtml).toContain('Toca las fotos para descargarlas en PNG con stickers')
   })
 })

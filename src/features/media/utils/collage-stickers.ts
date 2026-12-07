@@ -1037,6 +1037,182 @@ export function drawCompassSticker(
 }
 
 /**
+ * Sticker die-cut circular con ícono puro de la categoría (sin texto de respuestas),
+ * contorno blanco grueso, sombra suave y disco glossy en el color de ACTIVITY_CATEGORY_META.
+ */
+export function drawCategoryIconSticker(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    cx: number
+    cy: number
+    category: ActivityCategory
+    radius?: number
+    angleDeg?: number
+    isNight?: boolean
+  }
+): void {
+  const { cx, cy, category, radius = 48, angleDeg = -6, isNight = false } = opts
+  const meta = ACTIVITY_CATEGORY_META[category]
+
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate((angleDeg * Math.PI) / 180)
+
+  // 1. Contorno blanco die-cut grueso + sombra suave
+  ctx.save()
+  ctx.shadowColor = isNight ? 'rgba(0,0,0,0.58)' : 'rgba(15,23,42,0.24)'
+  ctx.shadowBlur = radius * 0.36
+  ctx.shadowOffsetY = radius * 0.12
+  ctx.beginPath()
+  ctx.arc(0, 0, radius, 0, Math.PI * 2)
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fill()
+  ctx.restore()
+
+  // 2. Disco interior glossy en color de categoría
+  const innerR = radius * 0.8
+  ctx.beginPath()
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2)
+  const bgGrad = ctx.createLinearGradient(-innerR, -innerR, innerR, innerR)
+  bgGrad.addColorStop(0, meta.color)
+  bgGrad.addColorStop(1, '#1E1B4B')
+  ctx.fillStyle = bgGrad
+  ctx.fill()
+
+  // Reflejo glossy superior
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2)
+  ctx.clip()
+  ctx.fillStyle = 'rgba(255,255,255,0.28)'
+  ctx.beginPath()
+  ctx.ellipse(-innerR * 0.18, -innerR * 0.56, innerR * 0.78, innerR * 0.42, -0.2, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  // 3. Ícono blanco geométrico nítido según categoría
+  const s = innerR * 0.54
+  ctx.fillStyle = '#FFFFFF'
+  ctx.strokeStyle = '#FFFFFF'
+  ctx.lineWidth = Math.max(3.5, radius * 0.085)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+
+  switch (category) {
+    case 'romance':
+    case 'gratitude': {
+      ctx.save()
+      ctx.translate(0, -s * 0.44)
+      traceHeartPath(ctx, s * 0.92)
+      ctx.fill()
+      ctx.restore()
+      break
+    }
+    case 'getting_to_know': {
+      traceFourPointStarPath(ctx, 0, 0, s * 0.95, s * 0.32)
+      ctx.fill()
+      break
+    }
+    case 'music': {
+      ctx.beginPath()
+      ctx.moveTo(-s * 0.32, s * 0.42)
+      ctx.lineTo(-s * 0.32, -s * 0.45)
+      ctx.lineTo(s * 0.52, -s * 0.62)
+      ctx.lineTo(s * 0.52, s * 0.24)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.ellipse(-s * 0.48, s * 0.46, s * 0.22, s * 0.16, -0.3, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.beginPath()
+      ctx.ellipse(s * 0.36, s * 0.28, s * 0.22, s * 0.16, -0.3, 0, Math.PI * 2)
+      ctx.fill()
+      break
+    }
+    case 'memories': {
+      // Reloj minimalista
+      ctx.beginPath()
+      ctx.arc(0, 0, s * 0.78, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(0, -s * 0.42)
+      ctx.lineTo(0, 0)
+      ctx.lineTo(s * 0.34, s * 0.2)
+      ctx.stroke()
+      break
+    }
+    case 'future': {
+      // Brújula / rombo guía
+      ctx.beginPath()
+      ctx.arc(0, 0, s * 0.8, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(0, -s * 0.48)
+      ctx.lineTo(s * 0.22, 0)
+      ctx.lineTo(0, s * 0.48)
+      ctx.lineTo(-s * 0.22, 0)
+      ctx.closePath()
+      ctx.fill()
+      break
+    }
+    case 'life_values': {
+      // Llama estilizada
+      ctx.beginPath()
+      ctx.moveTo(0, -s * 0.85)
+      ctx.bezierCurveTo(s * 0.65, -s * 0.2, s * 0.72, s * 0.55, 0, s * 0.82)
+      ctx.bezierCurveTo(-s * 0.72, s * 0.55, -s * 0.65, -s * 0.2, 0, -s * 0.85)
+      ctx.closePath()
+      ctx.fill()
+      break
+    }
+    case 'play': {
+      // Dado redondeado con puntos
+      drawRoundedRectPath(ctx, -s * 0.68, -s * 0.68, s * 1.36, s * 1.36, s * 0.28)
+      ctx.stroke()
+      const dotR = s * 0.12
+      for (const [dx, dy] of [
+        [-s * 0.3, -s * 0.3],
+        [0, 0],
+        [s * 0.3, s * 0.3],
+      ]) {
+        ctx.beginPath()
+        ctx.arc(dx!, dy!, dotR, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      break
+    }
+    case 'together_irl': {
+      // Pin / ubicación de encuentro
+      ctx.beginPath()
+      ctx.arc(0, -s * 0.18, s * 0.48, Math.PI, 0)
+      ctx.lineTo(0, s * 0.82)
+      ctx.closePath()
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(0, -s * 0.18, s * 0.18, 0, Math.PI * 2)
+      ctx.fillStyle = meta.color
+      ctx.fill()
+      break
+    }
+    case 'daily_checkin': {
+      // Sol brillante
+      ctx.beginPath()
+      ctx.arc(0, 0, s * 0.38, 0, Math.PI * 2)
+      ctx.fill()
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4
+        ctx.beginPath()
+        ctx.moveTo(Math.cos(a) * s * 0.58, Math.sin(a) * s * 0.58)
+        ctx.lineTo(Math.cos(a) * s * 0.82, Math.sin(a) * s * 0.82)
+        ctx.stroke()
+      }
+      break
+    }
+  }
+
+  ctx.restore()
+}
+
+/**
  * Sticker die-cut para una categoría destacada del mes usando ACTIVITY_CATEGORY_META.
  */
 export function drawCategoryDieCutSticker(
