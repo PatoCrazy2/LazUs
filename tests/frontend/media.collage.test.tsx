@@ -331,7 +331,10 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     )
 
     expect(inProgressHtml).toContain('data-yope-state="in-progress"')
+    expect(inProgressHtml).toContain('data-yope-editing="false"')
     expect(inProgressHtml).toContain('data-cutout-tile="true"')
+    expect(inProgressHtml).toContain('Editar mural')
+    expect(inProgressHtml).toContain('touch-pan-y')
     expect(inProgressHtml).toContain('Faltan 20 días para desbloquear tu póster final y descargarlo')
     expect(inProgressHtml).not.toContain('Póster listo')
     expect(inProgressHtml).not.toContain('Descargar / Compartir PNG 9:16')

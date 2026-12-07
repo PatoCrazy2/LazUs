@@ -1,4 +1,4 @@
-import { Calendar, Download, Images } from 'lucide-react'
+import { Calendar, Download } from 'lucide-react'
 import { useState } from 'react'
 import type {
   MonthlyCollageItem,
@@ -104,16 +104,13 @@ export function MomentsGalleryView({
     monthlyEntries.find((entry) => entry.monthKey === selectedMonthKey) ?? monthlyEntries[0] ?? null
 
   return (
-    <section className="w-full space-y-4 text-left">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
-          <Images className="w-4 h-4 text-[var(--brand-magenta)]" />
-          <h3 className="font-brand-tagline text-[15px] font-bold tracking-[-0.01em] text-[var(--brand-text)]">
-            Nuestros Momentos
-          </h3>
-        </div>
+    <section className="w-full space-y-3 text-left" aria-labelledby="moments-gallery-heading">
+      <h2 id="moments-gallery-heading" className="sr-only">
+        Nuestros Momentos
+      </h2>
 
-        {/* Selector de periodo: Semanal | Mensual */}
+      {/* Selector compacto de periodo: Semanal | Mensual */}
+      <div className="flex items-center justify-center">
         <div
           role="tablist"
           aria-label="Periodo del álbum"
@@ -124,10 +121,10 @@ export function MomentsGalleryView({
             role="tab"
             aria-selected={period === 'weekly'}
             onClick={() => setPeriod('weekly')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
+            className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
               period === 'weekly'
                 ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold shadow-2xs'
-                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
+                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)] font-medium'
             }`}
           >
             Semanal
@@ -137,10 +134,10 @@ export function MomentsGalleryView({
             role="tab"
             aria-selected={period === 'monthly'}
             onClick={() => setPeriod('monthly')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
+            className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
               period === 'monthly'
                 ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold shadow-2xs'
-                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
+                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)] font-medium'
             }`}
           >
             Mensual
@@ -210,39 +207,41 @@ export function MomentsGalleryView({
           Cargando álbum mensual...
         </GlassPanel>
       ) : activeMonthlyEntry ? (
-        <div className="space-y-3">
-          {/* Tira horizontal de pills de meses (1 solo mural montado a la vez) */}
-          <div
-            role="tablist"
-            aria-label="Meses del mural"
-            className="flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {monthlyEntries.map((entry) => {
-              const stamp = formatMonthStampParts(entry.monthKey)
-              const isSelected = entry.monthKey === activeMonthlyEntry.monthKey
-              return (
-                <button
-                  key={entry.monthKey}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setSelectedMonthKey(entry.monthKey)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-ui-soft border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-[var(--brand-blush)]/95 text-[var(--brand-magenta)] border-[var(--brand-magenta)]/30 font-semibold shadow-2xs'
-                      : 'bg-white/60 text-[var(--brand-text-muted)] border-white/85 hover:bg-white/85 hover:text-[var(--brand-text)]'
-                  }`}
-                >
-                  <span>
-                    {stamp.monthShort} {stamp.year}
-                  </span>
-                  {!entry.isUnlocked && (
-                    <span className="text-[9px] font-semibold opacity-80">· En progreso</span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
+        <div className="space-y-2.5">
+          {/* Tira horizontal de pills de meses (solo cuando hay más de 1 mes, mostrando 1 mural a la vez) */}
+          {monthlyEntries.length > 1 && (
+            <div
+              role="tablist"
+              aria-label="Meses del mural"
+              className="flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {monthlyEntries.map((entry) => {
+                const stamp = formatMonthStampParts(entry.monthKey)
+                const isSelected = entry.monthKey === activeMonthlyEntry.monthKey
+                return (
+                  <button
+                    key={entry.monthKey}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedMonthKey(entry.monthKey)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-ui-soft border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[var(--brand-blush)]/95 text-[var(--brand-magenta)] border-[var(--brand-magenta)]/30 font-semibold shadow-2xs'
+                        : 'bg-white/60 text-[var(--brand-text-muted)] border-white/85 hover:bg-white/85 hover:text-[var(--brand-text)]'
+                    }`}
+                  >
+                    <span>
+                      {stamp.monthShort} {stamp.year}
+                    </span>
+                    {!entry.isUnlocked && (
+                      <span className="text-[9px] font-semibold opacity-80">· En progreso</span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
 
           {(() => {
             const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)

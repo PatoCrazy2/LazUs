@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BookHeart, CalendarHeart, ChevronLeft, ChevronRight, Loader2, Sparkles } from 'lucide-react'
+import { CalendarHeart, ChevronLeft, ChevronRight, Loader2, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ActivityCalendarDay } from '../../../../shared'
@@ -93,21 +93,10 @@ export function MomentsCalendar() {
   const hasAnyMemoriesEver = Boolean(latestRevealedDate)
 
   return (
-    <section className="w-full space-y-3.5 text-left">
-      <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-2">
-          <BookHeart className="w-4 h-4 text-[var(--brand-magenta)]" />
-          <h3 className="font-brand-tagline text-[15px] font-bold tracking-[-0.01em] text-[var(--brand-text)]">
-            Recuerdos revelados
-          </h3>
-        </div>
-
-        {days.length > 0 && (
-          <span className="glass-chip px-2.5 py-0.5 rounded-full text-[11px] font-ui-soft font-medium text-[var(--brand-text-muted)]">
-            {days.length} {days.length === 1 ? 'recuerdo' : 'recuerdos'}
-          </span>
-        )}
-      </div>
+    <section className="w-full space-y-3 text-left" aria-labelledby="moments-calendar-heading">
+      <h2 id="moments-calendar-heading" className="sr-only">
+        Recuerdos revelados
+      </h2>
 
       <GlassPanel radius={30} padding="md" className="space-y-4">
         {/* Header de navegación mensual */}
@@ -122,15 +111,22 @@ export function MomentsCalendar() {
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2">
-            <span className="font-brand-tagline text-[16px] font-bold tracking-[-0.01em] text-[var(--brand-text)]">
-              {formatMonthTitle(visibleMonth)}
-            </span>
-            {isFetching && (
-              <Loader2
-                aria-label="Actualizando mes"
-                className="w-3.5 h-3.5 animate-spin text-[var(--brand-magenta)]"
-              />
+          <div className="flex flex-col items-center">
+            <div className="flex items-center gap-1.5">
+              <span className="font-brand-tagline text-[16px] font-bold tracking-[-0.01em] text-[var(--brand-text)]">
+                {formatMonthTitle(visibleMonth)}
+              </span>
+              {isFetching && (
+                <Loader2
+                  aria-label="Actualizando mes"
+                  className="w-3.5 h-3.5 animate-spin text-[var(--brand-magenta)]"
+                />
+              )}
+            </div>
+            {days.length > 0 && (
+              <span className="text-[11px] font-ui-soft font-medium text-[var(--brand-text-muted)]/80">
+                {days.length} {days.length === 1 ? 'recuerdo revelado' : 'recuerdos revelados'}
+              </span>
             )}
           </div>
 

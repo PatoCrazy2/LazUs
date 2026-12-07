@@ -44,8 +44,8 @@ export function MomentsPage() {
   }
 
   return (
-    <div className="w-full space-y-5 text-left">
-      <div className="space-y-3">
+    <div className="w-full space-y-3.5 text-left">
+      <div className="space-y-2.5">
         <h1 className="font-brand-tagline text-[24px] font-bold tracking-[-0.02em] leading-tight text-[var(--brand-text)] px-1">
           Momentos
         </h1>

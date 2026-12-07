@@ -1,4 +1,14 @@
-import { Camera, ImageOff, Lock, RotateCcw, Share2, Shuffle, Sparkles } from 'lucide-react'
+import {
+  Camera,
+  Check,
+  ImageOff,
+  Lock,
+  Move,
+  RotateCcw,
+  Share2,
+  Shuffle,
+  Sparkles,
+} from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
 import { ChromeButton } from '../../../components/ui'
@@ -218,6 +228,7 @@ export function MonthlyYopeWall({
   const [shuffleSeed, setShuffleSeed] = useState(0)
   const [modeOverrides, setModeOverrides] = useState<Record<string, 'silhouette' | 'full'>>({})
   const [positionOffsets, setPositionOffsets] = useState<Record<string, YopePositionOffset>>({})
+  const [isEditingLayout, setIsEditingLayout] = useState(false)
   const [draggingMediaKey, setDraggingMediaKey] = useState<string | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const dragSessionRef = useRef<{
@@ -259,6 +270,7 @@ export function MonthlyYopeWall({
   )
 
   const handleTogglePhotoMode = (mediaKey: string, currentMode: 'silhouette' | 'full') => {
+    if (!isEditingLayout) return
     const asset = assets[mediaKey]
     if (!asset?.hasSilhouette) return
     const nextMode: 'silhouette' | 'full' = currentMode === 'silhouette' ? 'full' : 'silhouette'
@@ -294,6 +306,7 @@ export function MonthlyYopeWall({
     e: React.PointerEvent<HTMLButtonElement>,
     placement: PlannedYopePlacement
   ) => {
+    if (!isEditingLayout) return
     // Solo botón primario en mouse (o cualquier toque)
     if (e.pointerType === 'mouse' && e.button !== 0) return
 
@@ -396,10 +409,10 @@ export function MonthlyYopeWall({
 
   const stageSizeClass =
     visiblePhotos.length === 0
-      ? 'min-h-[220px]'
+      ? 'min-h-[220px] w-[calc(100%+2.5rem)]'
       : visiblePhotos.length <= 3
-        ? 'min-h-[340px] sm:min-h-[390px]'
-        : 'aspect-[9/14] w-[calc(100%+2rem)] sm:w-[calc(100%+2.5rem)]'
+        ? 'min-h-[340px] sm:min-h-[390px] w-[calc(100%+2.5rem)]'
+        : 'aspect-[9/14] w-[calc(100%+2.5rem)]'
 
   const progressPct = lockInfo
     ? Math.min(
@@ -428,42 +441,19 @@ export function MonthlyYopeWall({
     <article
       data-yope-wall="true"
       data-yope-state={isUnlocked ? 'unlocked' : 'in-progress'}
-      className="w-full space-y-3 py-2"
+      data-yope-editing={isEditingLayout ? 'true' : 'false'}
+      className="w-full space-y-3 py-1"
     >
-      {/* Cabecera ligera sobre LiquidSilkBackground */}
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div>
-          <h4 className="font-brand-tagline text-[16px] font-bold tracking-[-0.015em] text-[var(--brand-text)]">
+      {/* Cabecera despejada (título + sello/estado) para respirar en 360–375px */}
+      <div className="flex items-center justify-between gap-3 px-1">
+        <div className="min-w-0">
+          <h4 className="font-brand-tagline text-[17px] font-bold tracking-[-0.015em] text-[var(--brand-text)] truncate">
             {monthTitle}
           </h4>
           <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">{subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {hasManualEdits && (
-            <button
-              type="button"
-              onClick={handleResetManualEdits}
-              className="inline-flex items-center justify-center p-1.5 rounded-full border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text-muted)] shadow-2xs transition-all active:scale-95 cursor-pointer"
-              title="Restablecer posiciones y recortes"
-              aria-label="Restablecer posiciones y recortes"
-            >
-              <RotateCcw className="w-3 h-3" />
-            </button>
-          )}
-
-          {visiblePhotos.length >= 2 && (
-            <button
-              type="button"
-              onClick={handleShuffle}
-              className="inline-flex items-center gap-1 text-[10px] font-ui-soft font-semibold px-2.5 py-1.5 rounded-full border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text)] shadow-2xs transition-all active:scale-95 cursor-pointer"
-              title="Reordenar composición del mural"
-            >
-              <Shuffle className="w-3 h-3 text-[var(--brand-magenta)]" />
-              <span>Reordenar</span>
-            </button>
-          )}
-
+        <div className="shrink-0">
           {isUnlocked ? (
             <DateStampDieCut top={stampTop} bottom={stampBottom} />
           ) : (
@@ -474,6 +464,64 @@ export function MonthlyYopeWall({
           )}
         </div>
       </div>
+
+      {/* Barra compacta de herramientas del mural (evita saturar la cabecera y desbloquea edición táctil bajo demanda) */}
+      {visiblePhotos.length >= 2 && (
+        <div className="flex items-center justify-between gap-2 px-1">
+          <button
+            type="button"
+            aria-pressed={isEditingLayout}
+            onClick={() => setIsEditingLayout((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-full text-[11px] font-ui-soft font-semibold border transition-all active:scale-95 cursor-pointer ${
+              isEditingLayout
+                ? 'bg-[var(--brand-magenta)] text-white border-[var(--brand-magenta)] shadow-sm'
+                : 'bg-white/70 hover:bg-white/90 text-[var(--brand-text)] border-white/85 shadow-2xs'
+            }`}
+          >
+            {isEditingLayout ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>Listo</span>
+              </>
+            ) : (
+              <>
+                <Move className="w-3 h-3 text-[var(--brand-magenta)]" />
+                <span>Editar mural</span>
+              </>
+            )}
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            {hasManualEdits && (
+              <button
+                type="button"
+                onClick={handleResetManualEdits}
+                className="inline-flex items-center justify-center min-h-[32px] min-w-[32px] px-2 py-1 rounded-full border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text-muted)] shadow-2xs transition-all active:scale-95 cursor-pointer"
+                title="Restablecer posiciones y recortes"
+                aria-label="Restablecer posiciones y recortes"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleShuffle}
+              className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-full text-[11px] font-ui-soft font-semibold border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text)] shadow-2xs transition-all active:scale-95 cursor-pointer"
+              title="Reordenar composición del mural"
+            >
+              <Shuffle className="w-3 h-3 text-[var(--brand-magenta)]" />
+              <span>Reordenar</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isEditingLayout && visiblePhotos.length >= 2 && (
+        <p className="text-center text-[11px] font-ui-soft font-medium text-[var(--brand-magenta)]/90 px-2">
+          Arrastra siluetas para moverlas · toca cualquier foto para alternar silueta o completa
+        </p>
+      )}
 
       {/* Aviso sutil durante el mes mientras el mural crece foto a foto */}
       {!isUnlocked && lockInfo && (
@@ -498,10 +546,14 @@ export function MonthlyYopeWall({
         </div>
       )}
 
-      {/* Lienzo Mural Yope edge-to-edge en proporción compacta 9:14 (2 capas: tapiz 100% + siluetas encima) */}
+      {/* Lienzo Mural Yope edge-to-edge alineado al px-5 del main (2 capas: tapiz 100% + siluetas encima) */}
       <div
         ref={stageRef}
-        className={`relative -mx-4 sm:-mx-5 overflow-hidden ${stageSizeClass} flex items-center justify-center`}
+        className={`relative -mx-5 overflow-hidden ${stageSizeClass} flex items-center justify-center transition-shadow duration-200 ${
+          isEditingLayout
+            ? 'ring-2 ring-[var(--brand-magenta)]/45 ring-inset'
+            : 'touch-pan-y'
+        }`}
       >
         {visiblePhotos.length === 0 ? (
           <div className="mx-6 w-full max-w-xs rounded-[28px] border border-white/80 bg-white/45 backdrop-blur-md px-5 py-7 text-center space-y-2 shadow-xs">
@@ -526,6 +578,7 @@ export function MonthlyYopeWall({
               const canToggle = Boolean(asset?.hasSilhouette)
 
               if (isBackdrop) {
+                const interactiveBackdrop = isEditingLayout && canToggle
                 return (
                   <button
                     key={placement.id}
@@ -534,15 +587,15 @@ export function MonthlyYopeWall({
                     data-cutout-mode="full"
                     data-cutout-layer="backdrop"
                     data-cutout-scale={placement.slot.scale}
-                    disabled={!canToggle}
+                    disabled={!interactiveBackdrop}
                     onClick={() => handleTogglePhotoMode(placement.mediaKey, 'full')}
                     aria-label={
-                      canToggle
+                      interactiveBackdrop
                         ? `Recuerdo ${photo.dateLabel} (toca para cambiar a silueta)`
                         : `Recuerdo ${photo.dateLabel}`
                     }
                     className={`absolute flex items-center justify-center select-none border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
-                      canToggle ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
+                      interactiveBackdrop ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
                     }`}
                     style={{
                       left: `${placement.slot.cxPct}%`,
@@ -585,6 +638,7 @@ export function MonthlyYopeWall({
                 isDraggingThis
               )
 
+              const interactiveForeground = isEditingLayout && canToggle
               return (
                 <button
                   key={placement.id}
@@ -593,28 +647,28 @@ export function MonthlyYopeWall({
                   data-cutout-mode={asset ? asset.mode : 'loading'}
                   data-cutout-layer="foreground"
                   data-cutout-scale={placement.slot.scale}
-                  disabled={!canToggle}
+                  disabled={!interactiveForeground}
                   onPointerDown={(e) => handleForegroundPointerDown(e, placement)}
                   onPointerMove={handleForegroundPointerMove}
                   onPointerUp={(e) => handleForegroundPointerEnd(e, placement.mediaKey, false)}
                   onPointerCancel={(e) => handleForegroundPointerEnd(e, placement.mediaKey, true)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (interactiveForeground && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault()
                       handleTogglePhotoMode(placement.mediaKey, 'silhouette')
                     }
                   }}
                   aria-label={
-                    canToggle
+                    interactiveForeground
                       ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
                       : `Recuerdo ${photo.dateLabel}`
                   }
-                  className={`absolute flex ${alignClass} select-none touch-none border-0 bg-transparent p-0 ${
+                  className={`absolute flex ${alignClass} select-none border-0 bg-transparent p-0 ${
                     isDraggingThis
-                      ? 'cursor-grabbing'
-                      : canToggle
-                        ? 'cursor-grab transition-transform duration-300 ease-out'
-                        : 'pointer-events-none'
+                      ? 'touch-none cursor-grabbing'
+                      : interactiveForeground
+                        ? 'touch-none cursor-grab transition-transform duration-300 ease-out'
+                        : 'touch-pan-y pointer-events-none'
                   }`}
                   style={{
                     ...containerStyle,
@@ -662,15 +716,9 @@ export function MonthlyYopeWall({
         )}
       </div>
 
-      {visiblePhotos.length >= 2 && (
-        <p className="text-center text-[10px] font-ui-soft text-[var(--brand-text-muted)]/75 px-2">
-          Arrastra las siluetas para moverlas o toca cualquier foto para alternar silueta / completa
-        </p>
-      )}
-
       {/* Stickers de categorías + botón Descargar / Compartir PNG 9:16 (solo desbloqueado) */}
       {isUnlocked && (
-        <div className="space-y-3 pt-0.5">
+        <div className="space-y-3 pt-1 pb-2">
           {categories.length > 0 && (
             <div className="flex items-center justify-center gap-2.5 flex-wrap px-2">
               {categories.slice(0, 5).map((cat, idx) => (
