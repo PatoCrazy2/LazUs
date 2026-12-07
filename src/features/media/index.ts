@@ -33,3 +33,28 @@ export { PrivateMediaImage } from './components/PrivateMediaImage'
 export { PrivateVoicePlayer } from './components/PrivateVoicePlayer'
 export { MomentsGallery, MomentsGalleryView, type AlbumPeriod } from './components/MomentsGallery'
 export { AlbumScrapbookBoard, type ScrapbookPhotoItem } from './components/AlbumScrapbookBoard'
+export { useSubjectCutout, type UseSubjectCutoutState } from './hooks/useSubjectCutout'
+export {
+  clearSubjectCutoutCache,
+  createOrganicDieCutFallback,
+  downscaleImageBlob,
+  fetchPrivatePhotoBlob,
+  getCachedSubjectCutout,
+  getOrCreateSubjectCutout,
+  getSubjectCutoutProvider,
+  MAX_CACHED_CUTOUTS,
+  MAX_CUTOUT_DIMENSION,
+  resetSubjectCutoutProvider,
+  SequentialCutoutQueue,
+  setSubjectCutoutProvider,
+  validateAndTrimCutoutPng,
+  WebSubjectCutoutProvider,
+  type CompactImageBlob,
+  type CutoutMaskEvaluation,
+  type CutoutMode,
+  type GetOrCreateSubjectCutoutParams,
+  type RemoveBackgroundFn,
+  type SubjectCutoutProvider,
+  type SubjectCutoutResult,
+  type WebSubjectCutoutProviderOptions,
+} from './cutout'
