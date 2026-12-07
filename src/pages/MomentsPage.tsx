@@ -2,9 +2,14 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { BookHeart, Images, Sparkles } from 'lucide-react'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
-import { ChromeButton, GlassPanel } from '../components/ui'
+import {
+  ChromeButton,
+  GlassPanel,
+  LiquidChromeBurstCanvas,
+  type LiquidChromeAnchor,
+} from '../components/ui'
 import { MomentsCalendar } from '../features/activities/components'
 import { useCouple } from '../features/couple/hooks/useCouple'
 import { LazUsModeOverlay, MomentsGallery } from '../features/media'
@@ -12,14 +17,24 @@ import type { MomentsTab } from '../router'
 
 export function MomentsPage() {
   const { partner } = useCouple()
-  const { openPairingModal } = useAppShell()
+  const { openPairingModal, setBottomNavHidden } = useAppShell()
   const { tab, month } = useSearch({ strict: false }) as { tab?: MomentsTab; month?: string }
   const navigate = useNavigate()
   const shouldReduceMotion = useReducedMotion()
   const lastMonthRef = useRef<string | undefined>(month)
   const lastBaseTabRef = useRef<'history' | 'album'>('history')
+  const lazusButtonRef = useRef<HTMLButtonElement | null>(null)
+  const [morphAnchor, setMorphAnchor] = useState<LiquidChromeAnchor | null>(null)
+  const [originPoint, setOriginPoint] = useState<{ x: number; y: number } | null>(null)
 
   const isLazUsMode = tab === 'lazus'
+  const isMorphing = Boolean(morphAnchor)
+  const hidePageForTransition = isMorphing || isLazUsMode
+
+  useEffect(() => {
+    setBottomNavHidden(hidePageForTransition)
+    return () => setBottomNavHidden(false)
+  }, [hidePageForTransition, setBottomNavHidden])
   if (tab === 'album' || tab === 'history') {
     lastBaseTabRef.current = tab
   }
@@ -27,6 +42,7 @@ export function MomentsPage() {
     tab === 'album' ? 'album' : isLazUsMode ? lastBaseTabRef.current : 'history'
 
   const setActiveTab = (next: 'history' | 'album') => {
+    if (isMorphing) return
     lastBaseTabRef.current = next
     void navigate({
       to: '/moments',
@@ -35,7 +51,7 @@ export function MomentsPage() {
     })
   }
 
-  const openLazUsMode = () => {
+  const navigateToLazUs = () => {
     const rememberedMonth = month ?? lastMonthRef.current
     if (month) {
       lastMonthRef.current = month
@@ -46,7 +62,30 @@ export function MomentsPage() {
     })
   }
 
+  const openLazUsMode = () => {
+    if (isMorphing || isLazUsMode) return
+
+    const rect = lazusButtonRef.current?.getBoundingClientRect()
+    if (shouldReduceMotion || !rect || rect.width <= 0 || rect.height <= 0) {
+      setOriginPoint(null)
+      navigateToLazUs()
+      return
+    }
+
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    setOriginPoint({ x: cx, y: cy })
+    setMorphAnchor({
+      startCenterX: cx,
+      startCenterY: cy,
+      width: rect.width,
+      height: rect.height,
+    })
+  }
+
   const closeLazUsMode = () => {
+    setMorphAnchor(null)
+    setOriginPoint(null)
     const targetTab = lastBaseTabRef.current
     void navigate({
       to: '/moments',
@@ -87,14 +126,21 @@ export function MomentsPage() {
     <div className="w-full space-y-3.5 text-left">
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-3 px-1">
-          <h1 className="font-brand-tagline text-[24px] font-bold tracking-[-0.02em] leading-tight text-[var(--brand-text)] truncate">
+          <h1
+            className={clsx(
+              'font-brand-tagline text-[24px] font-bold tracking-[-0.02em] leading-tight text-[var(--brand-text)] truncate transition-opacity duration-250',
+              hidePageForTransition && 'opacity-0 pointer-events-none'
+            )}
+          >
             Nuestros momentos
           </h1>
 
           <ChromeButton
+            ref={lazusButtonRef}
             type="button"
             size="sm"
             fullWidth={false}
+            hiddenForMorph={isMorphing}
             onClick={openLazUsMode}
             icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
             aria-label="Abrir Modo LazUs"
@@ -107,7 +153,10 @@ export function MomentsPage() {
         <div
           role="tablist"
           aria-label="Secciones de Nuestros momentos"
-          className="glass-chip rounded-full p-1 grid grid-cols-2 gap-1"
+          className={clsx(
+            'glass-chip rounded-full p-1 grid grid-cols-2 gap-1 transition-opacity duration-250',
+            hidePageForTransition && 'opacity-0 pointer-events-none'
+          )}
         >
           <button
             type="button"
@@ -147,9 +196,10 @@ export function MomentsPage() {
         <motion.div
           key={activeTab}
           initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
+          animate={{ opacity: hidePageForTransition ? 0 : 1, y: 0 }}
           exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
-          transition={{ duration: shouldReduceMotion ? 0 : 0.18, ease: 'easeOut' }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.22, ease: 'easeOut' }}
+          className={hidePageForTransition ? 'pointer-events-none' : undefined}
         >
           {activeTab === 'history' ? (
             <MomentsCalendar />
@@ -159,11 +209,26 @@ export function MomentsPage() {
         </motion.div>
       </AnimatePresence>
 
+      {morphAnchor && (
+        <LiquidChromeBurstCanvas
+          anchor={morphAnchor}
+          mode="button_morph_in_place"
+          className="z-[70]"
+          onPopStart={navigateToLazUs}
+          onBurstComplete={() => setMorphAnchor(null)}
+          onFallback={() => {
+            setMorphAnchor(null)
+            navigateToLazUs()
+          }}
+        />
+      )}
+
       <LazUsModeOverlay
         isOpen={isLazUsMode}
         onClose={closeLazUsMode}
         selectedMonthKey={month ?? null}
         onSelectMonthKey={handleSelectMonth}
+        originPoint={originPoint}
       />
     </div>
   )

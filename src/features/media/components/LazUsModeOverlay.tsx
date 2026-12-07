@@ -37,6 +37,7 @@ export interface LazUsModeOverlayContentProps {
   onClose: () => void
   selectedMonthKey?: string | null
   onSelectMonthKey?: (monthKey: string) => void
+  originPoint?: { x: number; y: number } | null
   hasOnboarded: boolean
   isUnlockedHint: boolean
   onCompleteOnboarding: () => void
@@ -181,6 +182,7 @@ export interface LazUsModeOverlayProps {
   onClose: () => void
   selectedMonthKey?: string | null
   onSelectMonthKey?: (monthKey: string) => void
+  originPoint?: { x: number; y: number } | null
   initialOnboarded?: boolean
 }
 

@@ -8,6 +8,7 @@ export interface AppShellContextValue {
   sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => void
   isSendingAffection: boolean
   autoRevealLatched: boolean
+  setBottomNavHidden: (hidden: boolean) => void
 }
 
 export const AppShellContext = createContext<AppShellContextValue | null>(null)

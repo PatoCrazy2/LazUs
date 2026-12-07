@@ -20,6 +20,7 @@ const NAV_TABS: readonly NavTabItem[] = [
 export interface FloatingBottomNavProps {
   activeTab: AppNavTab
   onSelectTab: (tab: AppNavTab) => void
+  isHidden?: boolean
 }
 
 function isEditableElement(el: Element | null): boolean {
@@ -38,7 +39,7 @@ function isEditableElement(el: Element | null): boolean {
  * Respeta `pb-safe` en iOS standalone, se oculta suavemente con el teclado virtual
  * y respeta `prefers-reduced-motion`.
  */
-export function FloatingBottomNav({ activeTab, onSelectTab }: FloatingBottomNavProps) {
+export function FloatingBottomNav({ activeTab, onSelectTab, isHidden = false }: FloatingBottomNavProps) {
   const shouldReduceMotion = useReducedMotion()
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false)
   const [scrubTab, setScrubTab] = useState<AppNavTab | null>(null)
@@ -185,12 +186,18 @@ export function FloatingBottomNav({ activeTab, onSelectTab }: FloatingBottomNavP
 
   const displayedTab = scrubTab ?? activeTab
 
+  const navHidden = isKeyboardOpen || isHidden
+
   return (
     <div
-      aria-hidden={isKeyboardOpen || undefined}
+      aria-hidden={navHidden || undefined}
       className={clsx(
-        'fixed bottom-0 inset-x-0 z-30 pb-[max(12px,calc(env(safe-area-inset-bottom,0px)-14px))] pointer-events-none px-5 transition-all duration-200 ease-out',
-        isKeyboardOpen ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
+        'fixed bottom-0 inset-x-0 z-30 pb-[max(12px,calc(env(safe-area-inset-bottom,0px)-14px))] pointer-events-none px-5',
+        isHidden && !isKeyboardOpen
+          ? 'transition-transform duration-300 ease-in-out translate-y-28 opacity-100'
+          : isKeyboardOpen
+            ? 'transition-all duration-200 ease-out translate-y-24 opacity-0'
+            : 'transition-transform duration-300 ease-out translate-y-0 opacity-100'
       )}
     >
       <nav
@@ -202,7 +209,7 @@ export function FloatingBottomNav({ activeTab, onSelectTab }: FloatingBottomNavP
         onPointerCancel={(e) => finishDrag(e, false)}
         className={clsx(
           'liquid-crystal-card max-w-[336px] mx-auto mb-0 rounded-full p-1.5 grid grid-cols-3 gap-1 touch-none select-none',
-          isKeyboardOpen ? 'pointer-events-none' : 'pointer-events-auto'
+          navHidden ? 'pointer-events-none' : 'pointer-events-auto'
         )}
       >
         {NAV_TABS.map((item) => {
@@ -214,7 +221,7 @@ export function FloatingBottomNav({ activeTab, onSelectTab }: FloatingBottomNavP
             <button
               key={item.id}
               type="button"
-              tabIndex={isKeyboardOpen ? -1 : undefined}
+              tabIndex={navHidden ? -1 : undefined}
               onClick={() => handleSelect(item.id)}
               aria-current={isCurrentPage ? 'page' : undefined}
               className={clsx(

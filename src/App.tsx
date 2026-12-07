@@ -192,6 +192,8 @@ function PairedAppShellContent({
     }
   }
 
+  const [isBottomNavHidden, setBottomNavHidden] = useState(false)
+
   const shellContextValue = useMemo(
     () => ({
       activeTab,
@@ -205,6 +207,7 @@ function PairedAppShellContent({
       },
       isSendingAffection,
       autoRevealLatched: autoRevealLatched || tapIntent === 'reveal',
+      setBottomNavHidden,
     }),
     [activeTab, setIsPairingModalOpen, sendAffection, isSendingAffection, autoRevealLatched, tapIntent]
   )
@@ -236,7 +239,11 @@ function PairedAppShellContent({
           <Outlet />
         </main>
 
-        <FloatingBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} />
+        <FloatingBottomNav
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          isHidden={isBottomNavHidden}
+        />
 
         {/* Pairing Settings Modal (se cierra automáticamente al vincularse en tiempo real) */}
         <PairingSettingsModal
