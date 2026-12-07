@@ -138,7 +138,7 @@ export const tapRoute = createRoute({
 
 // 6. Authenticated Layout & Child Routes: Guarded couple space (/, /moments, /us)
 export type AuthenticatedOnboardingStep = 'step_bracelet' | 'step_partner'
-export type MomentsTab = 'history' | 'album'
+export type MomentsTab = 'history' | 'album' | 'lazus'
 
 export const authenticatedLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -185,10 +185,16 @@ export const authenticatedRoute = createRoute({
 export const momentsRoute = createRoute({
   getParentRoute: () => authenticatedLayoutRoute,
   path: '/moments',
-  validateSearch: (search: Record<string, unknown>): { tab?: MomentsTab } => {
-    return {
-      tab: search.tab === 'album' || search.tab === 'history' ? search.tab : undefined,
-    }
+  validateSearch: (search: Record<string, unknown>): { tab?: MomentsTab; month?: string } => {
+    const tab =
+      search.tab === 'album' || search.tab === 'history' || search.tab === 'lazus'
+        ? search.tab
+        : undefined
+    const month =
+      typeof search.month === 'string' && /^\d{4}-\d{2}$/.test(search.month)
+        ? search.month
+        : undefined
+    return { tab, month }
   },
 })
 

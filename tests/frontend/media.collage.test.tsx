@@ -84,6 +84,7 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     )
     expect(emptyHtml).toContain('Nuestros Momentos')
     expect(emptyHtml).toContain('Tu álbum semanal te espera')
+    expect(emptyHtml).not.toContain('Periodo del álbum')
 
     const photoKey = 'couples/c1/photo/polaroid-1.webp'
     queryClient.setQueryData(
@@ -220,13 +221,15 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
           onExportWeekly={noop}
           monthlyCollages={[]}
           currentMonthLock={lockInfo}
-          initialPeriod="monthly"
+          mode="monthly"
           exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
       </QueryClientProvider>
     )
+    expect(lockedHtml).toContain('Mural LazUs')
+    expect(lockedHtml).not.toContain('Periodo del álbum')
     expect(lockedHtml).toContain('Faltan 23 días para desbloquear tu póster final y descargarlo')
     expect(lockedHtml).toContain('Día 6 de 31')
     expect(lockedHtml).toContain('data-yope-state="in-progress"')

@@ -1,5 +1,7 @@
-import { Calendar, Download } from 'lucide-react'
-import { useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { AlertCircle, Calendar, Download, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   MonthlyCollageItem,
   MonthlyCollageLockInfo,
@@ -38,10 +40,14 @@ interface MomentsGalleryViewProps {
     collage: MonthlyCollageItem,
     layoutPrefs?: MonthlyWallLayoutPrefs
   ) => Promise<void>
+  mode?: AlbumPeriod
   initialPeriod?: AlbumPeriod
+  selectedMonthKey?: string | null
+  onSelectMonthKey?: (monthKey: string) => void
   exportingId: string | null
   feedbackMessage: string | null
   errorMessage: string | null
+  onDismissToast?: () => void
 }
 
 export function MomentsGalleryView({
@@ -52,13 +58,27 @@ export function MomentsGalleryView({
   currentMonthLock = null,
   isMonthlyLoading = false,
   onExportMonthly,
+  mode,
   initialPeriod = 'weekly',
+  selectedMonthKey: controlledMonthKey,
+  onSelectMonthKey,
   exportingId,
   feedbackMessage,
   errorMessage,
+  onDismissToast,
 }: MomentsGalleryViewProps) {
-  const [period, setPeriod] = useState<AlbumPeriod>(initialPeriod)
-  const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null)
+  const shouldReduceMotion = useReducedMotion()
+  const [internalMonthKey, setInternalMonthKey] = useState<string | null>(null)
+  const period: AlbumPeriod = mode ?? initialPeriod
+  const selectedMonthKey =
+    controlledMonthKey !== undefined ? controlledMonthKey : internalMonthKey
+  const handleSelectMonth = (monthKey: string) => {
+    if (onSelectMonthKey) {
+      onSelectMonthKey(monthKey)
+    } else {
+      setInternalMonthKey(monthKey)
+    }
+  }
 
   const lockedCurrentMonthItem =
     currentMonthLock && !currentMonthLock.is_unlocked
@@ -103,47 +123,13 @@ export function MomentsGalleryView({
   const activeMonthlyEntry =
     monthlyEntries.find((entry) => entry.monthKey === selectedMonthKey) ?? monthlyEntries[0] ?? null
 
+  const toastVisible = Boolean(feedbackMessage || errorMessage)
+
   return (
     <section className="w-full space-y-3 text-left" aria-labelledby="moments-gallery-heading">
       <h2 id="moments-gallery-heading" className="sr-only">
-        Nuestros Momentos
+        {period === 'weekly' ? 'Nuestros Momentos' : 'Mural LazUs'}
       </h2>
-
-      {/* Selector compacto de periodo: Semanal | Mensual */}
-      <div className="flex items-center justify-center">
-        <div
-          role="tablist"
-          aria-label="Periodo del álbum"
-          className="glass-chip inline-flex items-center rounded-full p-0.5 text-[11px] font-ui-soft"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={period === 'weekly'}
-            onClick={() => setPeriod('weekly')}
-            className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
-              period === 'weekly'
-                ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold shadow-2xs'
-                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)] font-medium'
-            }`}
-          >
-            Semanal
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={period === 'monthly'}
-            onClick={() => setPeriod('monthly')}
-            className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
-              period === 'monthly'
-                ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold shadow-2xs'
-                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)] font-medium'
-            }`}
-          >
-            Mensual
-          </button>
-        </div>
-      </div>
 
       {period === 'weekly' ? (
         isLoading ? (
@@ -224,7 +210,7 @@ export function MomentsGalleryView({
                     type="button"
                     role="tab"
                     aria-selected={isSelected}
-                    onClick={() => setSelectedMonthKey(entry.monthKey)}
+                    onClick={() => handleSelectMonth(entry.monthKey)}
                     className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-ui-soft border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-[var(--brand-blush)]/95 text-[var(--brand-magenta)] border-[var(--brand-magenta)]/30 font-semibold shadow-2xs'
@@ -243,63 +229,77 @@ export function MomentsGalleryView({
             </div>
           )}
 
-          {(() => {
-            const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
-            const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeMonthlyEntry.monthKey}
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -3 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+            >
+              {(() => {
+                const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
+                const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
 
-            if (!activeMonthlyEntry.isUnlocked) {
-              const lockedCollage = activeMonthlyEntry.collage
-              const inProgressPhotos = (lockedCollage?.photos ?? []).slice(0, 12).map((p, idx) => ({
-                id: `${lockedCollage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
-                mediaKey: p.media_key,
-                dateLabel: formatShortDateLabel(p.logical_date),
-              }))
+                if (!activeMonthlyEntry.isUnlocked) {
+                  const lockedCollage = activeMonthlyEntry.collage
+                  const inProgressPhotos = (lockedCollage?.photos ?? [])
+                    .slice(0, 12)
+                    .map((p, idx) => ({
+                      id: `${lockedCollage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
+                      mediaKey: p.media_key,
+                      dateLabel: formatShortDateLabel(p.logical_date),
+                    }))
 
-              return (
-                <MonthlyYopeWall
-                  key={activeMonthlyEntry.monthKey}
-                  monthTitle={monthLabel}
-                  stampTop={stamp.monthShort}
-                  stampBottom={stamp.year}
-                  photos={inProgressPhotos}
-                  categories={[]}
-                  activitiesCount={lockedCollage?.activities_count ?? 0}
-                  photosCount={lockedCollage?.photos_count ?? inProgressPhotos.length}
-                  isUnlocked={false}
-                  lockInfo={activeMonthlyEntry.lockInfo}
-                />
-              )
-            }
-
-            const collage = activeMonthlyEntry.collage
-            const categories = extractStickerCategories(
-              collage.highlights,
-              collage.top_categories,
-              5
-            )
-
-            return (
-              <MonthlyYopeWall
-                key={collage.id}
-                monthTitle={monthLabel}
-                stampTop={stamp.monthShort}
-                stampBottom={stamp.year}
-                photos={collage.photos.slice(0, 12).map((p, idx) => ({
-                  id: `${collage.id}-${idx}-${p.media_key}`,
-                  mediaKey: p.media_key,
-                  dateLabel: formatShortDateLabel(p.logical_date),
-                }))}
-                categories={categories}
-                activitiesCount={collage.activities_count}
-                photosCount={collage.photos_count}
-                isUnlocked={true}
-                isExporting={exportingId === collage.id}
-                onExportPng={(layoutPrefs) =>
-                  onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
+                  return (
+                    <MonthlyYopeWall
+                      key={activeMonthlyEntry.monthKey}
+                      monthKey={activeMonthlyEntry.monthKey}
+                      monthTitle={monthLabel}
+                      stampTop={stamp.monthShort}
+                      stampBottom={stamp.year}
+                      photos={inProgressPhotos}
+                      categories={[]}
+                      activitiesCount={lockedCollage?.activities_count ?? 0}
+                      photosCount={lockedCollage?.photos_count ?? inProgressPhotos.length}
+                      isUnlocked={false}
+                      lockInfo={activeMonthlyEntry.lockInfo}
+                    />
+                  )
                 }
-              />
-            )
-          })()}
+
+                const collage = activeMonthlyEntry.collage
+                const categories = extractStickerCategories(
+                  collage.highlights,
+                  collage.top_categories,
+                  5
+                )
+
+                return (
+                  <MonthlyYopeWall
+                    key={collage.id}
+                    monthKey={collage.month_key}
+                    monthTitle={monthLabel}
+                    stampTop={stamp.monthShort}
+                    stampBottom={stamp.year}
+                    photos={collage.photos.slice(0, 12).map((p, idx) => ({
+                      id: `${collage.id}-${idx}-${p.media_key}`,
+                      mediaKey: p.media_key,
+                      dateLabel: formatShortDateLabel(p.logical_date),
+                    }))}
+                    categories={categories}
+                    activitiesCount={collage.activities_count}
+                    photosCount={collage.photos_count}
+                    isUnlocked={true}
+                    isExporting={exportingId === collage.id}
+                    onExportPng={(layoutPrefs) =>
+                      onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
+                    }
+                  />
+                )
+              })()}
+            </motion.div>
+          </AnimatePresence>
         </div>
       ) : (
         <GlassPanel radius={26} padding="md" className="text-center space-y-1.5">
@@ -313,18 +313,64 @@ export function MomentsGalleryView({
         </GlassPanel>
       )}
 
-      {feedbackMessage && (
-        <p className="text-xs text-emerald-700 px-1 flex items-center gap-1.5">
-          <Download className="w-3.5 h-3.5" />
-          <span>{feedbackMessage}</span>
-        </p>
-      )}
-      {errorMessage && <p className="text-xs text-rose-600 px-1">{errorMessage}</p>}
+      {/* Toast flotante Liquid Crystal sobre FloatingBottomNav para feedback de exportación */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {toastVisible && (
+              <motion.div
+                role="status"
+                aria-live="polite"
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 12, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
+                transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+                className="fixed left-1/2 -translate-x-1/2 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-50 w-max max-w-[calc(100vw-2.5rem)]"
+              >
+                <div
+                  className={`flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-ui-soft font-medium border backdrop-blur-md shadow-lg ${
+                    errorMessage
+                      ? 'bg-rose-50/95 border-rose-200 text-rose-700'
+                      : 'bg-white/90 border-white text-[var(--brand-text)]'
+                  }`}
+                >
+                  {errorMessage ? (
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5 shrink-0 text-[var(--brand-magenta)]" />
+                  )}
+                  <span className="truncate">{errorMessage ?? feedbackMessage}</span>
+                  {onDismissToast && (
+                    <button
+                      type="button"
+                      onClick={onDismissToast}
+                      aria-label="Cerrar aviso"
+                      className="ml-0.5 rounded-full p-0.5 text-[var(--brand-text-muted)] hover:text-[var(--brand-text)] cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </section>
   )
 }
 
-export function MomentsGallery() {
+export interface MomentsGalleryProps {
+  mode?: AlbumPeriod
+  selectedMonthKey?: string | null
+  onSelectMonthKey?: (monthKey: string) => void
+}
+
+export function MomentsGallery({
+  mode = 'weekly',
+  selectedMonthKey = null,
+  onSelectMonthKey,
+}: MomentsGalleryProps) {
   const { user } = useAuth()
   const { partner } = useCouple()
   const { collages, isLoading } = useWeeklyCollages()
@@ -337,6 +383,12 @@ export function MomentsGallery() {
   const [exportingId, setExportingId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!feedback) return
+    const timer = setTimeout(() => setFeedback(null), 3500)
+    return () => clearTimeout(timer)
+  }, [feedback])
 
   const handleExportWeekly = async (collage: WeeklyCollageItem) => {
     setExportingId(collage.id)
@@ -408,9 +460,16 @@ export function MomentsGallery() {
       currentMonthLock={currentMonthLock}
       isMonthlyLoading={isMonthlyLoading}
       onExportMonthly={handleExportMonthly}
+      mode={mode}
+      selectedMonthKey={selectedMonthKey}
+      onSelectMonthKey={onSelectMonthKey}
       exportingId={exportingId}
       feedbackMessage={feedback}
       errorMessage={exportError}
+      onDismissToast={() => {
+        setFeedback(null)
+        setExportError(null)
+      }}
     />
   )
 }

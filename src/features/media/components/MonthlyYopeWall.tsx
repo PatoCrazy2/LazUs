@@ -27,6 +27,7 @@ export interface MonthlyYopePhotoItem {
 }
 
 export interface MonthlyYopeWallProps {
+  monthKey?: string
   monthTitle: string
   stampTop: string
   stampBottom: string
@@ -39,6 +40,9 @@ export interface MonthlyYopeWallProps {
   isExporting?: boolean
   onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs) => Promise<void>
 }
+
+// Preserva ajustes manuales (reordenar, modo silueta/completa y posiciones) en sesión por mes
+const monthlyWallSessionPrefs = new Map<string, MonthlyWallLayoutPrefs>()
 
 interface ResolvedPhotoAsset {
   cutoutUrl: string
@@ -206,6 +210,7 @@ function getForegroundPositionStyle(
 }
 
 export function MonthlyYopeWall({
+  monthKey,
   monthTitle,
   stampTop,
   stampBottom,
@@ -218,10 +223,18 @@ export function MonthlyYopeWall({
   isExporting = false,
   onExportPng,
 }: MonthlyYopeWallProps) {
+  const storageKey = monthKey ?? `${stampTop}-${stampBottom}`
+  const [initialPrefs] = useState<MonthlyWallLayoutPrefs | undefined>(() =>
+    monthlyWallSessionPrefs.get(storageKey)
+  )
   const visiblePhotos = useMemo(() => photos.slice(0, 12), [photos])
-  const [shuffleSeed, setShuffleSeed] = useState(0)
-  const [modeOverrides, setModeOverrides] = useState<Record<string, 'silhouette' | 'full'>>({})
-  const [positionOffsets, setPositionOffsets] = useState<Record<string, YopePositionOffset>>({})
+  const [shuffleSeed, setShuffleSeed] = useState(initialPrefs?.shuffleSeed ?? 0)
+  const [modeOverrides, setModeOverrides] = useState<Record<string, 'silhouette' | 'full'>>(
+    () => initialPrefs?.modeOverrides ?? {}
+  )
+  const [positionOffsets, setPositionOffsets] = useState<Record<string, YopePositionOffset>>(
+    () => initialPrefs?.positionOffsets ?? {}
+  )
   const [draggingMediaKey, setDraggingMediaKey] = useState<string | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -315,6 +328,22 @@ export function MonthlyYopeWall({
 
   const hasManualEdits =
     Object.keys(positionOffsets).length > 0 || Object.keys(modeOverrides).length > 0
+
+  useEffect(() => {
+    if (
+      shuffleSeed === 0 &&
+      Object.keys(modeOverrides).length === 0 &&
+      Object.keys(positionOffsets).length === 0
+    ) {
+      monthlyWallSessionPrefs.delete(storageKey)
+      return
+    }
+    monthlyWallSessionPrefs.set(storageKey, {
+      shuffleSeed,
+      modeOverrides,
+      positionOffsets,
+    })
+  }, [storageKey, shuffleSeed, modeOverrides, positionOffsets])
 
   const handleShuffle = () => {
     setShuffleSeed((s) => s + 1)
