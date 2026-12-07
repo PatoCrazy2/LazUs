@@ -417,13 +417,24 @@ export function planMonthlyYopeComposition(
   const count = items.length
   if (count === 0) return []
 
+  const positionOffsets = prefs.positionOffsets ?? {}
+  const applyOffset = (mediaKey: string, slot: YopeWallSlot): YopeWallSlot => {
+    const offset = positionOffsets[mediaKey]
+    if (!offset) return slot
+    return {
+      ...slot,
+      cxPct: Math.max(4, Math.min(96, slot.cxPct + offset.dxPct)),
+      cyPct: Math.max(4, Math.min(96, slot.cyPct + offset.dyPct)),
+    }
+  }
+
   // Con 1 a 3 fotos ("En progreso" al inicio del mes), mostrar grandes y solapadas sobre LiquidSilkBackground
   if (count <= 3) {
     const rotated = rotateArray(items, prefs.shuffleSeed)
     const earlySlots = computeMonthlyYopeWallSlots(count)
     const sortedSlots = [...earlySlots].sort((a, b) => a.cyPct - b.cyPct)
 
-    return rotated.map((item, idx) => {
+    const earlyPlacements = rotated.map((item, idx) => {
       const override = prefs.modeOverrides[item.mediaKey]
       const renderMode: 'silhouette' | 'full' =
         override === 'full'
@@ -434,18 +445,31 @@ export function planMonthlyYopeComposition(
               ? 'silhouette'
               : 'full'
       const baseSlot = sortedSlots[idx]!
+      const positionedSlot =
+        renderMode === 'silhouette'
+          ? applyOffset(item.mediaKey, { ...baseSlot, layer: 'foreground' })
+          : { ...baseSlot, layer: 'backdrop' as const }
+
       return {
         id: item.id,
         mediaKey: item.mediaKey,
-        layer: renderMode === 'full' ? 'backdrop' : 'foreground',
+        layer: renderMode === 'full' ? ('backdrop' as const) : ('foreground' as const),
         renderMode,
-        slot: {
-          ...baseSlot,
-          layer: renderMode === 'full' ? 'backdrop' : 'foreground',
-          zOrder: (renderMode === 'full' ? 1 : 20) + idx,
-        },
+        slot: positionedSlot,
       }
     })
+
+    // Painter's Algorithm consistente también tras arrastre manual
+    const earlyBackdrop = earlyPlacements
+      .filter((p) => p.layer === 'backdrop')
+      .sort((a, b) => a.slot.cyPct - b.slot.cyPct)
+      .map((p, idx) => ({ ...p, slot: { ...p.slot, zOrder: 1 + idx } }))
+    const earlyForeground = earlyPlacements
+      .filter((p) => p.layer === 'foreground')
+      .sort((a, b) => a.slot.cyPct - b.slot.cyPct)
+      .map((p, idx) => ({ ...p, slot: { ...p.slot, zOrder: 20 + idx } }))
+
+    return [...earlyBackdrop, ...earlyForeground]
   }
 
   // Objetivo de capa base para cobertura 100% sin huecos:
@@ -538,32 +562,30 @@ export function planMonthlyYopeComposition(
     }
   })
 
-  // 5. Painter's Algorithm estricto en la capa frontal:
-  // menor cyPct (más arriba) SIEMPRE queda detrás de mayor cyPct (más abajo) -> cero caras tapadas.
-  assignedPairs.sort((a, b) => a.slot.cyPct - b.slot.cyPct)
+  // 5. Aplicar desplazamientos manuales y luego ordenar con Painter's Algorithm estricto:
+  // menor cyPct final (más arriba) SIEMPRE queda detrás de mayor cyPct final (más abajo) -> cero caras tapadas.
+  const positionedForeground = assignedPairs
+    .map(({ item, slot }) => ({
+      item,
+      slot: applyOffset(item.mediaKey, {
+        ...slot,
+        layer: 'foreground',
+      }),
+    }))
+    .sort((a, b) => a.slot.cyPct - b.slot.cyPct)
 
-  const positionOffsets = prefs.positionOffsets ?? {}
-  const applyOffset = (mediaKey: string, slot: YopeWallSlot): YopeWallSlot => {
-    const offset = positionOffsets[mediaKey]
-    if (!offset) return slot
-    return {
-      ...slot,
-      cxPct: Math.max(4, Math.min(96, slot.cxPct + offset.dxPct)),
-      cyPct: Math.max(4, Math.min(96, slot.cyPct + offset.dyPct)),
-    }
-  }
-
-  const foregroundPlacements: PlannedYopePlacement[] = assignedPairs.map(({ item, slot }, idx) => ({
-    id: item.id,
-    mediaKey: item.mediaKey,
-    layer: 'foreground',
-    renderMode: 'silhouette',
-    slot: applyOffset(item.mediaKey, {
-      ...slot,
+  const foregroundPlacements: PlannedYopePlacement[] = positionedForeground.map(
+    ({ item, slot }, idx) => ({
+      id: item.id,
+      mediaKey: item.mediaKey,
       layer: 'foreground',
-      zOrder: 20 + idx,
-    }),
-  }))
+      renderMode: 'silhouette',
+      slot: {
+        ...slot,
+        zOrder: 20 + idx,
+      },
+    })
+  )
 
   return [...backdropPlacements, ...foregroundPlacements]
 }

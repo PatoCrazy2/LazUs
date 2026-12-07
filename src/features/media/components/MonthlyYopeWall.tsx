@@ -1,4 +1,4 @@
-import { Camera, ImageOff, Lock, Share2, Shuffle, Sparkles } from 'lucide-react'
+import { Camera, ImageOff, Lock, RotateCcw, Share2, Shuffle, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
 import { ChromeButton } from '../../../components/ui'
@@ -123,7 +123,8 @@ function useMonthlyWallAssets(photos: MonthlyYopePhotoItem[]) {
 function getForegroundPositionStyle(
   placement: PlannedYopePlacement,
   touchesEdges?: CutoutEdgeTouch | null,
-  hasManualOffset = false
+  hasManualOffset = false,
+  isDragging = false
 ): {
   containerStyle: React.CSSProperties
   alignClass: string
@@ -132,6 +133,7 @@ function getForegroundPositionStyle(
   const touchesBottom = Boolean(touchesEdges?.bottom)
   const touchesLeft = Boolean(touchesEdges?.left)
   const touchesRight = Boolean(touchesEdges?.right)
+  const dragScale = isDragging ? ' scale(1.04)' : ''
 
   // Si el usuario arrastró manualmente esta silueta, respetar exactamente su (cxPct, cyPct)
   if (!hasManualOffset) {
@@ -144,7 +146,7 @@ function getForegroundPositionStyle(
           width: `${slot.widthPct}%`,
           height: `${slot.maxHeightPct}%`,
           zIndex: slot.zOrder,
-          transform: `translateX(-50%) rotate(${slot.angleDeg}deg)`,
+          transform: `translateX(-50%) rotate(${slot.angleDeg}deg)${dragScale}`,
           transformOrigin: 'bottom center',
         },
         alignClass: 'items-end justify-center',
@@ -160,7 +162,7 @@ function getForegroundPositionStyle(
           width: `${slot.widthPct}%`,
           height: `${slot.maxHeightPct}%`,
           zIndex: slot.zOrder,
-          transform: `translateY(-50%) rotate(${slot.angleDeg}deg)`,
+          transform: `translateY(-50%) rotate(${slot.angleDeg}deg)${dragScale}`,
           transformOrigin: 'center right',
         },
         alignClass: 'items-center justify-end',
@@ -176,7 +178,7 @@ function getForegroundPositionStyle(
           width: `${slot.widthPct}%`,
           height: `${slot.maxHeightPct}%`,
           zIndex: slot.zOrder,
-          transform: `translateY(-50%) rotate(${slot.angleDeg}deg)`,
+          transform: `translateY(-50%) rotate(${slot.angleDeg}deg)${dragScale}`,
           transformOrigin: 'center left',
         },
         alignClass: 'items-center justify-start',
@@ -191,7 +193,7 @@ function getForegroundPositionStyle(
       width: `${slot.widthPct}%`,
       height: `${slot.maxHeightPct}%`,
       zIndex: slot.zOrder,
-      transform: `translate(-50%, -50%) rotate(${slot.angleDeg}deg)`,
+      transform: `translate(-50%, -50%) rotate(${slot.angleDeg}deg)${dragScale}`,
     },
     alignClass: 'items-center justify-center',
   }
@@ -221,6 +223,8 @@ export function MonthlyYopeWall({
     pointerId: number
     startX: number
     startY: number
+    baseCxPct: number
+    baseCyPct: number
     originDx: number
     originDy: number
     moved: boolean
@@ -270,23 +274,57 @@ export function MonthlyYopeWall({
     }
   }
 
+  const hasManualEdits =
+    Object.keys(positionOffsets).length > 0 || Object.keys(modeOverrides).length > 0
+
   const handleShuffle = () => {
     setShuffleSeed((s) => s + 1)
     setPositionOffsets({})
   }
 
+  const handleResetManualEdits = () => {
+    setPositionOffsets({})
+    setModeOverrides({})
+  }
+
   const handleForegroundPointerDown = (
     e: React.PointerEvent<HTMLButtonElement>,
-    mediaKey: string
+    placement: PlannedYopePlacement
   ) => {
-    const origin = positionOffsets[mediaKey] ?? { dxPct: 0, dyPct: 0 }
+    // Solo botón primario en mouse (o cualquier toque)
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+
+    const existingOffset = positionOffsets[placement.mediaKey]
+    const baseCxPct = placement.slot.cxPct - (existingOffset?.dxPct ?? 0)
+    const baseCyPct = placement.slot.cyPct - (existingOffset?.dyPct ?? 0)
+    let originDx = existingOffset?.dxPct ?? 0
+    let originDy = existingOffset?.dyPct ?? 0
+
+    // Evitar salto al iniciar el primer arrastre de una silueta anclada a un borde:
+    // medir el centro visual real actual de la imagen respecto al lienzo.
+    if (!existingOffset && stageRef.current) {
+      const stageRect = stageRef.current.getBoundingClientRect()
+      const imgEl = e.currentTarget.querySelector('img')
+      const targetRect = (imgEl ?? e.currentTarget).getBoundingClientRect()
+      if (stageRect.width > 0 && stageRect.height > 0 && targetRect.width > 0) {
+        const visualCxPct =
+          ((targetRect.left + targetRect.width / 2 - stageRect.left) / stageRect.width) * 100
+        const visualCyPct =
+          ((targetRect.top + targetRect.height / 2 - stageRect.top) / stageRect.height) * 100
+        originDx = Math.max(4, Math.min(96, visualCxPct)) - baseCxPct
+        originDy = Math.max(4, Math.min(96, visualCyPct)) - baseCyPct
+      }
+    }
+
     dragSessionRef.current = {
-      mediaKey,
+      mediaKey: placement.mediaKey,
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      originDx: origin.dxPct,
-      originDy: origin.dyPct,
+      baseCxPct,
+      baseCyPct,
+      originDx,
+      originDy,
       moved: false,
     }
     try {
@@ -314,8 +352,12 @@ export function MonthlyYopeWall({
     const rect = stageRef.current?.getBoundingClientRect()
     if (!rect || rect.width <= 0 || rect.height <= 0) return
 
-    const nextDx = Math.max(-45, Math.min(45, session.originDx + (dxPx / rect.width) * 100))
-    const nextDy = Math.max(-45, Math.min(45, session.originDy + (dyPx / rect.height) * 100))
+    const rawCx = session.baseCxPct + session.originDx + (dxPx / rect.width) * 100
+    const rawCy = session.baseCyPct + session.originDy + (dyPx / rect.height) * 100
+    const clampedCx = Math.max(4, Math.min(96, rawCx))
+    const clampedCy = Math.max(4, Math.min(96, rawCy))
+    const nextDx = clampedCx - session.baseCxPct
+    const nextDy = clampedCy - session.baseCyPct
 
     setPositionOffsets((prev) => ({
       ...prev,
@@ -325,7 +367,8 @@ export function MonthlyYopeWall({
 
   const handleForegroundPointerEnd = (
     e: React.PointerEvent<HTMLButtonElement>,
-    mediaKey: string
+    mediaKey: string,
+    cancelled = false
   ) => {
     const session = dragSessionRef.current
     if (!session || session.pointerId !== e.pointerId) return
@@ -342,7 +385,8 @@ export function MonthlyYopeWall({
     dragSessionRef.current = null
     setDraggingMediaKey(null)
 
-    if (!wasDragged) {
+    // Nunca disparar toggle ante pointercancel (ej. gesto del sistema / interrupción en iOS Safari)
+    if (!cancelled && !wasDragged) {
       handleTogglePhotoMode(mediaKey, 'silhouette')
     }
   }
@@ -392,7 +436,19 @@ export function MonthlyYopeWall({
           <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">{subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          {hasManualEdits && (
+            <button
+              type="button"
+              onClick={handleResetManualEdits}
+              className="inline-flex items-center justify-center p-1.5 rounded-full border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text-muted)] shadow-2xs transition-all active:scale-95 cursor-pointer"
+              title="Restablecer posiciones y recortes"
+              aria-label="Restablecer posiciones y recortes"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+          )}
+
           {visiblePhotos.length >= 2 && (
             <button
               type="button"
@@ -522,7 +578,8 @@ export function MonthlyYopeWall({
               const { containerStyle, alignClass } = getForegroundPositionStyle(
                 placement,
                 asset?.touchesEdges,
-                hasManualOffset
+                hasManualOffset,
+                isDraggingThis
               )
 
               return (
@@ -534,10 +591,16 @@ export function MonthlyYopeWall({
                   data-cutout-layer="foreground"
                   data-cutout-scale={placement.slot.scale}
                   disabled={!canToggle}
-                  onPointerDown={(e) => handleForegroundPointerDown(e, placement.mediaKey)}
+                  onPointerDown={(e) => handleForegroundPointerDown(e, placement)}
                   onPointerMove={handleForegroundPointerMove}
-                  onPointerUp={(e) => handleForegroundPointerEnd(e, placement.mediaKey)}
-                  onPointerCancel={(e) => handleForegroundPointerEnd(e, placement.mediaKey)}
+                  onPointerUp={(e) => handleForegroundPointerEnd(e, placement.mediaKey, false)}
+                  onPointerCancel={(e) => handleForegroundPointerEnd(e, placement.mediaKey, true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      handleTogglePhotoMode(placement.mediaKey, 'silhouette')
+                    }
+                  }}
                   aria-label={
                     canToggle
                       ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
@@ -545,7 +608,7 @@ export function MonthlyYopeWall({
                   }
                   className={`absolute flex ${alignClass} select-none touch-none border-0 bg-transparent p-0 ${
                     isDraggingThis
-                      ? 'cursor-grabbing scale-[1.03]'
+                      ? 'cursor-grabbing'
                       : canToggle
                         ? 'cursor-grab transition-transform duration-300 ease-out'
                         : 'pointer-events-none'

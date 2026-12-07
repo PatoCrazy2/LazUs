@@ -411,5 +411,22 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
       Math.max(4, Math.min(96, firstFg.slot.cyPct - 15)),
       5
     )
+
+    // También aplica positionOffsets con <= 3 fotos (mes en progreso) y reordena zOrder tras arrastrar
+    const twoPhotos = [
+      { id: 'a', mediaKey: 'couples/c1/photo/a.jpg', hasSilhouette: true },
+      { id: 'b', mediaKey: 'couples/c1/photo/b.jpg', hasSilhouette: true },
+    ]
+    const draggedEarly = planMonthlyYopeComposition(twoPhotos, {
+      shuffleSeed: 0,
+      modeOverrides: {},
+      positionOffsets: {
+        'couples/c1/photo/a.jpg': { dxPct: 20, dyPct: 50 }, // baja por debajo de 'b'
+      },
+    })
+    const aAfter = draggedEarly.find((p) => p.id === 'a')!
+    const bAfter = draggedEarly.find((p) => p.id === 'b')!
+    expect(aAfter.slot.cyPct).toBeGreaterThan(bAfter.slot.cyPct)
+    expect(aAfter.slot.zOrder).toBeGreaterThan(bAfter.slot.zOrder)
   })
 })
