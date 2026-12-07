@@ -32,12 +32,12 @@ const NAV_TABS: readonly NavTabItem[] = [
   { id: 'us', label: 'Nosotros', icon: Users },
 ]
 
-const NAV_PADDING_PX = 6
+const NAV_PADDING_PX = 4
 const NAV_GAP_PX = 4
 const LONG_PRESS_MS = 120
 const DRAG_THRESHOLD_PX = 6
 const EDGE_OVERSCROLL_MAX = 0.08
-const MAX_BAR_PINCH_PX = 4.5
+const MAX_BAR_PINCH_PX = 3.8
 
 function getTabIndex(tab: AppNavTab): number {
   const idx = NAV_TABS.findIndex((item) => item.id === tab)
@@ -206,22 +206,16 @@ export function FloatingBottomNav({
     const distFromCenter = Math.min(0.5, Math.abs(pos - Math.round(pos)))
     const rawBetween = distFromCenter * 2
     const between = 0.5 - 0.5 * Math.cos(rawBetween * Math.PI)
-    // Pop centrado desbordando (1.12) -> compresión más estrecha entre categorías (0.80)
-    const targetScaleX = 1.12 - 0.32 * between
+    // Pop centrado desbordando (1.10) -> reduce solo el ancho entre categorías (0.78)
+    const targetScaleX = 1.1 - 0.32 * between
     return 1 + (targetScaleX - 1) * lens
   })
 
-  const indicatorScaleY = useTransform([smoothPos, lensProgress], (values) => {
+  const indicatorScaleY = useTransform(lensProgress, (lens) => {
     if (shouldReduceMotion) return 1
-    const pos = values[0] as number
-    const lens = values[1] as number
     if (lens <= 0.001) return 1
-    const distFromCenter = Math.min(0.5, Math.abs(pos - Math.round(pos)))
-    const rawBetween = distFromCenter * 2
-    const between = 0.5 - 0.5 * Math.cos(rawBetween * Math.PI)
-    // Desborda claramente la barra en centro (1.38) -> más compacta entre categorías (1.08)
-    const targetScaleY = 1.38 - 0.30 * between
-    return 1 + (targetScaleY - 1) * lens
+    // Mantiene la altura constante desbordando la barra durante todo el arrastre
+    return 1 + 0.36 * lens
   })
 
   const syncBarPinchPaths = useCallback(
@@ -547,7 +541,7 @@ export function FloatingBottomNav({
           transformOrigin: '50% 50%',
         }}
         className={clsx(
-          'relative max-w-[336px] mx-auto mb-0 rounded-full p-1.5 grid grid-cols-3 gap-1 touch-none select-none will-change-transform',
+          'relative max-w-[292px] mx-auto mb-0 rounded-full p-1 grid grid-cols-3 gap-1 touch-none select-none will-change-transform',
           !hasMeasuredTrack && 'liquid-crystal-card',
           navHidden ? 'pointer-events-none' : 'pointer-events-auto'
         )}
@@ -592,7 +586,7 @@ export function FloatingBottomNav({
           </>
         )}
 
-        <div className="pointer-events-none absolute inset-1.5" aria-hidden="true">
+        <div className="pointer-events-none absolute inset-1" aria-hidden="true">
           <motion.span
             data-nav-indicator="true"
             data-nav-scrubbing={isScrubbing ? 'true' : 'false'}
@@ -624,13 +618,13 @@ export function FloatingBottomNav({
               onClick={() => handleSelect(item.id)}
               aria-current={isCurrentPage ? 'page' : undefined}
               className={clsx(
-                'relative z-10 flex flex-col items-center justify-center gap-0.5 py-2 px-2 rounded-full text-[11px] font-ui-soft transition-colors cursor-pointer select-none',
+                'relative z-10 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-full text-[10px] font-ui-soft transition-colors cursor-pointer select-none',
                 isActive
                   ? 'text-[var(--brand-magenta)] font-semibold'
                   : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)] font-medium'
               )}
             >
-              <Icon className="relative z-10 w-[18px] h-[18px]" strokeWidth={isActive ? 2.3 : 1.9} />
+              <Icon className="relative z-10 w-[17px] h-[17px]" strokeWidth={isActive ? 2.3 : 1.9} />
               <span className="relative z-10 leading-none">{item.label}</span>
             </button>
           )
