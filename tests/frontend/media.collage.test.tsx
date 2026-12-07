@@ -270,6 +270,27 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(unlockedHtml).toContain('2026')
     expect(unlockedHtml).toContain('data-yope-state="unlocked"')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
+
+    // Con mes actual bloqueado + mes pasado desbloqueado: muestra pills de ambos meses pero solo 1 mural a la vez
+    const combinedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MomentsGalleryView
+          collages={[]}
+          isLoading={false}
+          onExportWeekly={noop}
+          monthlyCollages={[unlockedMonthly]}
+          currentMonthLock={lockInfo}
+          onExportMonthly={noop}
+          initialPeriod="monthly"
+          exportingId={null}
+          feedbackMessage={null}
+          errorMessage={null}
+        />
+      </QueryClientProvider>
+    )
+    expect(combinedHtml).toContain('DIC 2026')
+    expect(combinedHtml).toContain('NOV 2026')
+    expect(combinedHtml.match(/data-yope-wall="true"/g)).toHaveLength(1)
   })
 
   it('renderiza MonthlyYopeWall en construcción desde el día 1 y desbloquea detalles finales al cierre del mes', () => {
