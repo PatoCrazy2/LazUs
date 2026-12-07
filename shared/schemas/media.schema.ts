@@ -123,10 +123,17 @@ export const RequestViewUrlResponseSchema = z.object({
 
 export type RequestViewUrlResponse = z.infer<typeof RequestViewUrlResponseSchema>
 
-// --- Collage Semanal ("Nuestros Momentos") ---
+// --- Collage Semanal y Mensual ("Nuestros Momentos" / "Álbum") ---
 
 export const WeeklyCollageStatusSchema = z.enum(['ready', 'rendered'])
 export type WeeklyCollageStatus = z.infer<typeof WeeklyCollageStatusSchema>
+
+export const CollageMusicTrackSchema = z.object({
+  title: z.string(),
+  artist: z.string(),
+  artwork_url: z.string().url().nullable().optional(),
+})
+export type CollageMusicTrack = z.infer<typeof CollageMusicTrackSchema>
 
 export const WeeklyCollageHighlightSchema = z.object({
   activity_id: z.string().uuid(),
@@ -140,6 +147,8 @@ export const WeeklyCollageHighlightSchema = z.object({
   partner_media_key: z.string().nullable().optional(),
   my_name: z.string().optional(),
   partner_name: z.string().optional(),
+  my_music_track: CollageMusicTrackSchema.nullable().optional(),
+  partner_music_track: CollageMusicTrackSchema.nullable().optional(),
 })
 
 export type WeeklyCollageHighlight = z.infer<typeof WeeklyCollageHighlightSchema>
@@ -178,3 +187,64 @@ export const SaveRenderedCollageResponseSchema = z.object({
 })
 
 export type SaveRenderedCollageResponse = z.infer<typeof SaveRenderedCollageResponseSchema>
+
+// --- Collage Mensual (Yope-style, desbloqueo últimos 3 días del mes) ---
+
+export const MonthlyCollagePhotoSchema = z.object({
+  activity_id: z.string().uuid(),
+  logical_date: z.string(), // YYYY-MM-DD
+  category: ActivityCategorySchema,
+  media_key: z.string().min(1),
+  owner_name: z.string().optional(),
+  caption: z.string().nullable().optional(),
+})
+export type MonthlyCollagePhoto = z.infer<typeof MonthlyCollagePhotoSchema>
+
+export const MonthlyCollageCategoryStatSchema = z.object({
+  category: ActivityCategorySchema,
+  count: z.number().int().min(1),
+})
+export type MonthlyCollageCategoryStat = z.infer<typeof MonthlyCollageCategoryStatSchema>
+
+export const MonthlyCollageItemSchema = z.object({
+  id: z.string().uuid(),
+  couple_id: z.string().uuid(),
+  month_key: z.string(), // YYYY-MM
+  month_start_date: z.string(), // YYYY-MM-DD
+  month_end_date: z.string(), // YYYY-MM-DD
+  status: WeeklyCollageStatusSchema,
+  media_key: z.string().nullable(),
+  highlights: z.array(WeeklyCollageHighlightSchema),
+  photos: z.array(MonthlyCollagePhotoSchema),
+  activities_count: z.number().int().min(0),
+  photos_count: z.number().int().min(0),
+  top_categories: z.array(MonthlyCollageCategoryStatSchema),
+  is_unlocked: z.boolean(),
+  rendered_at: z.string().nullable(),
+  created_at: z.string(),
+})
+export type MonthlyCollageItem = z.infer<typeof MonthlyCollageItemSchema>
+
+export const MonthlyCollageLockInfoSchema = z.object({
+  month_key: z.string(), // YYYY-MM
+  is_unlocked: z.boolean(),
+  days_remaining: z.number().int().min(0),
+  unlocks_on: z.string(), // YYYY-MM-DD
+  current_day: z.number().int().min(1).max(31),
+  days_in_month: z.number().int().min(28).max(31),
+})
+export type MonthlyCollageLockInfo = z.infer<typeof MonthlyCollageLockInfoSchema>
+
+export const MonthlyCollageListResponseSchema = z.object({
+  items: z.array(MonthlyCollageItemSchema),
+  current_month_lock: MonthlyCollageLockInfoSchema,
+})
+export type MonthlyCollageListResponse = z.infer<typeof MonthlyCollageListResponseSchema>
+
+export const SaveRenderedMonthlyCollageResponseSchema = z.object({
+  status: z.literal('success'),
+  collage: MonthlyCollageItemSchema,
+})
+export type SaveRenderedMonthlyCollageResponse = z.infer<
+  typeof SaveRenderedMonthlyCollageResponseSchema
+>

@@ -4,6 +4,7 @@ import {
   coupleMembers,
   couples,
   dailyActivities,
+  monthlyCollages,
   submissions,
   users,
   weeklyCollages,
@@ -228,6 +229,112 @@ export class MediaRepository {
       })
       .where(
         and(eq(weeklyCollages.id, params.collageId), eq(weeklyCollages.coupleId, params.coupleId))
+      )
+      .returning()
+
+    return updated ?? null
+  }
+
+  async findMonthlyCollageByCoupleAndMonth(coupleId: string, monthKey: string) {
+    const [row] = await this.db
+      .select()
+      .from(monthlyCollages)
+      .where(
+        and(eq(monthlyCollages.coupleId, coupleId), eq(monthlyCollages.monthKey, monthKey))
+      )
+      .limit(1)
+    return row ?? null
+  }
+
+  async findMonthlyCollageById(collageId: string) {
+    const [row] = await this.db
+      .select()
+      .from(monthlyCollages)
+      .where(eq(monthlyCollages.id, collageId))
+      .limit(1)
+    return row ?? null
+  }
+
+  async listMonthlyCollagesForCouple(coupleId: string, limit = 24) {
+    return await this.db
+      .select()
+      .from(monthlyCollages)
+      .where(eq(monthlyCollages.coupleId, coupleId))
+      .orderBy(desc(monthlyCollages.monthKey))
+      .limit(limit)
+  }
+
+  async upsertMonthlyCollage(params: {
+    coupleId: string
+    monthKey: string
+    monthStartDate: string
+    monthEndDate: string
+    highlights: unknown
+    photos: unknown
+    activitiesCount: number
+    photosCount: number
+    topCategories: unknown
+    now: Date
+  }) {
+    const existing = await this.findMonthlyCollageByCoupleAndMonth(params.coupleId, params.monthKey)
+    if (!existing) {
+      const [created] = await this.db
+        .insert(monthlyCollages)
+        .values({
+          coupleId: params.coupleId,
+          monthKey: params.monthKey,
+          monthStartDate: params.monthStartDate,
+          monthEndDate: params.monthEndDate,
+          status: 'ready',
+          highlights: params.highlights,
+          photos: params.photos,
+          activitiesCount: params.activitiesCount,
+          photosCount: params.photosCount,
+          topCategories: params.topCategories,
+          createdAt: params.now,
+          updatedAt: params.now,
+        })
+        .returning()
+      return created!
+    }
+
+    const changed =
+      existing.activitiesCount !== params.activitiesCount ||
+      existing.photosCount !== params.photosCount
+
+    const [updated] = await this.db
+      .update(monthlyCollages)
+      .set({
+        highlights: params.highlights,
+        photos: params.photos,
+        activitiesCount: params.activitiesCount,
+        photosCount: params.photosCount,
+        topCategories: params.topCategories,
+        status: changed ? 'ready' : existing.status,
+        updatedAt: params.now,
+      })
+      .where(eq(monthlyCollages.id, existing.id))
+      .returning()
+
+    return updated!
+  }
+
+  async markMonthlyCollageRendered(params: {
+    collageId: string
+    coupleId: string
+    mediaKey: string
+    now: Date
+  }) {
+    const [updated] = await this.db
+      .update(monthlyCollages)
+      .set({
+        status: 'rendered',
+        mediaKey: params.mediaKey,
+        renderedAt: params.now,
+        updatedAt: params.now,
+      })
+      .where(
+        and(eq(monthlyCollages.id, params.collageId), eq(monthlyCollages.coupleId, params.coupleId))
       )
       .returning()
 

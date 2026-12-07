@@ -2,17 +2,24 @@ import {
   UPLOAD_URL_TTL_SECONDS,
   VIEW_URL_TTL_SECONDS,
   getExtensionForMimeType,
+  type CollageMusicTrack,
+  type MonthlyCollageCategoryStat,
+  type MonthlyCollageItem,
+  type MonthlyCollageListResponse,
+  type MonthlyCollageLockInfo,
+  type MonthlyCollagePhoto,
   type RequestUploadUrlInput,
   type RequestUploadUrlResponse,
   type RequestViewUrlResponse,
   type SaveRenderedCollageInput,
   type SaveRenderedCollageResponse,
+  type SaveRenderedMonthlyCollageResponse,
   type WeeklyCollageHighlight,
   type WeeklyCollageItem,
   type WeeklyCollageListResponse,
 } from '../../../shared'
 import type { DbClient } from '../../db'
-import type { weeklyCollages } from '../../db/schema'
+import type { monthlyCollages, weeklyCollages } from '../../db/schema'
 import { computeLogicalDateParts } from '../activities/activities.service'
 import { MediaForbiddenError, MediaNotFoundError, MediaValidationError } from './media.errors'
 import { MediaRepository, type RevealedWeekActivityRow } from './media.repository'
@@ -29,7 +36,74 @@ interface StoredHighlightEntry {
     name: string
     content: string | null
     media_key: string | null
+    music_track?: CollageMusicTrack | null
   }>
+}
+
+const MAX_MONTHLY_PHOTOS = 12
+
+/**
+ * Calcula el rango de mes (YYYY-MM, YYYY-MM-01, YYYY-MM-DD) al que pertenece una fecha lógica.
+ */
+export function computeMonthRange(logicalDate: string): {
+  monthKey: string
+  monthStartDate: string
+  monthEndDate: string
+  daysInMonth: number
+} {
+  const [y, m] = logicalDate.split('-').map(Number)
+  const daysInMonth = new Date(Date.UTC(y!, m!, 0)).getUTCDate()
+  const monthKey = logicalDate.slice(0, 7)
+  return {
+    monthKey,
+    monthStartDate: `${monthKey}-01`,
+    monthEndDate: `${monthKey}-${String(daysInMonth).padStart(2, '0')}`,
+    daysInMonth,
+  }
+}
+
+/**
+ * Calcula si el mes de `logicalDate` ya entró en su ventana de desbloqueo
+ * (últimos 3 días del mes: day >= daysInMonth - 2).
+ */
+export function computeMonthlyLockInfo(logicalDate: string): MonthlyCollageLockInfo {
+  const [y, m, d] = logicalDate.split('-').map(Number)
+  const daysInMonth = new Date(Date.UTC(y!, m!, 0)).getUTCDate()
+  const unlockDay = daysInMonth - 2
+  const currentDay = d!
+  const isUnlocked = currentDay >= unlockDay
+  const daysRemaining = isUnlocked ? 0 : unlockDay - currentDay
+  const monthKey = logicalDate.slice(0, 7)
+
+  return {
+    month_key: monthKey,
+    is_unlocked: isUnlocked,
+    days_remaining: daysRemaining,
+    unlocks_on: `${monthKey}-${String(unlockDay).padStart(2, '0')}`,
+    current_day: currentDay,
+    days_in_month: daysInMonth,
+  }
+}
+
+export function isMonthUnlocked(monthKey: string, currentLogicalDate: string): boolean {
+  const currentMonthKey = currentLogicalDate.slice(0, 7)
+  if (monthKey < currentMonthKey) return true
+  if (monthKey > currentMonthKey) return false
+  return computeMonthlyLockInfo(currentLogicalDate).is_unlocked
+}
+
+function extractMusicTrack(
+  sub: RevealedWeekActivityRow['submissions'][number]
+): CollageMusicTrack | null {
+  const payload = sub.payload as Record<string, any> | null
+  if (!payload || typeof payload !== 'object' || payload.type !== 'music') return null
+  if (!payload.track || typeof payload.track.title !== 'string') return null
+
+  return {
+    title: payload.track.title.slice(0, 200),
+    artist: typeof payload.track.artist === 'string' ? payload.track.artist.slice(0, 200) : '',
+    artwork_url: typeof payload.track.artwork_url === 'string' ? payload.track.artwork_url : null,
+  }
 }
 
 /**
@@ -217,6 +291,7 @@ export class MediaService {
         name: sub.displayName,
         content: summarizeSubmissionText(sub),
         media_key: sub.mediaKey,
+        music_track: extractMusicTrack(sub),
       })),
     }))
 
@@ -254,15 +329,13 @@ export class MediaService {
     }
   }
 
-  private mapCollageRowForUser(
-    row: typeof weeklyCollages.$inferSelect,
+  private mapHighlightsForUser(
+    rawHighlights: unknown,
     userId: string
-  ): WeeklyCollageItem {
-    const rawHighlights = Array.isArray(row.highlights)
-      ? (row.highlights as StoredHighlightEntry[])
-      : []
+  ): WeeklyCollageHighlight[] {
+    const list = Array.isArray(rawHighlights) ? (rawHighlights as StoredHighlightEntry[]) : []
 
-    const highlights: WeeklyCollageHighlight[] = rawHighlights.map((h) => {
+    return list.map((h) => {
       const mine = h.entries?.find((e) => e.user_id === userId)
       const partner = h.entries?.find((e) => e.user_id !== userId)
       return {
@@ -277,9 +350,16 @@ export class MediaService {
         partner_media_key: partner?.media_key ?? null,
         my_name: mine?.name,
         partner_name: partner?.name,
+        my_music_track: mine?.music_track ?? null,
+        partner_music_track: partner?.music_track ?? null,
       }
     })
+  }
 
+  private mapCollageRowForUser(
+    row: typeof weeklyCollages.$inferSelect,
+    userId: string
+  ): WeeklyCollageItem {
     return {
       id: row.id,
       couple_id: row.coupleId,
@@ -287,7 +367,7 @@ export class MediaService {
       week_end_date: row.weekEndDate,
       status: row.status,
       media_key: row.mediaKey ?? null,
-      highlights,
+      highlights: this.mapHighlightsForUser(row.highlights, userId),
       activities_count: row.activitiesCount,
       rendered_at: row.renderedAt ? row.renderedAt.toISOString() : null,
       created_at: row.createdAt.toISOString(),
@@ -336,6 +416,192 @@ export class MediaService {
     return {
       status: 'success',
       collage: this.mapCollageRowForUser(updated, userId),
+    }
+  }
+
+  // --- Collages Mensuales (Yope-style, desbloqueo últimos 3 días del mes) ---
+
+  async compileMonthlyCollageForCouple(
+    coupleId: string,
+    timezone: string,
+    referenceDate?: Date
+  ): Promise<typeof monthlyCollages.$inferSelect | null> {
+    const now = referenceDate ?? this.nowProvider()
+    const { logicalDate } = computeLogicalDateParts(timezone, now)
+    const { monthKey, monthStartDate, monthEndDate } = computeMonthRange(logicalDate)
+
+    // Invariante Zero-Leak: findRevealedActivitiesInDateRange solo devuelve status = 'revealed'
+    const revealedRows = await this.repo.findRevealedActivitiesInDateRange(
+      coupleId,
+      monthStartDate,
+      monthEndDate
+    )
+
+    if (revealedRows.length === 0) {
+      return null
+    }
+
+    // Recopilar hasta 12 fotos del mes (priorizando más recientes)
+    const photos: MonthlyCollagePhoto[] = []
+    for (const row of revealedRows) {
+      for (const sub of row.submissions) {
+        if (!sub.mediaKey) continue
+        photos.push({
+          activity_id: row.activity.id,
+          logical_date: row.activity.logicalDate,
+          category: row.activity.category,
+          media_key: sub.mediaKey,
+          owner_name: sub.displayName,
+          caption: summarizeSubmissionText(sub),
+        })
+        if (photos.length >= MAX_MONTHLY_PHOTOS) break
+      }
+      if (photos.length >= MAX_MONTHLY_PHOTOS) break
+    }
+
+    // Top 3 categorías del mes
+    const categoryCounts = new Map<MonthlyCollageCategoryStat['category'], number>()
+    for (const row of revealedRows) {
+      const cat = row.activity.category
+      categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1)
+    }
+    const topCategories: MonthlyCollageCategoryStat[] = [...categoryCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([category, count]) => ({ category, count }))
+
+    // Highlights destacados del mes (priorizando foto o música, hasta 6)
+    const sorted = [...revealedRows].sort((a, b) => {
+      const aScore =
+        a.activity.responseType === 'photo_only' || a.activity.responseType === 'both'
+          ? 2
+          : a.activity.responseType === 'music'
+            ? 1
+            : 0
+      const bScore =
+        b.activity.responseType === 'photo_only' || b.activity.responseType === 'both'
+          ? 2
+          : b.activity.responseType === 'music'
+            ? 1
+            : 0
+      if (aScore !== bScore) return bScore - aScore
+      return b.activity.logicalDate.localeCompare(a.activity.logicalDate)
+    })
+
+    const storedHighlights: StoredHighlightEntry[] = sorted.slice(0, 6).map((row) => ({
+      activity_id: row.activity.id,
+      logical_date: row.activity.logicalDate,
+      prompt: row.activity.prompt,
+      category: row.activity.category,
+      response_type: row.activity.responseType,
+      entries: row.submissions.map((sub) => ({
+        user_id: sub.userId,
+        name: sub.displayName,
+        content: summarizeSubmissionText(sub),
+        media_key: sub.mediaKey,
+        music_track: extractMusicTrack(sub),
+      })),
+    }))
+
+    return await this.repo.upsertMonthlyCollage({
+      coupleId,
+      monthKey,
+      monthStartDate,
+      monthEndDate,
+      highlights: storedHighlights,
+      photos,
+      activitiesCount: revealedRows.length,
+      photosCount: photos.length,
+      topCategories,
+      now,
+    })
+  }
+
+  private mapMonthlyCollageRowForUser(
+    row: typeof monthlyCollages.$inferSelect,
+    userId: string,
+    unlocked: boolean
+  ): MonthlyCollageItem {
+    const photos = Array.isArray(row.photos) ? (row.photos as MonthlyCollagePhoto[]) : []
+    const topCategories = Array.isArray(row.topCategories)
+      ? (row.topCategories as MonthlyCollageCategoryStat[])
+      : []
+
+    return {
+      id: row.id,
+      couple_id: row.coupleId,
+      month_key: row.monthKey,
+      month_start_date: row.monthStartDate,
+      month_end_date: row.monthEndDate,
+      status: row.status,
+      media_key: row.mediaKey ?? null,
+      highlights: this.mapHighlightsForUser(row.highlights, userId),
+      photos,
+      activities_count: row.activitiesCount,
+      photos_count: row.photosCount,
+      top_categories: topCategories,
+      is_unlocked: unlocked,
+      rendered_at: row.renderedAt ? row.renderedAt.toISOString() : null,
+      created_at: row.createdAt.toISOString(),
+    }
+  }
+
+  async listMonthlyCollages(userId: string): Promise<MonthlyCollageListResponse> {
+    const coupleCtx = await this.requireCoupleContext(userId)
+    const now = this.nowProvider()
+    const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
+    const lockInfo = computeMonthlyLockInfo(logicalDate)
+
+    // Compilación perezosa del mes activo si hay actividades reveladas
+    await this.compileMonthlyCollageForCouple(coupleCtx.coupleId, coupleCtx.timezone, now)
+
+    const rows = await this.repo.listMonthlyCollagesForCouple(coupleCtx.coupleId)
+    return {
+      items: rows.map((row) =>
+        this.mapMonthlyCollageRowForUser(row, userId, isMonthUnlocked(row.monthKey, logicalDate))
+      ),
+      current_month_lock: lockInfo,
+    }
+  }
+
+  async saveRenderedMonthlyCollage(
+    userId: string,
+    collageId: string,
+    input: SaveRenderedCollageInput
+  ): Promise<SaveRenderedMonthlyCollageResponse> {
+    const coupleCtx = await this.requireCoupleContext(userId)
+    this.assertKeyBelongsToCouple(input.media_key, coupleCtx.coupleId, 'collage')
+
+    const existing = await this.repo.findMonthlyCollageById(collageId)
+    if (!existing) {
+      throw new MediaNotFoundError('El collage mensual no existe')
+    }
+    if (existing.coupleId !== coupleCtx.coupleId) {
+      throw new MediaForbiddenError('No tienes permiso para actualizar este collage')
+    }
+
+    const now = this.nowProvider()
+    const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
+    if (!isMonthUnlocked(existing.monthKey, logicalDate)) {
+      throw new MediaForbiddenError(
+        'El álbum mensual se desbloquea en los últimos 3 días del mes'
+      )
+    }
+
+    const updated = await this.repo.markMonthlyCollageRendered({
+      collageId: existing.id,
+      coupleId: coupleCtx.coupleId,
+      mediaKey: input.media_key,
+      now,
+    })
+
+    if (!updated) {
+      throw new MediaNotFoundError('El collage mensual no existe')
+    }
+
+    return {
+      status: 'success',
+      collage: this.mapMonthlyCollageRowForUser(updated, userId, true),
     }
   }
 }

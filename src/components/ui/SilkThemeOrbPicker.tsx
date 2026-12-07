@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { Palette } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   SILK_THEMES,
@@ -62,19 +63,12 @@ export function SilkThemeOrbPicker() {
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-haspopup="true"
-        aria-label={`Cambiar atmósfera de fondo (actual: ${activePalette.label})`}
-        title={`Atmósfera: ${activePalette.label}`}
-        className="w-11 h-11 -mr-1.5 inline-flex items-center justify-center rounded-full cursor-pointer active:scale-95 transition-transform"
+        aria-label={`Cambiar tema de fondo (actual: ${activePalette.label})`}
+        title={`Tema: ${activePalette.label}`}
+        className="min-h-[44px] px-1 inline-flex items-center gap-1.5 text-[11.5px] font-ui-soft font-medium text-[var(--brand-text-muted)]/65 hover:text-[var(--brand-text)] active:opacity-70 cursor-pointer transition-colors select-none"
       >
-        <span
-          aria-hidden="true"
-          className="w-8 h-8 rounded-full p-[2.5px] bg-white/80 backdrop-blur-md border border-white/95 shadow-[0_6px_16px_-4px_rgba(24,24,27,0.16)] flex items-center justify-center"
-        >
-          <span
-            className="w-full h-full rounded-full block shadow-inner"
-            style={{ background: activePalette.swatchGradient }}
-          />
-        </span>
+        <Palette className="w-3.5 h-3.5 shrink-0" />
+        <span>Tema</span>
       </button>
 
       <AnimatePresence>
