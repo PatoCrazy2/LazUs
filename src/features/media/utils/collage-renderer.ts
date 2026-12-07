@@ -552,8 +552,6 @@ export async function renderMonthlyCollageCanvas(
     }
   }
 
-  const categories = extractStickerCategories(collage.highlights, collage.top_categories, 5)
-
   // 3. Mosaico Yope en 2 capas sincronizado 1:1 con la vista en vivo:
   //    Capa base rectangular 100% cubierta + Siluetas frontales (Painter's Algorithm + anclaje de bordes)
   if (loadedEntries.length > 0) {
@@ -697,10 +695,9 @@ export async function renderMonthlyCollageCanvas(
     palette.blushBg
   )
 
-  // 6. Detalles finales: corazón cromado + destellos + stickers die-cut de categoría + conteo
-  drawChromeHeartSticker(ctx, 132, 1605, 72, -12, palette.isNight)
+  // 6. Detalles finales: corazón cromado + destello + pill de conteo (sin stickers circulares)
+  drawChromeHeartSticker(ctx, 132, 1685, 72, -12, palette.isNight)
   drawSparkleSticker(ctx, COLLAGE_WIDTH - 108, 286, 40, 16, palette.isNight)
-  drawCategoryIconRow(ctx, categories, 1615, 50, palette.isNight)
 
   const statsLabel =
     loadedEntries.length > 0
@@ -709,7 +706,7 @@ export async function renderMonthlyCollageCanvas(
 
   drawDieCutPillSticker(ctx, {
     cx: COLLAGE_WIDTH / 2,
-    cy: 1740,
+    cy: 1705,
     text: statsLabel,
     angleDeg: -1.5,
     bgStart: palette.silk.brandMagenta,
