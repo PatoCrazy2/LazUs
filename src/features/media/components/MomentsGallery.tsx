@@ -50,6 +50,8 @@ interface MomentsGalleryViewProps {
   isFullScreen?: boolean
   onCloseFullScreen?: () => void
   revealReady?: boolean
+  isClosing?: boolean
+  suctionTarget?: { x: number; y: number } | null
   exportingId: string | null
   feedbackMessage: string | null
   errorMessage: string | null
@@ -71,6 +73,8 @@ export function MomentsGalleryView({
   isFullScreen = false,
   onCloseFullScreen,
   revealReady = true,
+  isClosing = false,
+  suctionTarget = null,
   exportingId,
   feedbackMessage,
   errorMessage,
@@ -290,6 +294,8 @@ export function MomentsGalleryView({
                         isFullScreen={isFullScreen}
                         onCloseFullScreen={onCloseFullScreen}
                         revealReady={revealReady}
+                        isClosing={isClosing}
+                        suctionTarget={suctionTarget}
                       />
                     )
                   }
@@ -316,6 +322,8 @@ export function MomentsGalleryView({
                       isFullScreen={isFullScreen}
                       onCloseFullScreen={onCloseFullScreen}
                       revealReady={revealReady}
+                      isClosing={isClosing}
+                      suctionTarget={suctionTarget}
                       isExporting={exportingId === collage.id}
                       onExportPng={(layoutPrefs) =>
                         onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
@@ -419,6 +427,8 @@ export interface MomentsGalleryProps {
   isFullScreen?: boolean
   onCloseFullScreen?: () => void
   revealReady?: boolean
+  isClosing?: boolean
+  suctionTarget?: { x: number; y: number } | null
 }
 
 export function MomentsGallery({
@@ -428,6 +438,8 @@ export function MomentsGallery({
   isFullScreen = false,
   onCloseFullScreen,
   revealReady = true,
+  isClosing = false,
+  suctionTarget = null,
 }: MomentsGalleryProps) {
   const { user } = useAuth()
   const { partner } = useCouple()
@@ -524,6 +536,8 @@ export function MomentsGallery({
       isFullScreen={isFullScreen}
       onCloseFullScreen={onCloseFullScreen}
       revealReady={revealReady}
+      isClosing={isClosing}
+      suctionTarget={suctionTarget}
       exportingId={exportingId}
       feedbackMessage={feedback}
       errorMessage={exportError}

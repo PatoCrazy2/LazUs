@@ -55,6 +55,8 @@ export interface MonthlyYopeWallProps {
   isFullScreen?: boolean
   onCloseFullScreen?: () => void
   revealReady?: boolean
+  isClosing?: boolean
+  suctionTarget?: { x: number; y: number } | null
   isExporting?: boolean
   onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs) => Promise<void>
 }

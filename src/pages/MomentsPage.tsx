@@ -26,10 +26,12 @@ export function MomentsPage() {
   const lazusButtonRef = useRef<HTMLButtonElement | null>(null)
   const [morphAnchor, setMorphAnchor] = useState<LiquidChromeAnchor | null>(null)
   const [originPoint, setOriginPoint] = useState<{ x: number; y: number } | null>(null)
+  const [isExitingLazUs, setIsExitingLazUs] = useState(false)
+  const [absorbPulse, setAbsorbPulse] = useState(0)
 
   const isLazUsMode = tab === 'lazus'
   const isMorphing = Boolean(morphAnchor)
-  const hidePageForTransition = isMorphing || isLazUsMode
+  const hidePageForTransition = isMorphing || isLazUsMode || isExitingLazUs
 
   useEffect(() => {
     setBottomNavHidden(hidePageForTransition)
@@ -85,13 +87,32 @@ export function MomentsPage() {
 
   const closeLazUsMode = () => {
     setMorphAnchor(null)
-    setOriginPoint(null)
+    if (!shouldReduceMotion) {
+      const rect = lazusButtonRef.current?.getBoundingClientRect()
+      if (rect && rect.width > 0 && rect.height > 0) {
+        setOriginPoint({
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+        })
+      }
+      setIsExitingLazUs(true)
+    } else {
+      setOriginPoint(null)
+    }
     const targetTab = lastBaseTabRef.current
     void navigate({
       to: '/moments',
       search: targetTab === 'history' ? {} : { tab: 'album' },
       replace: true,
     })
+  }
+
+  const handleLazUsExitComplete = () => {
+    setIsExitingLazUs(false)
+    setOriginPoint(null)
+    if (!shouldReduceMotion) {
+      setAbsorbPulse((n) => n + 1)
+    }
   }
 
   const handleSelectMonth = (nextMonth: string) => {
@@ -135,19 +156,31 @@ export function MomentsPage() {
             Nuestros momentos
           </h1>
 
-          <ChromeButton
-            ref={lazusButtonRef}
-            type="button"
-            size="sm"
-            fullWidth={false}
-            hiddenForMorph={isMorphing}
-            onClick={openLazUsMode}
-            icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
-            aria-label="Abrir Modo LazUs"
-            className="!h-[34px] !px-3.5 !text-xs shrink-0"
+          <motion.div
+            key={absorbPulse}
+            initial={absorbPulse > 0 && !shouldReduceMotion ? { scale: 0.88 } : false}
+            animate={
+              absorbPulse > 0 && !shouldReduceMotion
+                ? { scale: [0.88, 1.1, 0.98, 1] }
+                : { scale: 1 }
+            }
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className="shrink-0"
           >
-            LazUs
-          </ChromeButton>
+            <ChromeButton
+              ref={lazusButtonRef}
+              type="button"
+              size="sm"
+              fullWidth={false}
+              hiddenForMorph={isMorphing}
+              onClick={openLazUsMode}
+              icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
+              aria-label="Abrir Modo LazUs"
+              className="!h-[34px] !px-3.5 !text-xs shrink-0"
+            >
+              LazUs
+            </ChromeButton>
+          </motion.div>
         </div>
 
         <div
@@ -226,6 +259,7 @@ export function MomentsPage() {
       <LazUsModeOverlay
         isOpen={isLazUsMode}
         onClose={closeLazUsMode}
+        onExitComplete={handleLazUsExitComplete}
         selectedMonthKey={month ?? null}
         onSelectMonthKey={handleSelectMonth}
         originPoint={originPoint}
