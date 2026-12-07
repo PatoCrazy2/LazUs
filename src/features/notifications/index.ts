@@ -8,6 +8,10 @@ export {
   type DevicePushUiState,
 } from './hooks/usePushNotifications'
 export {
+  markPostSealPushModalSeen,
+  shouldShowPostSealPushModal,
+} from './utils/postSealModal'
+export {
   detectIosDevice,
   detectStandaloneMode,
   evaluatePushEnvironment,

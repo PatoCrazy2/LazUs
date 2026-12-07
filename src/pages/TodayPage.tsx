@@ -1,15 +1,32 @@
+import { motion, useReducedMotion } from 'framer-motion'
 import { Smartphone, X } from 'lucide-react'
 import { useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
-import { ChromeButton, GlassPanel } from '../components/ui'
+import { ChromeButton, GlassPanel, SilkThemeOrbPicker } from '../components/ui'
 import { TodayActivityCard } from '../features/activities/components'
 import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
+import {
+  formatEditorialMonthDay,
+  getTodayLocalDate,
+} from '../features/activities/utils/calendar-utils'
 import { AffectionGestureCard } from '../features/affection'
 import { useAuth } from '../features/auth/hooks/useAuth'
 import { useCouple } from '../features/couple/hooks/useCouple'
-import { ContextualPushPrompt } from '../features/notifications'
+import {
+  ContextualPushPrompt,
+  markPostSealPushModalSeen,
+  shouldShowPostSealPushModal,
+  usePushNotifications,
+} from '../features/notifications'
 
 const NFC_TIP_STORAGE_KEY_PREFIX = 'lazus_nfc_bracelet_tip_dismissed'
+
+function getTimeOfDayGreeting(now: Date = new Date()): string {
+  const hour = now.getHours()
+  if (hour >= 5 && hour < 12) return 'Buenos días'
+  if (hour >= 12 && hour < 20) return 'Buenas tardes'
+  return 'Buenas noches'
+}
 
 function readTipDismissed(userId?: string): boolean {
   try {
@@ -28,10 +45,22 @@ export function TodayPage() {
   const {
     activeTab,
     openPairingModal,
+    openPushModal,
     sendQuickAffection,
     isSendingAffection,
     autoRevealLatched,
   } = useAppShell()
+  const { uiState: pushUiState } = usePushNotifications()
+  const shouldReduceMotion = Boolean(useReducedMotion())
+  const [isSealing, setIsSealing] = useState(false)
+
+  const handleActivitySealed = () => {
+    setIsSealing(false)
+    if (shouldShowPostSealPushModal(pushUiState, user?.id)) {
+      markPostSealPushModalSeen(user?.id)
+      openPushModal()
+    }
+  }
 
   const [isNfcTipDismissed, setIsNfcTipDismissed] = useState<boolean>(() =>
     readTipDismissed(user?.id)
@@ -52,6 +81,8 @@ export function TodayPage() {
   }
 
   const firstName = (user?.displayName || 'Amor').trim().split(/\s+/)[0] || 'Amor'
+  const greeting = getTimeOfDayGreeting()
+  const editorialDate = formatEditorialMonthDay(activity?.logical_date ?? getTodayLocalDate())
   const hasAnsweredToday = Boolean(activity?.my_submission)
 
   if (!partner) {
@@ -76,22 +107,37 @@ export function TodayPage() {
 
   return (
     <div className="w-full space-y-5">
-      <div className="px-1 space-y-0.5 text-left">
-        <p className="font-brand-tagline text-[15px] font-medium text-[var(--brand-text-muted)]/85">
-          Hola, <span className="font-bold text-[var(--brand-text)]">{firstName}</span>
-        </p>
-      </div>
+      <header className="px-1 flex items-center justify-between gap-3 text-left">
+        <div className="space-y-0.5 min-w-0">
+          <p className="font-ui-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/60">
+            {editorialDate}
+          </p>
+          <h1 className="font-brand-tagline text-[24px] tracking-[-0.02em] leading-tight truncate">
+            <span className="font-medium text-[var(--brand-text-muted)]/80">{greeting}, </span>
+            <span className="font-bold text-[var(--brand-text)]">{firstName}</span>
+          </h1>
+        </div>
+
+        <SilkThemeOrbPicker />
+      </header>
 
       <TodayActivityCard
         autoReveal={autoRevealLatched}
         paused={activeTab !== 'today'}
+        onSealed={handleActivitySealed}
+        onSealingChange={setIsSealing}
         waitingFooterSlot={
           <ContextualPushPrompt partnerName={partner.display_name} variant="post_submission" />
         }
       />
 
-      {hasAnsweredToday && (
-        <div className="space-y-3">
+      {hasAnsweredToday && !isSealing && (
+        <motion.div
+          initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.28, ease: 'easeOut' }}
+          className="space-y-3"
+        >
           <AffectionGestureCard
             partnerName={partner.display_name}
             disabled={isSendingAffection}
@@ -123,7 +169,7 @@ export function TodayPage() {
               </p>
             </GlassPanel>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   )

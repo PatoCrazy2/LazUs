@@ -245,4 +245,195 @@ describe('NFC /tap/:tagId Local Dexie Resolver (<50ms & Offline-First) - Fase 3'
     const maxDuration = Math.max(...durations)
     expect(maxDuration).toBeLessThan(50)
   })
+
+  it('Dexie frío (iOS Safari): hidrata pareja y actividad desde API y dispara heart_tap si ya selló', async () => {
+    const vibrateMock = vi.fn()
+    const enqueueMock = vi.fn().mockResolvedValue({
+      deduplicated: false,
+      clientMutationId: 'mut-safari-1',
+    })
+
+    const fetchCurrentCouple = vi.fn().mockResolvedValue({
+      couple: {
+        id: '11111111-1111-4111-8111-111111111111',
+        status: 'active',
+        anniversary_date: null,
+        created_at: '2026-11-01T00:00:00Z',
+      },
+      partner: {
+        id: '22222222-2222-4222-8222-222222222222',
+        display_name: 'Sofía',
+        avatar_url: null,
+      },
+      my_tags: [],
+    })
+
+    const fetchTodayActivity = vi.fn().mockResolvedValue({
+      id: '33333333-3333-4333-8333-333333333333',
+      logical_date: TODAY_LOGICAL,
+      prompt: '¿Qué te hizo sonreír hoy?',
+      category: 'daily',
+      tone: 'warm',
+      occasion: 'any',
+      response_type: 'text',
+      prompt_config: { type: 'text' },
+      status: 'pending',
+      revealed_at: null,
+      my_submission: {
+        content: 'Pensar en ti',
+        media_key: null,
+        payload: null,
+        completed_at: '2026-11-25T18:00:00Z',
+      },
+      partner_completed: false,
+    })
+
+    const decision = await resolveTapAction('PUL-001', {
+      referenceDate: REF_DATE,
+      nowMs: 2_000_000,
+      vibrate: vibrateMock,
+      enqueueAffection: enqueueMock,
+      fetchCurrentCouple,
+      fetchTodayActivity,
+    })
+
+    expect(fetchCurrentCouple).toHaveBeenCalledTimes(1)
+    expect(fetchTodayActivity).toHaveBeenCalledTimes(1)
+    expect(vibrateMock).toHaveBeenCalledWith([40, 60, 40])
+    expect(enqueueMock).toHaveBeenCalledWith(2_000_000)
+    expect(decision).toMatchObject({
+      type: 'navigate_home',
+      tapIntent: 'affection_sent',
+      caseNumber: 2,
+      deduplicated: false,
+      clientMutationId: 'mut-safari-1',
+    })
+
+    // Verifica que Dexie quedó hidratado para que el siguiente tap sea instantáneo
+    const cachedCouple = await db.couple.get('11111111-1111-4111-8111-111111111111')
+    const cachedActivity = await db.activities.get('33333333-3333-4333-8333-333333333333')
+    expect(cachedCouple?.status).toBe('active')
+    expect(cachedActivity?.mySubmissionCompleted).toBe(true)
+    expect(cachedActivity?.partnerContent).toBeUndefined()
+  })
+
+  it('Dexie frío / desactualizado: hidrata actividad revelada desde API y devuelve tapIntent reveal', async () => {
+    await db.couple.put({
+      id: '11111111-1111-4111-8111-111111111111',
+      status: 'active',
+    })
+    await db.activities.put({
+      id: '33333333-3333-4333-8333-333333333333',
+      logicalDate: TODAY_LOGICAL,
+      prompt: 'Pregunta de hoy',
+      status: 'pending',
+      mySubmissionCompleted: false,
+      partnerSubmissionCompleted: false,
+    })
+
+    const fetchCurrentCouple = vi.fn()
+    const fetchTodayActivity = vi.fn().mockResolvedValue({
+      id: '33333333-3333-4333-8333-333333333333',
+      logical_date: TODAY_LOGICAL,
+      prompt: 'Pregunta de hoy',
+      category: 'daily',
+      tone: 'warm',
+      occasion: 'any',
+      response_type: 'text',
+      prompt_config: { type: 'text' },
+      status: 'revealed',
+      revealed_at: '2026-11-25T18:10:00Z',
+      my_submission: {
+        content: 'Mi respuesta',
+        media_key: null,
+        payload: null,
+        completed_at: '2026-11-25T18:00:00Z',
+      },
+      partner_completed: true,
+      partner_submission: {
+        content: 'Su respuesta',
+        media_key: null,
+        payload: null,
+        completed_at: '2026-11-25T18:10:00Z',
+      },
+    })
+
+    const decision = await resolveTapAction('PUL-001', {
+      referenceDate: REF_DATE,
+      fetchCurrentCouple,
+      fetchTodayActivity,
+    })
+
+    expect(fetchCurrentCouple).not.toHaveBeenCalled()
+    expect(fetchTodayActivity).toHaveBeenCalledTimes(1)
+    expect(decision).toMatchObject({
+      type: 'navigate_home',
+      tapIntent: 'reveal',
+      caseNumber: 3,
+    })
+  })
+
+  it('Dexie frío offline o con fallo de red: degrada limpiamente sin bloquear ni lanzar error', async () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    const fetchCurrentCouple = vi.fn()
+    const fetchTodayActivity = vi.fn()
+
+    const offlineDecision = await resolveTapAction('PUL-OFFLINE', {
+      referenceDate: REF_DATE,
+      fetchCurrentCouple,
+      fetchTodayActivity,
+    })
+
+    expect(fetchCurrentCouple).not.toHaveBeenCalled()
+    expect(fetchTodayActivity).not.toHaveBeenCalled()
+    expect(offlineDecision.type).toBe('redirect_link')
+
+    vi.unstubAllGlobals()
+    const failingCouple = vi.fn().mockRejectedValue(new Error('Network down'))
+    const errorDecision = await resolveTapAction('PUL-ERR', {
+      referenceDate: REF_DATE,
+      fetchCurrentCouple: failingCouple,
+    })
+
+    expect(failingCouple).toHaveBeenCalledTimes(1)
+    expect(errorDecision.type).toBe('redirect_link')
+  })
+
+  it('Dexie caliente (mySubmissionCompleted: true): no llama a la red y resuelve en <50ms', async () => {
+    await db.couple.put({
+      id: '11111111-1111-4111-8111-111111111111',
+      status: 'active',
+    })
+    await db.activities.put({
+      id: 'act-warm',
+      logicalDate: TODAY_LOGICAL,
+      prompt: 'Pregunta caliente',
+      status: 'pending',
+      mySubmissionCompleted: true,
+      partnerSubmissionCompleted: false,
+    })
+
+    const fetchCurrentCouple = vi.fn()
+    const fetchTodayActivity = vi.fn()
+    const enqueueMock = vi.fn().mockResolvedValue({
+      deduplicated: false,
+      clientMutationId: 'mut-warm',
+    })
+
+    const decision = await resolveTapAction('PUL-WARM', {
+      referenceDate: REF_DATE,
+      enqueueAffection: enqueueMock,
+      fetchCurrentCouple,
+      fetchTodayActivity,
+    })
+
+    expect(fetchCurrentCouple).not.toHaveBeenCalled()
+    expect(fetchTodayActivity).not.toHaveBeenCalled()
+    expect(decision).toMatchObject({
+      type: 'navigate_home',
+      tapIntent: 'affection_sent',
+      caseNumber: 2,
+    })
+    expect(decision.elapsedMs).toBeLessThan(50)
+  })
 })

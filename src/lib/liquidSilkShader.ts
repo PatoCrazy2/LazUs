@@ -5,6 +5,11 @@
  * `u_time` (`SILK_EPOCH_MS`) so `LiquidSilkBackground` and `LiquidCrystalCard` match pixel-for-pixel.
  */
 export const LIQUID_SILK_AMBIENT_GLSL = `
+  uniform vec3 u_silk_c0;
+  uniform vec3 u_silk_c1;
+  uniform vec3 u_silk_c2;
+  uniform vec3 u_silk_c3;
+
   // C-infinity trochoidal wave shaping: taut, crisp silk pleats without hard kinks
   float silkTrochoid(float x) {
     return sin(x + 0.54 * sin(x));
@@ -51,18 +56,13 @@ export const LIQUID_SILK_AMBIENT_GLSL = `
     vec2 pos = screenUvToSilkPos(screenUv, viewport);
     float h = evalAmbientSilkDrape(pos, t, intensity);
 
-    vec3 deepFuchsia = vec3(0.860, 0.145, 0.555);    // #DB258E crisp deep rose-fuchsia crease
-    vec3 vividHotPink = vec3(0.985, 0.305, 0.680);   // #FB4EAD luminous hot-pink satin body
-    vec3 pastelSilk = vec3(1.000, 0.635, 0.840);     // #FFA2D6 creamy pastel-pink slope
-    vec3 pearlBlush = vec3(1.000, 0.870, 0.948);     // #FFDEF2 pearlescent silk crest
-
-    vec3 col = mix(deepFuchsia, vividHotPink, smoothstep(0.10, 0.42, h));
-    col = mix(col, pastelSilk, smoothstep(0.40, 0.74, h));
-    col = mix(col, pearlBlush, smoothstep(0.72, 0.95, h));
+    vec3 col = mix(u_silk_c0, u_silk_c1, smoothstep(0.10, 0.42, h));
+    col = mix(col, u_silk_c2, smoothstep(0.40, 0.74, h));
+    col = mix(col, u_silk_c3, smoothstep(0.72, 0.95, h));
     return col;
   }
 
-  // Exact 1:1 high-gloss pearl-pink liquid satin with crisp studio clearcoat reflections
+  // High-gloss liquid satin with crisp studio clearcoat reflections synchronized to active palette
   vec3 sampleAmbientLiquidSilk(vec2 screenUv, vec2 viewport, float t, float intensity) {
     vec2 pos = screenUvToSilkPos(screenUv, viewport);
 
@@ -80,20 +80,15 @@ export const LIQUID_SILK_AMBIENT_GLSL = `
       1.0
     ));
 
-    // 1. Rich high-contrast rose-fuchsia to pearl-blush satin base
-    vec3 deepFuchsia = vec3(0.845, 0.135, 0.545);    // #D7228B sharp fold-valley occlusion
-    vec3 vividHotPink = vec3(0.985, 0.295, 0.675);   // #FB4BAC vibrant hot-pink satin body
-    vec3 pastelSilk = vec3(1.000, 0.625, 0.835);     // #FF9FD5 luminous rose-pink mid-slope
-    vec3 pearlBlush = vec3(1.000, 0.865, 0.945);     // #FFDDF1 silky pearlescent highlight base
+    // 1. Rich high-contrast satin base from active palette uniforms
+    vec3 col = mix(u_silk_c0, u_silk_c1, smoothstep(0.10, 0.42, hC));
+    col = mix(col, u_silk_c2, smoothstep(0.40, 0.74, hC));
+    col = mix(col, u_silk_c3, smoothstep(0.72, 0.95, hC));
 
-    vec3 col = mix(deepFuchsia, vividHotPink, smoothstep(0.10, 0.42, hC));
-    col = mix(col, pastelSilk, smoothstep(0.40, 0.74, hC));
-    col = mix(col, pearlBlush, smoothstep(0.72, 0.95, hC));
-
-    // Crisp dark-fuchsia contact crease along steep fold valleys so pleats separate sharply
+    // Crisp dark contact crease along steep fold valleys so pleats separate sharply
     float slope = length(silkN.xy);
     float creaseOcclusion = smoothstep(0.28, 0.74, slope) * (1.0 - smoothstep(0.26, 0.68, hC));
-    col = mix(col, vec3(0.790, 0.105, 0.495), creaseOcclusion * 0.56);
+    col = mix(col, u_silk_c0 * 0.88, creaseOcclusion * 0.56);
 
     // 2. Crisp wet studio clearcoat reflections gliding gently with continuous phase
     vec2 ambientTilt = vec2(sin(t * 0.21) * 0.22, cos(t * 0.17) * 0.18) * intensity;
@@ -109,8 +104,9 @@ export const LIQUID_SILK_AMBIENT_GLSL = `
 
     // Razor-thin Fresnel wet clearcoat edge on steep upward-curving silk folds
     float fresnelEdge = pow(1.0 - clamp(silkN.z, 0.0, 1.0), 2.6) * smoothstep(0.36, 0.84, hC);
+    vec3 softPearlTint = mix(vec3(1.0), u_silk_c3, 0.38);
 
-    col = mix(col, vec3(1.0, 0.90, 0.96), clamp(keySoft * 0.26 + fillSoft * 0.18 + fresnelEdge * 0.42, 0.0, 0.64));
+    col = mix(col, softPearlTint, clamp(keySoft * 0.26 + fillSoft * 0.18 + fresnelEdge * 0.42, 0.0, 0.64));
     float wetRibbons = clamp(keySharp * 0.88 + fillSharp * 0.66, 0.0, 0.94);
     col = mix(col, vec3(1.0, 0.995, 1.0), wetRibbons);
 

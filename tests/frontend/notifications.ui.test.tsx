@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   ContextualPushPrompt,
   IosStandaloneInstallGuide,
   PushSettingsModal,
+  shouldShowPostSealPushModal,
 } from '../../src/features/notifications'
 
 function createPreloadedClient(deviceState: unknown) {
@@ -88,5 +89,31 @@ describe('Notifications UI Components (iOS Guide, Soft-Ask & Settings Modal) - F
     expect(html).toContain('Enviar aviso de prueba (en 3s)')
     expect(html).toContain('Tienes 2 dispositivos vinculados')
     expect(html).toContain('Privacidad Zero-Leak')
+  })
+})
+
+describe('shouldShowPostSealPushModal - Disparo post-sellado', () => {
+  afterEach(() => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.clear()
+    }
+  })
+
+  it('permite abrir el modal en estados elegibles (prompt, unsubscribed, ios_needs_install) la primera vez', () => {
+    expect(shouldShowPostSealPushModal('prompt', 'user-1')).toBe(true)
+    expect(shouldShowPostSealPushModal('unsubscribed', 'user-1')).toBe(true)
+    expect(shouldShowPostSealPushModal('ios_needs_install', 'user-1')).toBe(true)
+  })
+
+  it('no abre el modal si ya fue suscrito, bloqueado, no soportado o ya visto por el usuario', () => {
+    expect(shouldShowPostSealPushModal('subscribed', 'user-1')).toBe(false)
+    expect(shouldShowPostSealPushModal('denied', 'user-1')).toBe(false)
+    expect(shouldShowPostSealPushModal('unsupported', 'user-1')).toBe(false)
+
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('lazus_post_seal_push_modal_seen:user-1', '1')
+      expect(shouldShowPostSealPushModal('prompt', 'user-1')).toBe(false)
+      expect(shouldShowPostSealPushModal('prompt', 'user-2')).toBe(true)
+    }
   })
 })

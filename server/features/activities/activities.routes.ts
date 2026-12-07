@@ -80,6 +80,20 @@ activitiesRouter.get('/history', authMiddleware, async (c) => {
   }
 })
 
+// 2b. GET /api/activities/calendar?month=YYYY-MM — Índice ligero de días revelados por mes (sin submissions)
+activitiesRouter.get('/calendar', authMiddleware, async (c) => {
+  const user = c.get('user')
+  const month = c.req.query('month')
+  const service = getActivitiesService(c)
+
+  try {
+    const result = await service.getCalendarMonth(user.id, month)
+    return c.json(result, 200)
+  } catch (error) {
+    return mapActivityError(c, error)
+  }
+})
+
 // 3. GET /api/activities/music/search?q=... — Buscador musical vía iTunes Search API
 activitiesRouter.get('/music/search', authMiddleware, async (c) => {
   const q = c.req.query('q') || ''

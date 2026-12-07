@@ -49,7 +49,7 @@ export function UsPage() {
 
   return (
     <div className="w-full space-y-5 text-left">
-      <h1 className="font-brand-tagline text-[22px] font-bold tracking-[-0.02em] text-[var(--brand-text)] px-1">
+      <h1 className="font-brand-tagline text-[24px] font-bold tracking-[-0.02em] leading-tight text-[var(--brand-text)] px-1">
         Nosotros
       </h1>
 

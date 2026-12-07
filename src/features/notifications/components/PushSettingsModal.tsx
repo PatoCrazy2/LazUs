@@ -15,6 +15,7 @@ import {
   CrystalTile,
   GlassPanel,
 } from '../../../components/ui'
+import { useLockBodyScroll } from '../../../hooks/useLockBodyScroll'
 import { usePushNotifications } from '../hooks/usePushNotifications'
 import { IosStandaloneInstallGuide } from './IosStandaloneInstallGuide'
 
@@ -31,6 +32,7 @@ export interface PushSettingsModalProps {
  * - Incluye botón "Probar aviso en este dispositivo (3s)" para bloquear la pantalla y verificar APNs/FCM.
  */
 export function PushSettingsModal({ isOpen, onClose, partnerName }: PushSettingsModalProps) {
+  useLockBodyScroll(isOpen)
   const {
     uiState,
     isSubscribedOnDevice,

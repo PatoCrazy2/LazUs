@@ -4,7 +4,7 @@ import { GlassPanel } from '../../../components/ui'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useActivityHistory } from '../hooks/useActivityHistory'
 import { CategoryBadge } from './CategoryBadge'
-import { SubmissionPreview } from './SubmissionPreview'
+import { RevealedSubmissionsPair } from './RevealedSubmissionsPair'
 
 export function ActivityHistoryList() {
   const { partner } = useCouple()
@@ -61,18 +61,13 @@ export function ActivityHistoryList() {
                   {item.prompt}
                 </p>
 
-                <div className="grid grid-cols-1 gap-2.5">
-                  <SubmissionPreview
-                    label="Tú"
-                    submission={item.my_submission}
-                    accentColor={meta.color}
-                  />
-                  <SubmissionPreview
-                    label={partnerName}
-                    submission={item.partner_submission}
-                    accentColor={meta.color}
-                  />
-                </div>
+                <RevealedSubmissionsPair
+                  responseType={item.response_type}
+                  mySubmission={item.my_submission}
+                  partnerSubmission={item.partner_submission}
+                  partnerName={partnerName}
+                  accentColor={meta.color}
+                />
               </GlassPanel>
             )
           })}

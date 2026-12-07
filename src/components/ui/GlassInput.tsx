@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { forwardRef, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 
 const BASE_FIELD_CLASS =
-  'glass-input w-full rounded-xl text-sm text-[var(--brand-text)] placeholder:text-[var(--brand-text-muted)]/55 disabled:opacity-60 disabled:cursor-not-allowed'
+  'glass-input w-full rounded-xl text-base sm:text-sm text-[var(--brand-text)] placeholder:text-[var(--brand-text-muted)]/55 disabled:opacity-60 disabled:cursor-not-allowed'
 
 export interface GlassInputProps extends InputHTMLAttributes<HTMLInputElement> {
   leftIcon?: ReactNode

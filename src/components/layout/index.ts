@@ -9,3 +9,4 @@ export {
   type AppNavTab,
   type FloatingBottomNavProps,
 } from './FloatingBottomNav'
+export { PwaUpdateToast } from './PwaUpdateToast'

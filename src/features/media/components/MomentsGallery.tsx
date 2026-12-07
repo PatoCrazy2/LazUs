@@ -1,23 +1,45 @@
-import { Download, Images, Moon, RefreshCw, Share2, Sparkles, Sun } from 'lucide-react'
+import { Calendar, Download, Images } from 'lucide-react'
 import { useState } from 'react'
-import type { WeeklyCollageItem } from '../../../../shared'
-import { ChromeButton, CrystalPillButton, GlassPanel } from '../../../components/ui'
-import { mediaApi } from '../api/media.api'
+import type {
+  MonthlyCollageItem,
+  MonthlyCollageLockInfo,
+  WeeklyCollageItem,
+} from '../../../../shared'
+import { GlassPanel } from '../../../components/ui'
+import { useAuth } from '../../auth/hooks/useAuth'
+import { useCouple } from '../../couple/hooks/useCouple'
+import { useMonthlyCollages } from '../hooks/useMonthlyCollages'
 import { useWeeklyCollages } from '../hooks/useWeeklyCollages'
 import {
+  extractStickerCategories,
+  extractWeeklyPhotoEntries,
+  formatMonthLabel,
+  formatMonthStampParts,
+  formatShortDateLabel,
   formatWeekRangeLabel,
+  renderMonthlyCollageCanvas,
+  renderWeeklyCollageCanvas,
   shareOrDownloadCollageImage,
-  type CollageTheme,
 } from '../utils/collage-renderer'
-import { PrivateMediaImage } from './PrivateMediaImage'
+import type { MonthlyWallLayoutPrefs } from '../utils/yope-layout'
+import { AlbumScrapbookBoard } from './AlbumScrapbookBoard'
+import { MonthlyYopeWall } from './MonthlyYopeWall'
+
+export type AlbumPeriod = 'weekly' | 'monthly'
 
 interface MomentsGalleryViewProps {
   collages: WeeklyCollageItem[]
   isLoading: boolean
-  isRendering: boolean
-  onGenerate: (collage: WeeklyCollageItem, theme: CollageTheme) => Promise<void>
-  onShare: (collage: WeeklyCollageItem) => Promise<void>
-  sharingId: string | null
+  onExportWeekly: (collage: WeeklyCollageItem) => Promise<void>
+  monthlyCollages?: MonthlyCollageItem[]
+  currentMonthLock?: MonthlyCollageLockInfo | null
+  isMonthlyLoading?: boolean
+  onExportMonthly?: (
+    collage: MonthlyCollageItem,
+    layoutPrefs?: MonthlyWallLayoutPrefs
+  ) => Promise<void>
+  initialPeriod?: AlbumPeriod
+  exportingId: string | null
   feedbackMessage: string | null
   errorMessage: string | null
 }
@@ -25,18 +47,65 @@ interface MomentsGalleryViewProps {
 export function MomentsGalleryView({
   collages,
   isLoading,
-  isRendering,
-  onGenerate,
-  onShare,
-  sharingId,
+  onExportWeekly,
+  monthlyCollages = [],
+  currentMonthLock = null,
+  isMonthlyLoading = false,
+  onExportMonthly,
+  initialPeriod = 'weekly',
+  exportingId,
   feedbackMessage,
   errorMessage,
 }: MomentsGalleryViewProps) {
-  const [selectedTheme, setSelectedTheme] = useState<CollageTheme>('light')
+  const [period, setPeriod] = useState<AlbumPeriod>(initialPeriod)
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null)
+
+  const lockedCurrentMonthItem =
+    currentMonthLock && !currentMonthLock.is_unlocked
+      ? monthlyCollages.find((c) => c.month_key === currentMonthLock.month_key) ?? null
+      : null
+
+  const unlockedMonthlyCollages = monthlyCollages.filter((c) => c.is_unlocked)
+
+  // Lista unificada (mes actual en progreso primero + meses pasados desbloqueados) para mostrar solo 1 mural a la vez
+  const monthlyEntries: Array<
+    | {
+        monthKey: string
+        isUnlocked: false
+        collage: MonthlyCollageItem | null
+        lockInfo: MonthlyCollageLockInfo
+      }
+    | {
+        monthKey: string
+        isUnlocked: true
+        collage: MonthlyCollageItem
+        lockInfo: null
+      }
+  > = [
+    ...(currentMonthLock && !currentMonthLock.is_unlocked
+      ? [
+          {
+            monthKey: currentMonthLock.month_key,
+            isUnlocked: false as const,
+            collage: lockedCurrentMonthItem,
+            lockInfo: currentMonthLock,
+          },
+        ]
+      : []),
+    ...unlockedMonthlyCollages.map((collage) => ({
+      monthKey: collage.month_key,
+      isUnlocked: true as const,
+      collage,
+      lockInfo: null,
+    })),
+  ]
+
+  const activeMonthlyEntry =
+    monthlyEntries.find((entry) => entry.monthKey === selectedMonthKey) ?? monthlyEntries[0] ?? null
 
   return (
-    <section className="w-full space-y-3 text-left">
-      <div className="flex items-center justify-between px-1">
+    <section className="w-full space-y-4 text-left">
+      <div className="flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
           <Images className="w-4 h-4 text-[var(--brand-magenta)]" />
           <h3 className="font-brand-tagline text-[15px] font-bold tracking-[-0.01em] text-[var(--brand-text)]">
@@ -44,154 +113,205 @@ export function MomentsGalleryView({
           </h3>
         </div>
 
-        {collages.length > 0 && (
-          <div className="glass-chip inline-flex items-center rounded-full p-0.5 text-[11px] font-ui-soft">
-            <button
-              type="button"
-              onClick={() => setSelectedTheme('light')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full transition-all cursor-pointer ${
-                selectedTheme === 'light'
-                  ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-text)] font-semibold shadow-2xs'
-                  : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
-              }`}
-            >
-              <Sun className="w-3 h-3" />
-              <span>Claro</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedTheme('night')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full transition-all cursor-pointer ${
-                selectedTheme === 'night'
-                  ? 'bg-[var(--brand-text)] text-white font-semibold shadow-2xs'
-                  : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
-              }`}
-            >
-              <Moon className="w-3 h-3" />
-              <span>Noche</span>
-            </button>
-          </div>
-        )}
+        {/* Selector de periodo: Semanal | Mensual */}
+        <div
+          role="tablist"
+          aria-label="Periodo del álbum"
+          className="glass-chip inline-flex items-center rounded-full p-0.5 text-[11px] font-ui-soft"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={period === 'weekly'}
+            onClick={() => setPeriod('weekly')}
+            className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
+              period === 'weekly'
+                ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold shadow-2xs'
+                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
+            }`}
+          >
+            Semanal
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={period === 'monthly'}
+            onClick={() => setPeriod('monthly')}
+            className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
+              period === 'monthly'
+                ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold shadow-2xs'
+                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
+            }`}
+          >
+            Mensual
+          </button>
+        </div>
       </div>
 
-      {isLoading ? (
+      {period === 'weekly' ? (
+        isLoading ? (
+          <GlassPanel
+            radius={26}
+            padding="md"
+            className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
+          >
+            Cargando tu álbum semanal...
+          </GlassPanel>
+        ) : collages.length === 0 ? (
+          <GlassPanel radius={26} padding="md" className="text-center space-y-1">
+            <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
+              Tu álbum semanal te espera
+            </p>
+            <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/80">
+              Al revelar retos de la semana, sus fotos Polaroid y stickers aparecerán aquí listos
+              para guardar.
+            </p>
+          </GlassPanel>
+        ) : (
+          <div className="space-y-6 divide-y divide-white/45">
+            {collages.map((collage) => {
+              const rangeLabel = formatWeekRangeLabel(
+                collage.week_start_date,
+                collage.week_end_date
+              )
+              const photoEntries = extractWeeklyPhotoEntries(collage)
+              const categories = extractStickerCategories(collage.highlights, undefined, 5)
+
+              return (
+                <div key={collage.id} className="pt-2 first:pt-0">
+                  <AlbumScrapbookBoard
+                    title={`Semana ${rangeLabel}`}
+                    subtitle={`${collage.activities_count} ${
+                      collage.activities_count === 1 ? 'recuerdo revelado' : 'recuerdos revelados'
+                    }`}
+                    stampTop="SEMANA"
+                    stampBottom={formatShortDateLabel(collage.week_start_date).toUpperCase()}
+                    photos={photoEntries.map((p, idx) => ({
+                      id: `${collage.id}-${idx}-${p.mediaKey}`,
+                      mediaKey: p.mediaKey,
+                      dateLabel: p.dateLabel,
+                    }))}
+                    categories={categories}
+                    activitiesCount={collage.activities_count}
+                    isExporting={exportingId === collage.id}
+                    onExportPng={() => onExportWeekly(collage)}
+                  />
+                </div>
+              )
+            })}
+          </div>
+        )
+      ) : isMonthlyLoading ? (
         <GlassPanel
           radius={26}
           padding="md"
           className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
         >
-          Cargando collages semanales...
+          Cargando álbum mensual...
         </GlassPanel>
-      ) : collages.length === 0 ? (
-        <GlassPanel radius={26} padding="md" className="text-center space-y-1">
-          <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
-            Tu álbum semanal te espera
-          </p>
-          <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/80">
-            Al revelar retos de la semana, aquí podrás generar su collage 9:16 listo para guardar o
-            compartir.
-          </p>
-        </GlassPanel>
-      ) : (
+      ) : activeMonthlyEntry ? (
         <div className="space-y-3">
-          {collages.map((collage) => {
-            const rangeLabel = formatWeekRangeLabel(
-              collage.week_start_date,
-              collage.week_end_date
+          {/* Tira horizontal de pills de meses (1 solo mural montado a la vez) */}
+          <div
+            role="tablist"
+            aria-label="Meses del mural"
+            className="flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {monthlyEntries.map((entry) => {
+              const stamp = formatMonthStampParts(entry.monthKey)
+              const isSelected = entry.monthKey === activeMonthlyEntry.monthKey
+              return (
+                <button
+                  key={entry.monthKey}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedMonthKey(entry.monthKey)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-ui-soft border transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-[var(--brand-blush)]/95 text-[var(--brand-magenta)] border-[var(--brand-magenta)]/30 font-semibold shadow-2xs'
+                      : 'bg-white/60 text-[var(--brand-text-muted)] border-white/85 hover:bg-white/85 hover:text-[var(--brand-text)]'
+                  }`}
+                >
+                  <span>
+                    {stamp.monthShort} {stamp.year}
+                  </span>
+                  {!entry.isUnlocked && (
+                    <span className="text-[9px] font-semibold opacity-80">· En progreso</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          {(() => {
+            const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
+            const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
+
+            if (!activeMonthlyEntry.isUnlocked) {
+              const lockedCollage = activeMonthlyEntry.collage
+              const inProgressPhotos = (lockedCollage?.photos ?? []).slice(0, 12).map((p, idx) => ({
+                id: `${lockedCollage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
+                mediaKey: p.media_key,
+                dateLabel: formatShortDateLabel(p.logical_date),
+              }))
+
+              return (
+                <MonthlyYopeWall
+                  key={activeMonthlyEntry.monthKey}
+                  monthTitle={monthLabel}
+                  stampTop={stamp.monthShort}
+                  stampBottom={stamp.year}
+                  photos={inProgressPhotos}
+                  categories={[]}
+                  activitiesCount={lockedCollage?.activities_count ?? 0}
+                  photosCount={lockedCollage?.photos_count ?? inProgressPhotos.length}
+                  isUnlocked={false}
+                  lockInfo={activeMonthlyEntry.lockInfo}
+                />
+              )
+            }
+
+            const collage = activeMonthlyEntry.collage
+            const categories = extractStickerCategories(
+              collage.highlights,
+              collage.top_categories,
+              5
             )
-            const isRendered = collage.status === 'rendered' && Boolean(collage.media_key)
-            const isSharingThis = sharingId === collage.id
 
             return (
-              <GlassPanel
+              <MonthlyYopeWall
                 key={collage.id}
-                as="article"
-                radius={28}
-                padding="md"
-                className="space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="font-brand-tagline text-[15px] font-bold text-[var(--brand-text)]">
-                      Semana {rangeLabel}
-                    </p>
-                    <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/80">
-                      {collage.activities_count}{' '}
-                      {collage.activities_count === 1
-                        ? 'recuerdo revelado'
-                        : 'recuerdos revelados'}
-                    </p>
-                  </div>
-                  <span
-                    className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border ${
-                      isRendered
-                        ? 'bg-emerald-50/85 text-emerald-700 border-emerald-200/80'
-                        : 'bg-[var(--brand-blush)]/85 text-[var(--brand-magenta)] border-white/85'
-                    }`}
-                  >
-                    {isRendered ? 'Guardado' : 'Listo para crear'}
-                  </span>
-                </div>
-
-                {isRendered && collage.media_key ? (
-                  <div className="space-y-3">
-                    <div className="max-w-[260px] mx-auto">
-                      <PrivateMediaImage
-                        mediaKey={collage.media_key}
-                        alt={`Collage semanal ${rangeLabel}`}
-                        className="w-full aspect-[9/16] object-cover"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <ChromeButton
-                        size="sm"
-                        fullWidth={false}
-                        className="flex-1"
-                        loading={isSharingThis}
-                        disabled={isRendering}
-                        onClick={() => void onShare(collage)}
-                        icon={<Share2 className="w-3.5 h-3.5 shrink-0" />}
-                      >
-                        Compartir / Guardar
-                      </ChromeButton>
-
-                      <CrystalPillButton
-                        variant="compact"
-                        disabled={isRendering || isSharingThis}
-                        onClick={() => void onGenerate(collage, selectedTheme)}
-                        title="Regenerar collage con el tema seleccionado"
-                        icon={<RefreshCw className={`w-3.5 h-3.5 ${isRendering ? 'animate-spin' : ''}`} />}
-                      >
-                        Actualizar
-                      </CrystalPillButton>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-[var(--brand-pink)]/50 bg-white/55 backdrop-blur-xs p-4 space-y-3 text-center">
-                    <div className="space-y-1">
-                      <p className="font-brand-tagline text-xs font-bold text-[var(--brand-text)]">
-                        ¡Su resumen semanal está listo!
-                      </p>
-                      <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
-                        Compilaremos sus fotos y mejores frases en una tarjeta 9:16 privada.
-                      </p>
-                    </div>
-                    <ChromeButton
-                      size="sm"
-                      fullWidth={false}
-                      loading={isRendering}
-                      onClick={() => void onGenerate(collage, selectedTheme)}
-                      icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
-                    >
-                      {isRendering ? 'Creando collage HD...' : 'Generar collage 9:16'}
-                    </ChromeButton>
-                  </div>
-                )}
-              </GlassPanel>
+                monthTitle={monthLabel}
+                stampTop={stamp.monthShort}
+                stampBottom={stamp.year}
+                photos={collage.photos.slice(0, 12).map((p, idx) => ({
+                  id: `${collage.id}-${idx}-${p.media_key}`,
+                  mediaKey: p.media_key,
+                  dateLabel: formatShortDateLabel(p.logical_date),
+                }))}
+                categories={categories}
+                activitiesCount={collage.activities_count}
+                photosCount={collage.photos_count}
+                isUnlocked={true}
+                isExporting={exportingId === collage.id}
+                onExportPng={(layoutPrefs) =>
+                  onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
+                }
+              />
             )
-          })}
+          })()}
         </div>
+      ) : (
+        <GlassPanel radius={26} padding="md" className="text-center space-y-1.5">
+          <Calendar className="w-5 h-5 text-[var(--brand-magenta)] mx-auto opacity-80" />
+          <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
+            Tu mural mensual te espera
+          </p>
+          <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/80">
+            Al revelar fotos durante el mes, aquí aparecerá su mural tipo Yope listo para compartir.
+          </p>
+        </GlassPanel>
       )}
 
       {feedbackMessage && (
@@ -206,65 +326,92 @@ export function MomentsGalleryView({
 }
 
 export function MomentsGallery() {
-  const { collages, isLoading, renderCollage, isRendering, renderError } = useWeeklyCollages()
-  const [sharingId, setSharingId] = useState<string | null>(null)
+  const { user } = useAuth()
+  const { partner } = useCouple()
+  const { collages, isLoading } = useWeeklyCollages()
+  const {
+    collages: monthlyCollages,
+    currentMonthLock,
+    isLoading: isMonthlyLoading,
+  } = useMonthlyCollages()
+
+  const [exportingId, setExportingId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
-  const [shareError, setShareError] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
 
-  const handleGenerate = async (collage: WeeklyCollageItem, theme: CollageTheme) => {
+  const handleExportWeekly = async (collage: WeeklyCollageItem) => {
+    setExportingId(collage.id)
     setFeedback(null)
-    setShareError(null)
-    await renderCollage({ collage, theme })
-    setFeedback('Collage guardado en Nuestros Momentos ❤️')
-  }
-
-  const handleShare = async (collage: WeeklyCollageItem) => {
-    if (!collage.media_key) return
-    setSharingId(collage.id)
-    setFeedback(null)
-    setShareError(null)
+    setExportError(null)
 
     try {
-      const { view_url } = await mediaApi.requestViewUrl(collage.media_key)
-      const isSameOrigin =
-        typeof window !== 'undefined' && view_url.startsWith(window.location.origin)
-      const res = await fetch(view_url, {
-        credentials: isSameOrigin ? 'include' : 'omit',
+      const blob = await renderWeeklyCollageCanvas(collage, {
+        myName: user?.displayName,
+        partnerName: partner?.display_name,
       })
-      if (!res.ok) {
-        throw new Error('No se pudo descargar el collage para compartir')
-      }
-      const blob = await res.blob()
       const outcome = await shareOrDownloadCollageImage({
         blob,
         filename: `lazus-semana-${collage.week_start_date}.png`,
+        title: 'Nuestro Álbum Semanal · LazUs',
+        text: 'Nuestras Polaroids de la semana ❤️',
       })
-
       if (outcome === 'shared') {
-        setFeedback('Collage compartido ✨')
+        setFeedback('PNG compartido ✨')
       } else if (outcome === 'downloaded') {
-        setFeedback('Collage descargado en tu dispositivo')
+        setFeedback('PNG descargado en tu dispositivo')
       }
     } catch (err) {
-      setShareError(err instanceof Error ? err.message : 'Error al compartir el collage')
+      setExportError(err instanceof Error ? err.message : 'Error al exportar el PNG')
     } finally {
-      setSharingId(null)
+      setExportingId(null)
     }
   }
 
-  const combinedError =
-    shareError || (renderError instanceof Error ? renderError.message : null)
+  const handleExportMonthly = async (
+    collage: MonthlyCollageItem,
+    layoutPrefs?: MonthlyWallLayoutPrefs
+  ) => {
+    setExportingId(collage.id)
+    setFeedback(null)
+    setExportError(null)
+
+    try {
+      const label = formatMonthLabel(collage.month_key)
+      const blob = await renderMonthlyCollageCanvas(collage, {
+        myName: user?.displayName,
+        partnerName: partner?.display_name,
+        layoutPrefs,
+      })
+      const outcome = await shareOrDownloadCollageImage({
+        blob,
+        filename: `lazus-mes-${collage.month_key}.png`,
+        title: `Nuestro Mural de ${label} · LazUs`,
+        text: `Nuestro mural de ${label} ❤️`,
+      })
+      if (outcome === 'shared') {
+        setFeedback('PNG mensual compartido ✨')
+      } else if (outcome === 'downloaded') {
+        setFeedback('PNG mensual descargado en tu dispositivo')
+      }
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Error al exportar el PNG mensual')
+    } finally {
+      setExportingId(null)
+    }
+  }
 
   return (
     <MomentsGalleryView
       collages={collages}
       isLoading={isLoading}
-      isRendering={isRendering}
-      onGenerate={handleGenerate}
-      onShare={handleShare}
-      sharingId={sharingId}
+      onExportWeekly={handleExportWeekly}
+      monthlyCollages={monthlyCollages}
+      currentMonthLock={currentMonthLock}
+      isMonthlyLoading={isMonthlyLoading}
+      onExportMonthly={handleExportMonthly}
+      exportingId={exportingId}
       feedbackMessage={feedback}
-      errorMessage={combinedError}
+      errorMessage={exportError}
     />
   )
 }

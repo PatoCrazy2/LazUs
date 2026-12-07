@@ -124,6 +124,39 @@ mediaRouter.post(
   }
 )
 
+// 5. GET /api/media/collages/monthly — Lista collages mensuales + estado de desbloqueo del mes actual
+mediaRouter.get('/collages/monthly', authMiddleware, async (c) => {
+  const user = c.get('user')
+  const service = getMediaService(c)
+
+  try {
+    const result = await service.listMonthlyCollages(user.id)
+    return c.json(result, 200)
+  } catch (error) {
+    return mapMediaError(c, error)
+  }
+})
+
+// 6. POST /api/media/collages/monthly/:id/render — Sella el media_key del collage mensual 1080x1920 en R2
+mediaRouter.post(
+  '/collages/monthly/:id/render',
+  authMiddleware,
+  zValidator('json', SaveRenderedCollageInputSchema),
+  async (c) => {
+    const user = c.get('user')
+    const collageId = c.req.param('id') || ''
+    const input = c.req.valid('json')
+    const service = getMediaService(c)
+
+    try {
+      const result = await service.saveRenderedMonthlyCollage(user.id, collageId, input)
+      return c.json(result, 200)
+    } catch (error) {
+      return mapMediaError(c, error)
+    }
+  }
+)
+
 // 5. Fallback exclusivo de desarrollo/test cuando aún no hay credenciales R2 configuradas
 mediaRouter.put('/dev-object', async (c) => {
   if (!isDevOrTestEnvironment(c.env)) {

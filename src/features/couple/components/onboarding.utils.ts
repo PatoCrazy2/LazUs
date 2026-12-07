@@ -18,3 +18,15 @@ export function extractFirstName(displayName?: string | null): string {
 export function resolveInitialOnboardingStep(myTagsCount: number): 'step_bracelet' | 'step_partner' {
   return myTagsCount > 0 ? 'step_partner' : 'step_bracelet'
 }
+
+/**
+ * Respaldo inteligente para pulseras grabadas con /link/:identifier:
+ * si la pulsera ya es propia ('owned_by_me') y el usuario ya tiene pareja activa,
+ * redirige al flujo diario /tap/:tagId (actividad / pulso / revelar).
+ */
+export function shouldRedirectOwnedLinkToTap(
+  tagState?: string | null,
+  hasPartner?: boolean
+): boolean {
+  return tagState === 'owned_by_me' && Boolean(hasPartner)
+}

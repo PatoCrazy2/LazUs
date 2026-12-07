@@ -6,6 +6,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  server: {
+    allowedHosts: ['.trycloudflare.com', '.ngrok-free.app', '.ngrok-free.dev', '.ngrok.io'],
+  },
   plugins: [
     cloudflare(),
     react(),
@@ -15,6 +18,10 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       registerType: 'autoUpdate',
+      devOptions: {
+        enabled: true,
+        type: 'module',
+      },
       includeAssets: [
         'favicon-32x32.png',
         'favicon-16x16.png',
@@ -24,6 +31,8 @@ export default defineConfig({
       ],
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
+        // No precachear runtimes ONNX/WASM al instalar la PWA; se cargan bajo demanda en el Mural Mensual
+        globIgnores: ['**/ort*'],
       },
       manifest: {
         name: 'LazUs — Para Parejas',

@@ -61,6 +61,27 @@ export interface LocalPendingMedia {
   createdAt: number
 }
 
+export type LocalCutoutMode = 'silhouette' | 'organic_fallback'
+
+export interface LocalCutoutEdgeTouch {
+  top: boolean
+  right: boolean
+  bottom: boolean
+  left: boolean
+}
+
+export interface LocalSubjectCutout {
+  mediaKey: string
+  blob: Blob
+  fullBlob?: Blob
+  mode: LocalCutoutMode
+  width: number
+  height: number
+  coverage?: number
+  touchesEdges?: LocalCutoutEdgeTouch
+  createdAt: number
+}
+
 export interface LocalOutboxItem {
   id: string; // UUID local
   client_mutation_id: string; // UUIDv4 para idempotencia en PostgreSQL
@@ -80,6 +101,7 @@ export const db = new Dexie('LazUsLocalDB') as Dexie & {
   activities: EntityTable<LocalActivity, 'id'>
   outbox: EntityTable<LocalOutboxItem, 'id'>
   pending_media: EntityTable<LocalPendingMedia, 'id'>
+  subject_cutouts: EntityTable<LocalSubjectCutout, 'mediaKey'>
 }
 
 db.version(1).stores({
@@ -97,6 +119,57 @@ db.version(2).stores({
   pending_media: 'id, createdAt',
 })
 
+db.version(3).stores({
+  profile: 'id, email',
+  couple: 'id',
+  activities: 'id, logicalDate, status',
+  outbox: 'id, client_mutation_id, status, next_retry_at',
+  pending_media: 'id, createdAt',
+  subject_cutouts: 'mediaKey, createdAt',
+})
+
+// v4: invalida recortes previos con contorno/óvalo para regenerar con limpieza alfa y capa base rectangular
+db.version(4)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
+// v5: añade fullBlob compacto + touchesEdges para composición Yope de 2 capas y alternancia instantánea
+db.version(5)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
+// v6: guarda densidad alfa (`coverage`) para priorizar siluetas compactas en la capa frontal
+db.version(6)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
 // Purgar todos los datos locales vinculados a la sesión anterior al cerrar o cambiar de cuenta
 export async function clearLocalSessionData(): Promise<void> {
   await Promise.all([
@@ -105,6 +178,7 @@ export async function clearLocalSessionData(): Promise<void> {
     db.activities.clear(),
     db.outbox.clear(),
     db.pending_media.clear(),
+    db.subject_cutouts.clear(),
   ])
 }
 

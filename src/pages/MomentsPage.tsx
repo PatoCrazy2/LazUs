@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { BookHeart, Images } from 'lucide-react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { ChromeButton, GlassPanel } from '../components/ui'
-import { ActivityHistoryList } from '../features/activities/components'
+import { MomentsCalendar } from '../features/activities/components'
 import { useCouple } from '../features/couple/hooks/useCouple'
 import { MomentsGallery } from '../features/media'
 import type { MomentsTab } from '../router'
@@ -33,7 +33,8 @@ export function MomentsPage() {
               Sus recuerdos vivirán aquí
             </h1>
             <p className="font-ui-soft text-sm leading-relaxed text-[var(--brand-text-muted)]/85">
-              Vincula a tu pareja para empezar a guardar sus retos revelados y collages semanales.
+              Vincula a tu pareja para empezar a guardar sus retos revelados y su álbum semanal y
+              mensual.
             </p>
           </div>
           <ChromeButton onClick={openPairingModal}>Vincular pareja ahora</ChromeButton>
@@ -45,7 +46,7 @@ export function MomentsPage() {
   return (
     <div className="w-full space-y-5 text-left">
       <div className="space-y-3">
-        <h1 className="font-brand-tagline text-[22px] font-bold tracking-[-0.02em] text-[var(--brand-text)] px-1">
+        <h1 className="font-brand-tagline text-[24px] font-bold tracking-[-0.02em] leading-tight text-[var(--brand-text)] px-1">
           Momentos
         </h1>
 
@@ -83,12 +84,12 @@ export function MomentsPage() {
             )}
           >
             <Images className="w-3.5 h-3.5" />
-            <span>Álbum semanal</span>
+            <span>Álbum</span>
           </button>
         </div>
       </div>
 
-      {activeTab === 'history' ? <ActivityHistoryList /> : <MomentsGallery />}
+      {activeTab === 'history' ? <MomentsCalendar /> : <MomentsGallery />}
     </div>
   )
 }

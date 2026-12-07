@@ -10,8 +10,8 @@ import { useEffect, useMemo, useState } from 'react'
 import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
 import {
   AppShellContext,
-  AppTopBar,
   FloatingBottomNav,
+  PwaUpdateToast,
   type AppNavTab,
 } from './components/layout'
 import { LiquidSilkBackdropHost, LiquidSilkBackground } from './components/ui'
@@ -25,7 +25,6 @@ import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCou
 import { PushSettingsModal } from './features/notifications'
 import { AffectionHeartOverlay } from './features/realtime/components/AffectionHeartOverlay'
 import { CouplePairedCelebrationOverlay } from './features/realtime/components/CouplePairedCelebrationOverlay'
-import { PartnerPresenceBadge } from './features/realtime/components/PartnerPresenceBadge'
 import { useCoupleRealtime } from './features/realtime/hooks/useCoupleRealtime'
 import { RealtimeProvider } from './features/realtime/RealtimeProvider'
 import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
@@ -147,7 +146,7 @@ function PairedAppShellContent({
   setIsPairingModalOpen,
 }: PairedAppShellContentProps) {
   const { partner } = useCouple()
-  const { isPartnerOnline, affectionPulse } = useCoupleRealtime()
+  const { affectionPulse } = useCoupleRealtime()
   const { sendAffection, isSending: isSendingAffection } = useSendAffection()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
@@ -220,14 +219,7 @@ function PairedAppShellContent({
         {/* Top Banner if email is not yet verified */}
         <UnverifiedEmailBanner />
 
-        <AppTopBar
-          partnerName={partner?.display_name}
-          presenceSlot={partner ? <PartnerPresenceBadge isOnline={isPartnerOnline} /> : null}
-          onPartnerClick={() => handleSelectTab('us')}
-          onOpenPairing={() => setIsPairingModalOpen(true)}
-        />
-
-        <main className="relative z-10 flex flex-col items-center px-5 pt-4 pb-28 max-w-md mx-auto w-full flex-1">
+        <main className="relative z-10 flex flex-col items-center px-5 pt-[calc(env(safe-area-inset-top,0px)+18px)] pb-[calc(7rem+env(safe-area-inset-bottom,0px))] max-w-md mx-auto w-full flex-1">
           <div className={activeTab === 'today' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
             <TodayPage />
           </div>
@@ -337,6 +329,7 @@ export default function App() {
           <AppRouter />
           <AuthBurstHost />
           <GlobalPairingCelebrationHost />
+          <PwaUpdateToast />
         </LiquidSilkBackdropHost>
       </RealtimeProvider>
     </QueryClientProvider>

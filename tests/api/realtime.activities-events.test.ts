@@ -92,7 +92,12 @@ async function createPairedCouple(prefix: string) {
   return { userA, userB, coupleId: pairData.couple_id }
 }
 
-function buildValidSubmissionBody(activity: any, clientMutationId: string, secretTag: string) {
+function buildValidSubmissionBody(
+  activity: any,
+  coupleId: string,
+  clientMutationId: string,
+  secretTag: string
+) {
   switch (activity.response_type) {
     case 'choice':
       return {
@@ -138,6 +143,31 @@ function buildValidSubmissionBody(activity: any, clientMutationId: string, secre
           },
         },
       }
+    case 'photo_only':
+      return {
+        client_mutation_id: clientMutationId,
+        activity_id: activity.id,
+        media_key: `couples/${coupleId}/photo/${secretTag}.webp`,
+        payload: {
+          type: 'photo',
+          width: 1080,
+          height: 1350,
+          mime_type: 'image/webp',
+        },
+      }
+    case 'both':
+      return {
+        client_mutation_id: clientMutationId,
+        activity_id: activity.id,
+        content: `Texto secreto ${secretTag}`,
+        media_key: `couples/${coupleId}/photo/${secretTag}.webp`,
+        payload: {
+          type: 'photo',
+          width: 1080,
+          height: 1350,
+          mime_type: 'image/webp',
+        },
+      }
     default:
       return {
         client_mutation_id: clientMutationId,
@@ -171,7 +201,7 @@ describe('Realtime Domain Emitters - Fase 2 (Activities & Affection Zero-Leak)',
 
     // 1. A responde -> partner_submission_completed (solo a B, Zero-Leak)
     const mutationIdA = crypto.randomUUID()
-    const bodyA = buildValidSubmissionBody(activity, mutationIdA, 'SUPER-SECRETO-A')
+    const bodyA = buildValidSubmissionBody(activity, coupleId, mutationIdA, 'SUPER-SECRETO-A')
     const submitResA = await app.request(
       `/api/activities/${activity.id}/submissions`,
       {
@@ -211,7 +241,7 @@ describe('Realtime Domain Emitters - Fase 2 (Activities & Affection Zero-Leak)',
 
     // 3. B responde -> activity_ready_to_reveal para ambos (Zero-Leak)
     const mutationIdB = crypto.randomUUID()
-    const bodyB = buildValidSubmissionBody(activity, mutationIdB, 'SUPER-SECRETO-B')
+    const bodyB = buildValidSubmissionBody(activity, coupleId, mutationIdB, 'SUPER-SECRETO-B')
     const submitResB = await app.request(
       `/api/activities/${activity.id}/submissions`,
       {
@@ -231,7 +261,7 @@ describe('Realtime Domain Emitters - Fase 2 (Activities & Affection Zero-Leak)',
   })
 
   it('2. Un fallo en el Durable Object nunca rompe la transacción confirmada de PostgreSQL', async () => {
-    const { userA } = await createPairedCouple('rt-resilience')
+    const { userA, coupleId } = await createPairedCouple('rt-resilience')
     const { namespace } = createFakeCoupleRoomNamespace({ failOnFetch: true })
     const envWithFailingDo = { ...baseEnv, COUPLE_ROOM: namespace }
 
@@ -247,7 +277,9 @@ describe('Realtime Domain Emitters - Fase 2 (Activities & Affection Zero-Leak)',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
-        body: JSON.stringify(buildValidSubmissionBody(activity, crypto.randomUUID(), 'RESILIENTE')),
+        body: JSON.stringify(
+          buildValidSubmissionBody(activity, coupleId, crypto.randomUUID(), 'RESILIENTE')
+        ),
       },
       envWithFailingDo
     )

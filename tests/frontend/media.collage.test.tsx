@@ -1,15 +1,24 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { WeeklyCollageItem } from '../../shared'
+import type { MonthlyCollageItem, MonthlyCollageLockInfo, WeeklyCollageItem } from '../../shared'
 import {
   MomentsGalleryView,
+  MonthlyYopeWall,
+  computeMonthlyYopeSlots,
+  computeMonthlyYopeWallSlots,
+  extractFeaturedMusicHighlight,
+  extractStickerCategories,
+  extractWeeklyPhotoEntries,
+  formatMonthLabel,
+  formatMonthStampParts,
   formatWeekRangeLabel,
   getSignedMediaQueryKey,
+  planMonthlyYopeComposition,
   shareOrDownloadCollageImage,
 } from '../../src/features/media'
 
-describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', () => {
+describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -57,7 +66,7 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
     expect(result).toBe('cancelled')
   })
 
-  it('renderiza MomentsGalleryView en estado vacío, ready y rendered con botón de compartir', () => {
+  it('renderiza MomentsGalleryView en vivo con Polaroids, sello de fecha y sin textos de respuestas', () => {
     const queryClient = new QueryClient()
     const noop = async () => undefined
 
@@ -66,10 +75,8 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
         <MomentsGalleryView
           collages={[]}
           isLoading={false}
-          isRendering={false}
-          onGenerate={noop}
-          onShare={noop}
-          sharingId={null}
+          onExportWeekly={noop}
+          exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
@@ -78,66 +85,384 @@ describe('Fase 5: Collage Semanal 9:16 ("Nuestros Momentos") y Web Share API', (
     expect(emptyHtml).toContain('Nuestros Momentos')
     expect(emptyHtml).toContain('Tu álbum semanal te espera')
 
-    const readyCollage: WeeklyCollageItem = {
+    const photoKey = 'couples/c1/photo/polaroid-1.webp'
+    queryClient.setQueryData(
+      getSignedMediaQueryKey(photoKey),
+      'https://acc.r2.cloudflarestorage.com/lazus-media/couples/c1/photo/polaroid-1.webp?sig=ok'
+    )
+
+    const weeklyCollage: WeeklyCollageItem = {
       id: '11111111-1111-4111-8111-111111111111',
       couple_id: '22222222-2222-4222-8222-222222222222',
       week_start_date: '2026-11-23',
       week_end_date: '2026-11-29',
       status: 'ready',
       media_key: null,
-      highlights: [],
+      highlights: [
+        {
+          activity_id: '33333333-3333-4333-8333-333333333333',
+          logical_date: '2026-11-25',
+          prompt: 'Prompt secreto que no debe mostrarse',
+          category: 'memories',
+          response_type: 'both',
+          my_content: 'Texto que no debe aparecer en el álbum',
+          my_media_key: photoKey,
+          my_name: 'Sofía',
+        },
+      ],
       activities_count: 4,
       rendered_at: null,
       created_at: '2026-11-26T19:00:00.000Z',
     }
 
-    const readyHtml = renderToStaticMarkup(
+    const liveHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MomentsGalleryView
-          collages={[readyCollage]}
+          collages={[weeklyCollage]}
           isLoading={false}
-          isRendering={false}
-          onGenerate={noop}
-          onShare={noop}
-          sharingId={null}
+          onExportWeekly={noop}
+          exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
       </QueryClientProvider>
     )
-    expect(readyHtml).toContain('Listo para crear')
-    expect(readyHtml).toContain('Generar collage 9:16')
-    expect(readyHtml).toContain('4 recuerdos revelados')
 
-    const renderedKey = 'couples/c1/collage/week-1.png'
-    queryClient.setQueryData(
-      getSignedMediaQueryKey(renderedKey),
-      'https://acc.r2.cloudflarestorage.com/lazus-media/couples/c1/collage/week-1.png?sig=ok'
-    )
+    expect(liveHtml).toContain('4 recuerdos revelados')
+    expect(liveHtml).toContain('SEMANA')
+    expect(liveHtml).toContain('polaroid-1.webp')
+    expect(liveHtml).toContain('Toca las fotos para descargarlas en PNG con stickers')
+    expect(liveHtml).not.toContain('Prompt secreto que no debe mostrarse')
+    expect(liveHtml).not.toContain('Texto que no debe aparecer en el álbum')
+  })
 
-    const renderedHtml = renderToStaticMarkup(
+  it('calcula slots tipo Yope para 1 a 12 fotos y extrae música, fotos y categorías de stickers', () => {
+    expect(computeMonthlyYopeSlots(0)).toHaveLength(0)
+    expect(computeMonthlyYopeSlots(1)).toHaveLength(1)
+    expect(computeMonthlyYopeSlots(5)).toHaveLength(5)
+    expect(computeMonthlyYopeSlots(9)).toHaveLength(9)
+    expect(computeMonthlyYopeSlots(12)).toHaveLength(12)
+    expect(computeMonthlyYopeSlots(18)).toHaveLength(12)
+
+    expect(formatMonthLabel('2026-12')).toContain('2026')
+    const stamp = formatMonthStampParts('2026-12')
+    expect(stamp.year).toBe('2026')
+    expect(stamp.monthShort.length).toBeGreaterThanOrEqual(3)
+
+    const mockWeekly: WeeklyCollageItem = {
+      id: '11111111-1111-4111-8111-111111111111',
+      couple_id: '22222222-2222-4222-8222-222222222222',
+      week_start_date: '2026-12-01',
+      week_end_date: '2026-12-07',
+      status: 'ready',
+      media_key: null,
+      activities_count: 2,
+      rendered_at: null,
+      created_at: '2026-12-06T12:00:00.000Z',
+      highlights: [
+        {
+          activity_id: '33333333-3333-4333-8333-333333333333',
+          logical_date: '2026-12-03',
+          prompt: 'Foto del día',
+          category: 'memories',
+          response_type: 'both',
+          my_media_key: 'couples/c1/photo/a.webp',
+          partner_media_key: 'couples/c1/photo/b.webp',
+          my_name: 'Ana',
+          partner_name: 'Luis',
+        },
+        {
+          activity_id: '44444444-4444-4444-8444-444444444444',
+          logical_date: '2026-12-04',
+          prompt: 'Canción de hoy',
+          category: 'music',
+          response_type: 'music',
+          my_music_track: {
+            title: 'Golden Hour',
+            artist: 'JVKE',
+            artwork_url: 'https://example.com/art.jpg',
+          },
+          my_name: 'Ana',
+        },
+      ],
+    }
+
+    const photos = extractWeeklyPhotoEntries(mockWeekly)
+    expect(photos).toHaveLength(2)
+    expect(photos[0]!.ownerName).toBe('Ana')
+
+    const music = extractFeaturedMusicHighlight(mockWeekly.highlights)
+    expect(music?.track.title).toBe('Golden Hour')
+    expect(music?.ownerName).toBe('Ana')
+
+    const categories = extractStickerCategories(mockWeekly.highlights)
+    expect(categories).toEqual(['memories', 'music'])
+  })
+
+  it('renderiza MomentsGalleryView en pestaña Mensual con estado bloqueado y desbloqueado en vivo', () => {
+    const queryClient = new QueryClient()
+    const noop = async () => undefined
+
+    const lockInfo: MonthlyCollageLockInfo = {
+      month_key: '2026-12',
+      is_unlocked: false,
+      days_remaining: 23,
+      unlocks_on: '2026-12-29',
+      current_day: 6,
+      days_in_month: 31,
+    }
+
+    const lockedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MomentsGalleryView
-          collages={[
-            {
-              ...readyCollage,
-              status: 'rendered',
-              media_key: renderedKey,
-              rendered_at: '2026-11-26T19:10:00.000Z',
-            },
-          ]}
+          collages={[]}
           isLoading={false}
-          isRendering={false}
-          onGenerate={noop}
-          onShare={noop}
-          sharingId={null}
+          onExportWeekly={noop}
+          monthlyCollages={[]}
+          currentMonthLock={lockInfo}
+          initialPeriod="monthly"
+          exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
       </QueryClientProvider>
     )
-    expect(renderedHtml).toContain('Guardado')
-    expect(renderedHtml).toContain('Compartir / Guardar')
-    expect(renderedHtml).toContain('week-1.png')
+    expect(lockedHtml).toContain('Faltan 23 días para desbloquear tu póster final y descargarlo')
+    expect(lockedHtml).toContain('Día 6 de 31')
+    expect(lockedHtml).toContain('data-yope-state="in-progress"')
+    expect(lockedHtml).not.toContain('Descargar / Compartir PNG 9:16')
+
+    const unlockedMonthly: MonthlyCollageItem = {
+      id: '55555555-5555-4555-8555-555555555555',
+      couple_id: '22222222-2222-4222-8222-222222222222',
+      month_key: '2026-11',
+      month_start_date: '2026-11-01',
+      month_end_date: '2026-11-30',
+      status: 'ready',
+      media_key: null,
+      highlights: [],
+      photos: [],
+      activities_count: 14,
+      photos_count: 8,
+      top_categories: [{ category: 'romance', count: 5 }],
+      is_unlocked: true,
+      rendered_at: null,
+      created_at: '2026-11-30T18:00:00.000Z',
+    }
+
+    const unlockedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MomentsGalleryView
+          collages={[]}
+          isLoading={false}
+          onExportWeekly={noop}
+          monthlyCollages={[unlockedMonthly]}
+          currentMonthLock={{ ...lockInfo, is_unlocked: true, days_remaining: 0 }}
+          onExportMonthly={noop}
+          initialPeriod="monthly"
+          exportingId={null}
+          feedbackMessage={null}
+          errorMessage={null}
+        />
+      </QueryClientProvider>
+    )
+    expect(unlockedHtml).toContain('14 recuerdos · 8 fotos')
+    expect(unlockedHtml).toContain('2026')
+    expect(unlockedHtml).toContain('data-yope-state="unlocked"')
+    expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
+
+    // Con mes actual bloqueado + mes pasado desbloqueado: muestra pills de ambos meses pero solo 1 mural a la vez
+    const combinedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MomentsGalleryView
+          collages={[]}
+          isLoading={false}
+          onExportWeekly={noop}
+          monthlyCollages={[unlockedMonthly]}
+          currentMonthLock={lockInfo}
+          onExportMonthly={noop}
+          initialPeriod="monthly"
+          exportingId={null}
+          feedbackMessage={null}
+          errorMessage={null}
+        />
+      </QueryClientProvider>
+    )
+    expect(combinedHtml).toContain('DIC 2026')
+    expect(combinedHtml).toContain('NOV 2026')
+    expect(combinedHtml.match(/data-yope-wall="true"/g)).toHaveLength(1)
+  })
+
+  it('renderiza MonthlyYopeWall en construcción desde el día 1 y desbloquea detalles finales al cierre del mes', () => {
+    const queryClient = new QueryClient()
+    const noop = async () => undefined
+
+    const wallSlots = computeMonthlyYopeWallSlots(12)
+    expect(wallSlots).toHaveLength(12)
+    expect(wallSlots.every((s) => s.cxPct >= 0 && s.cxPct <= 100)).toBe(true)
+
+    const photos = [
+      { id: 'p1', mediaKey: 'couples/c1/photo/yope-1.webp', dateLabel: '3 dic' },
+      { id: 'p2', mediaKey: 'couples/c1/photo/yope-2.webp', dateLabel: '6 dic' },
+    ]
+
+    const inProgressHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={photos}
+          categories={['memories', 'romance']}
+          activitiesCount={4}
+          photosCount={2}
+          isUnlocked={false}
+          lockInfo={{
+            month_key: '2026-12',
+            is_unlocked: false,
+            days_remaining: 20,
+            unlocks_on: '2026-12-29',
+            current_day: 9,
+            days_in_month: 31,
+          }}
+          onExportPng={noop}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(inProgressHtml).toContain('data-yope-state="in-progress"')
+    expect(inProgressHtml).toContain('data-cutout-tile="true"')
+    expect(inProgressHtml).toContain('Faltan 20 días para desbloquear tu póster final y descargarlo')
+    expect(inProgressHtml).not.toContain('Póster listo')
+    expect(inProgressHtml).not.toContain('Descargar / Compartir PNG 9:16')
+
+    const unlockedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={photos}
+          categories={['memories', 'romance']}
+          activitiesCount={12}
+          photosCount={2}
+          isUnlocked={true}
+          onExportPng={noop}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(unlockedHtml).toContain('data-yope-state="unlocked"')
+    expect(unlockedHtml).toContain('data-cutout-tile="true"')
+    expect(unlockedHtml).toContain('Póster listo')
+    expect(unlockedHtml).toContain('DIC')
+    expect(unlockedHtml).toContain('2026')
+    expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
+    expect(unlockedHtml).toContain('Reordenar')
+    expect(unlockedHtml).not.toContain('Faltan')
+  })
+
+  it('planMonthlyYopeComposition garantiza tapiz base 100%, Painter Algorithm anti-caras, anclaje de bordes y overrides', () => {
+    const items = Array.from({ length: 11 }, (_, i) => ({
+      id: `item-${i}`,
+      mediaKey: `couples/c1/photo/p-${i}.jpg`,
+      hasSilhouette: i >= 2, // 2 paisajes (0, 1) + 9 siluetas
+      touchesEdges:
+        i === 3
+          ? { top: false, right: true, bottom: false, left: false }
+          : i === 4
+            ? { top: false, right: false, bottom: true, left: false }
+            : { top: false, right: false, bottom: false, left: false },
+    }))
+
+    const planned = planMonthlyYopeComposition(items, { shuffleSeed: 0, modeOverrides: {} })
+    const backdrop = planned.filter((p) => p.layer === 'backdrop')
+    const foreground = planned.filter((p) => p.layer === 'foreground')
+
+    // Con 11 fotos: 6 de tapiz base (cubriendo 100%) + 5 siluetas frontales
+    expect(backdrop).toHaveLength(6)
+    expect(foreground).toHaveLength(5)
+
+    // Los paisajes (sin silueta) siempre van al tapiz base
+    expect(backdrop.some((b) => b.id === 'item-0')).toBe(true)
+    expect(backdrop.some((b) => b.id === 'item-1')).toBe(true)
+
+    // Painter's Algorithm estricto en la capa frontal: mayor cyPct => mayor zOrder (cero caras tapadas)
+    for (let i = 1; i < foreground.length; i++) {
+      expect(foreground[i]!.slot.cyPct).toBeGreaterThanOrEqual(foreground[i - 1]!.slot.cyPct)
+      expect(foreground[i]!.slot.zOrder).toBeGreaterThan(foreground[i - 1]!.slot.zOrder)
+    }
+
+    // Override manual: forzar una silueta frontal a foto completa la mueve a backdrop
+    const firstFg = foreground[0]!
+    const toggled = planMonthlyYopeComposition(items, {
+      shuffleSeed: 0,
+      modeOverrides: { [firstFg.mediaKey]: 'full' },
+    })
+    const toggledEntry = toggled.find((p) => p.mediaKey === firstFg.mediaKey)
+    expect(toggledEntry?.renderMode).toBe('full')
+    expect(toggledEntry?.layer).toBe('backdrop')
+
+    // Reordenar (shuffleSeed) varía la distribución y cambia de plantilla asimétrica
+    const shuffled = planMonthlyYopeComposition(items, { shuffleSeed: 1, modeOverrides: {} })
+    expect(shuffled.map((p) => `${p.id}:${p.layer}:${p.slot.cxPct}`)).not.toEqual(
+      planned.map((p) => `${p.id}:${p.layer}:${p.slot.cxPct}`)
+    )
+
+    // El tapiz base rompe la cuadrícula uniforme: mezcla múltiples tamaños (no todos miden igual)
+    const uniqueBackdropSizes = new Set(
+      backdrop.map((b) => `${b.slot.widthPct}x${b.slot.maxHeightPct}`)
+    )
+    expect(uniqueBackdropSizes.size).toBeGreaterThanOrEqual(4)
+
+    // positionOffsets desplaza y acota las siluetas frontales dentro de [4, 96]
+    const dragged = planMonthlyYopeComposition(items, {
+      shuffleSeed: 0,
+      modeOverrides: {},
+      positionOffsets: {
+        [firstFg.mediaKey]: { dxPct: 12.5, dyPct: -15 },
+      },
+    })
+    const draggedEntry = dragged.find((p) => p.mediaKey === firstFg.mediaKey)
+    expect(draggedEntry?.slot.cxPct).toBeCloseTo(
+      Math.max(4, Math.min(96, firstFg.slot.cxPct + 12.5)),
+      5
+    )
+    expect(draggedEntry?.slot.cyPct).toBeCloseTo(
+      Math.max(4, Math.min(96, firstFg.slot.cyPct - 15)),
+      5
+    )
+
+    // También aplica positionOffsets con <= 3 fotos (mes en progreso) y reordena zOrder tras arrastrar
+    const twoPhotos = [
+      { id: 'a', mediaKey: 'couples/c1/photo/a.jpg', hasSilhouette: true },
+      { id: 'b', mediaKey: 'couples/c1/photo/b.jpg', hasSilhouette: true },
+    ]
+    const draggedEarly = planMonthlyYopeComposition(twoPhotos, {
+      shuffleSeed: 0,
+      modeOverrides: {},
+      positionOffsets: {
+        'couples/c1/photo/a.jpg': { dxPct: 20, dyPct: 50 }, // baja por debajo de 'b'
+      },
+    })
+    const aAfter = draggedEarly.find((p) => p.id === 'a')!
+    const bAfter = draggedEarly.find((p) => p.id === 'b')!
+    expect(aAfter.slot.cyPct).toBeGreaterThan(bAfter.slot.cyPct)
+    expect(aAfter.slot.zOrder).toBeGreaterThan(bAfter.slot.zOrder)
+
+    // Siluetas cortadas arriba (`top`) o en 3+ bordes van primero al fondo;
+    // el resto (perro, manos, retratos) conservan rotación libre para el frente sin quedar bloqueadas por coverage
+    const priorityItems = [
+      { id: 'bg-landscape', mediaKey: 'k0', hasSilhouette: false },
+      { id: 'dense-top', mediaKey: 'k1', hasSilhouette: true, coverage: 0.82, touchesEdges: { top: true, right: false, bottom: true, left: false } },
+      { id: 'three-edges', mediaKey: 'k2', hasSilhouette: true, coverage: 0.76, touchesEdges: { top: false, right: true, bottom: true, left: true } },
+      { id: 'hands-heart', mediaKey: 'k3', hasSilhouette: true, coverage: 0.34, touchesEdges: { top: false, right: true, bottom: false, left: true } },
+      { id: 'puppy', mediaKey: 'k4', hasSilhouette: true, coverage: 0.74, touchesEdges: { top: false, right: false, bottom: true, left: false } },
+      { id: 'matcha', mediaKey: 'k5', hasSilhouette: true, coverage: 0.38 },
+    ]
+    const priorityPlanned = planMonthlyYopeComposition(priorityItems, { shuffleSeed: 0, modeOverrides: {} })
+    expect(priorityPlanned.find((p) => p.id === 'dense-top')?.layer).toBe('backdrop')
+    expect(priorityPlanned.find((p) => p.id === 'three-edges')?.layer).toBe('backdrop')
+    expect(priorityPlanned.find((p) => p.id === 'puppy')?.layer).toBe('foreground')
   })
 })

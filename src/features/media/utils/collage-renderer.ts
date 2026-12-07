@@ -1,10 +1,75 @@
-import type { WeeklyCollageItem } from '../../../../shared'
+import type {
+  ActivityCategory,
+  CollageMusicTrack,
+  MonthlyCollageItem,
+  WeeklyCollageHighlight,
+  WeeklyCollageItem,
+} from '../../../../shared'
+import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
 import { mediaApi } from '../api/media.api'
+import {
+  fetchPrivatePhotoBlob,
+  getOrCreateSubjectCutout,
+  type CutoutEdgeTouch,
+} from '../cutout'
+import {
+  drawCategoryIconSticker,
+  drawChromeHeartSticker,
+  drawCollageBackdrop,
+  drawCoverImage,
+  drawDateStampSticker,
+  drawDieCutPillSticker,
+  drawDieCutSilhouette,
+  drawGlossyPolaroid,
+  drawSparkleSticker,
+  drawWrappedText,
+  getCollagePalette,
+  type CollagePalette,
+  type CollageTheme,
+} from './collage-stickers'
+import {
+  computeMonthlyYopeWallSlots,
+  planMonthlyYopeComposition,
+  type MonthlyWallLayoutPrefs,
+} from './yope-layout'
 
-export type CollageTheme = 'light' | 'night'
+export type { CollageTheme }
 
 export const COLLAGE_WIDTH = 1080
 export const COLLAGE_HEIGHT = 1920
+
+export interface CollageRenderOptions {
+  myName?: string
+  partnerName?: string
+  theme?: CollageTheme
+  silkPalette?: SilkThemePalette
+  layoutPrefs?: MonthlyWallLayoutPrefs
+}
+
+export interface PolaroidSlot {
+  cx: number
+  cy: number
+  width: number
+  height: number
+  angleDeg: number
+  showTape: boolean
+  zOrder: number
+}
+
+export interface ExtractedPhotoEntry {
+  mediaKey: string
+  dateLabel: string
+  ownerName?: string
+  caption?: string | null
+  category?: ActivityCategory
+}
+
+export interface FeaturedMusicEntry {
+  track: CollageMusicTrack
+  ownerName?: string
+  prompt: string
+  dateLabel: string
+}
 
 export function formatWeekRangeLabel(weekStartDate: string, weekEndDate: string): string {
   const fmt = (iso: string) => {
@@ -18,6 +83,172 @@ export function formatWeekRangeLabel(weekStartDate: string, weekEndDate: string)
     }).format(dt)
   }
   return `${fmt(weekStartDate)} – ${fmt(weekEndDate)}`
+}
+
+export function formatShortDateLabel(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  if (!y || !m || !d) return isoDate
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return new Intl.DateTimeFormat('es-MX', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(dt)
+}
+
+export function formatMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number)
+  if (!y || !m) return monthKey
+  const dt = new Date(Date.UTC(y, m - 1, 1))
+  const raw = new Intl.DateTimeFormat('es-MX', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(dt)
+  return raw.charAt(0).toUpperCase() + raw.slice(1)
+}
+
+export function formatMonthStampParts(monthKey: string): { monthShort: string; year: string } {
+  const [y, m] = monthKey.split('-').map(Number)
+  if (!y || !m) return { monthShort: 'MES', year: monthKey }
+  const dt = new Date(Date.UTC(y, m - 1, 1))
+  const monthShort = new Intl.DateTimeFormat('es-MX', {
+    month: 'short',
+    timeZone: 'UTC',
+  })
+    .format(dt)
+    .replace('.', '')
+    .toUpperCase()
+  return { monthShort, year: String(y) }
+}
+
+/**
+ * Extrae hasta 4 entradas de foto de los highlights semanales con metadatos de fecha.
+ */
+export function extractWeeklyPhotoEntries(collage: WeeklyCollageItem): ExtractedPhotoEntry[] {
+  const entries: ExtractedPhotoEntry[] = []
+  for (const h of collage.highlights) {
+    const dateLabel = formatShortDateLabel(h.logical_date)
+    if (h.my_media_key && h.my_media_key.includes('/photo/')) {
+      entries.push({
+        mediaKey: h.my_media_key,
+        dateLabel,
+        ownerName: h.my_name,
+        caption: null,
+        category: h.category,
+      })
+    }
+    if (entries.length >= 4) break
+    if (h.partner_media_key && h.partner_media_key.includes('/photo/')) {
+      entries.push({
+        mediaKey: h.partner_media_key,
+        dateLabel,
+        ownerName: h.partner_name,
+        caption: null,
+        category: h.category,
+      })
+    }
+    if (entries.length >= 4) break
+  }
+  return entries
+}
+
+/**
+ * Extrae el primer reto de música revelado con track disponible.
+ */
+export function extractFeaturedMusicHighlight(
+  highlights: WeeklyCollageHighlight[]
+): FeaturedMusicEntry | null {
+  for (const h of highlights) {
+    if (h.my_music_track) {
+      return {
+        track: h.my_music_track,
+        ownerName: h.my_name,
+        prompt: h.prompt,
+        dateLabel: formatShortDateLabel(h.logical_date),
+      }
+    }
+    if (h.partner_music_track) {
+      return {
+        track: h.partner_music_track,
+        ownerName: h.partner_name,
+        prompt: h.prompt,
+        dateLabel: formatShortDateLabel(h.logical_date),
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Extrae hasta `maxCount` categorías únicas presentes en la semana/mes para stickers de ícono.
+ */
+export function extractStickerCategories(
+  highlights: WeeklyCollageHighlight[],
+  topCategories?: Array<{ category: ActivityCategory; count: number }>,
+  maxCount = 5
+): ActivityCategory[] {
+  const seen = new Set<ActivityCategory>()
+  const result: ActivityCategory[] = []
+
+  if (topCategories) {
+    for (const stat of topCategories) {
+      if (!seen.has(stat.category)) {
+        seen.add(stat.category)
+        result.push(stat.category)
+      }
+      if (result.length >= maxCount) return result
+    }
+  }
+
+  for (const h of highlights) {
+    if (!seen.has(h.category)) {
+      seen.add(h.category)
+      result.push(h.category)
+    }
+    if (result.length >= maxCount) return result
+  }
+
+  return result
+}
+
+/**
+ * Calcula los slots curados edge-to-edge estilo Yope para el Mural Mensual (1 a 12 siluetas)
+ * dentro del lienzo 1080×1920, garantizando superposición armónica a pantalla completa.
+ */
+export function computeMonthlyYopeSlots(photoCount: number): PolaroidSlot[] {
+  const wallSlots = computeMonthlyYopeWallSlots(photoCount)
+  const wallTopY = 205
+  const wallHeight = 1430
+
+  return wallSlots.map((slot) => ({
+    cx: Math.round((slot.cxPct / 100) * COLLAGE_WIDTH),
+    cy: Math.round(wallTopY + (slot.cyPct / 100) * wallHeight),
+    width: Math.round((slot.widthPct / 100) * COLLAGE_WIDTH),
+    height: Math.round((slot.maxHeightPct / 100) * wallHeight),
+    angleDeg: slot.angleDeg,
+    showTape: false,
+    zOrder: slot.zOrder,
+  }))
+}
+
+async function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement | null> {
+  if (typeof URL === 'undefined' || !URL.createObjectURL || typeof Image === 'undefined') {
+    return null
+  }
+  const objectUrl = URL.createObjectURL(blob)
+  return await new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+      resolve(img)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      resolve(null)
+    }
+    img.src = objectUrl
+  })
 }
 
 async function loadImageFromSignedMediaKey(mediaKey: string): Promise<HTMLImageElement | null> {
@@ -49,111 +280,57 @@ async function loadImageFromSignedMediaKey(mediaKey: string): Promise<HTMLImageE
   }
 }
 
-function drawRoundedRectPath(
+function drawCategoryIconRow(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  const radius = Math.min(r, w / 2, h / 2)
-  ctx.beginPath()
-  ctx.moveTo(x + radius, y)
-  ctx.arcTo(x + w, y, x + w, y + h, radius)
-  ctx.arcTo(x + w, y + h, x, y + h, radius)
-  ctx.arcTo(x, y + h, x, y, radius)
-  ctx.arcTo(x, y, x + w, y, radius)
-  ctx.closePath()
+  categories: ActivityCategory[],
+  centerY: number,
+  radius: number,
+  isNight: boolean
+): void {
+  if (categories.length === 0) return
+  const spacing = Math.min(165, Math.floor(760 / Math.max(1, categories.length)))
+  const startX = COLLAGE_WIDTH / 2 - ((categories.length - 1) * spacing) / 2
+  const angles = [-8, 6, -5, 9, -7]
+
+  categories.forEach((category, idx) => {
+    const cx = startX + idx * spacing
+    const cy = centerY + (idx % 2 === 0 ? -12 : 14)
+    drawCategoryIconSticker(ctx, {
+      cx,
+      cy,
+      category,
+      radius,
+      angleDeg: angles[idx % angles.length]!,
+      isNight,
+    })
+  })
 }
 
-function drawCoverImage(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  radius: number
-) {
-  const imgRatio = img.width / img.height
-  const boxRatio = w / h
-
-  let sx = 0
-  let sy = 0
-  let sw = img.width
-  let sh = img.height
-
-  if (imgRatio > boxRatio) {
-    sw = img.height * boxRatio
-    sx = (img.width - sw) / 2
-  } else {
-    sh = img.width / boxRatio
-    sy = (img.height - sh) / 2
-  }
-
+function drawFooter(ctx: CanvasRenderingContext2D, label: string, palette: CollagePalette): void {
   ctx.save()
-  drawRoundedRectPath(ctx, x, y, w, h, radius)
-  ctx.clip()
-  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h)
+  ctx.fillStyle = palette.mutedText
+  ctx.font = '600 23px system-ui, -apple-system, sans-serif'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillText(label, 76, COLLAGE_HEIGHT - 58)
+
+  ctx.fillStyle = palette.accent
+  ctx.textAlign = 'right'
+  ctx.font = '800 23px system-ui, -apple-system, sans-serif'
+  ctx.fillText('lazus.app', COLLAGE_WIDTH - 76, COLLAGE_HEIGHT - 58)
   ctx.restore()
 }
 
-function drawWrappedText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number,
-  maxLines: number
-): number {
-  const words = text.trim().split(/\s+/)
-  let line = ''
-  let currentY = y
-  let lineCount = 0
-
-  for (let i = 0; i < words.length; i++) {
-    const candidate = line ? `${line} ${words[i]}` : words[i]!
-    if (ctx.measureText(candidate).width > maxWidth && line) {
-      lineCount++
-      if (lineCount >= maxLines) {
-        let truncated = line
-        while (truncated.length > 1 && ctx.measureText(`${truncated}…`).width > maxWidth) {
-          truncated = truncated.slice(0, -1)
-        }
-        ctx.fillText(`${truncated}…`, x, currentY)
-        return currentY + lineHeight
-      }
-      ctx.fillText(line, x, currentY)
-      currentY += lineHeight
-      line = words[i]!
-    } else {
-      line = candidate
-    }
-  }
-
-  if (line) {
-    ctx.fillText(line, x, currentY)
-    currentY += lineHeight
-  }
-  return currentY
-}
-
 /**
- * Renderiza el Collage Semanal 9:16 (1080×1920 PNG) en HTML5 Canvas 2D
- * estilo editorial Yope/Polaroid manteniendo $0 de cómputo en Workers.
+ * Renderiza el PNG 9:16 (1080×1920) del Álbum Semanal:
+ * Polaroids brillantes juntas + stickers die-cut de ícono de categoría + sello de fecha + corazón cromado.
+ * Sin respuestas de prompts ni bloques de texto largos.
  */
 export async function renderWeeklyCollageCanvas(
   collage: WeeklyCollageItem,
-  options: {
-    myName?: string
-    partnerName?: string
-    theme?: CollageTheme
-  } = {}
+  options: CollageRenderOptions = {}
 ): Promise<Blob> {
-  const theme = options.theme ?? 'light'
-  const isNight = theme === 'night'
+  const palette = getCollagePalette(options.silkPalette ?? silkThemeStore.getPalette())
 
   const canvas = document.createElement('canvas')
   canvas.width = COLLAGE_WIDTH
@@ -163,185 +340,393 @@ export async function renderWeeklyCollageCanvas(
     throw new Error('No se pudo inicializar Canvas 2D para generar el collage')
   }
 
-  // 1. Fondo + halo ambiental LazUs (#FF2E93 + #8B5CF6)
-  ctx.fillStyle = isNight ? '#111115' : '#FFFFFF'
-  ctx.fillRect(0, 0, COLLAGE_WIDTH, COLLAGE_HEIGHT)
+  // 1. Fondo editorial Liquid Crystal
+  drawCollageBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
 
-  const roseGlow = ctx.createRadialGradient(180, 220, 40, 180, 220, 620)
-  roseGlow.addColorStop(0, isNight ? 'rgba(255, 46, 147, 0.24)' : 'rgba(255, 46, 147, 0.14)')
-  roseGlow.addColorStop(1, 'rgba(255, 46, 147, 0)')
-  ctx.fillStyle = roseGlow
-  ctx.fillRect(0, 0, COLLAGE_WIDTH, COLLAGE_HEIGHT)
-
-  const violetGlow = ctx.createRadialGradient(920, 1650, 40, 920, 1650, 680)
-  violetGlow.addColorStop(0, isNight ? 'rgba(139, 92, 246, 0.24)' : 'rgba(139, 92, 246, 0.14)')
-  violetGlow.addColorStop(1, 'rgba(139, 92, 246, 0)')
-  ctx.fillStyle = violetGlow
-  ctx.fillRect(0, 0, COLLAGE_WIDTH, COLLAGE_HEIGHT)
-
-  const primaryText = isNight ? '#FAFAFA' : '#18181B'
-  const mutedText = isNight ? '#A1A1AA' : '#71717A'
-  const cardBg = isNight ? '#1B1B22' : '#FAFAFA'
-  const cardBorder = isNight ? 'rgba(255,255,255,0.10)' : '#EAEAEA'
-
-  // 2. Cabecera editorial
+  // 2. Cabecera minimalista + sello de fecha
   const padX = 76
-  ctx.fillStyle = '#FF2E93'
-  ctx.font = '600 26px system-ui, -apple-system, sans-serif'
-  ctx.fillText('LAZUS · NUESTROS MOMENTOS', padX, 126)
+  ctx.fillStyle = palette.accent
+  ctx.font = '700 24px system-ui, -apple-system, sans-serif'
+  ctx.fillText('LAZUS · ÁLBUM SEMANAL', padX, 118)
 
   const coupleTitle =
     options.myName && options.partnerName
       ? `${options.myName} & ${options.partnerName}`
       : 'Nuestra Semana'
-  ctx.fillStyle = primaryText
-  ctx.font = '700 62px system-ui, -apple-system, sans-serif'
-  ctx.fillText(coupleTitle, padX, 204)
+  ctx.fillStyle = palette.primaryText
+  ctx.font = '800 58px system-ui, -apple-system, sans-serif'
+  drawWrappedText(ctx, coupleTitle, padX, 190, 680, 64, 1)
 
   const rangeLabel = formatWeekRangeLabel(collage.week_start_date, collage.week_end_date)
-  ctx.fillStyle = mutedText
-  ctx.font = '500 30px system-ui, -apple-system, sans-serif'
-  ctx.fillText(
-    `${rangeLabel}  ·  ${collage.activities_count} ${
-      collage.activities_count === 1 ? 'recuerdo revelado' : 'recuerdos revelados'
-    }`,
-    padX,
-    256
+  ctx.fillStyle = palette.mutedText
+  ctx.font = '600 28px system-ui, -apple-system, sans-serif'
+  ctx.fillText(rangeLabel, padX, 240)
+
+  drawDateStampSticker(
+    ctx,
+    COLLAGE_WIDTH - 178,
+    152,
+    'SEMANA',
+    formatShortDateLabel(collage.week_start_date).toUpperCase(),
+    6,
+    false,
+    palette.accent,
+    palette.blushBg
   )
 
-  // 3. Recolectar hasta 4 claves de fotos de la semana
-  const photoKeys: string[] = []
-  for (const h of collage.highlights) {
-    if (h.my_media_key && h.my_media_key.includes('/photo/')) photoKeys.push(h.my_media_key)
-    if (h.partner_media_key && h.partner_media_key.includes('/photo/')) {
-      photoKeys.push(h.partner_media_key)
-    }
-    if (photoKeys.length >= 4) break
-  }
-
-  const loadedPhotos = (
-    await Promise.all(photoKeys.slice(0, 4).map((k) => loadImageFromSignedMediaKey(k)))
-  ).filter((img): img is HTMLImageElement => img !== null)
-
-  let cursorY = 316
-
-  // 4. Cuadrícula Polaroid de fotos (si existen fotos esa semana)
-  if (loadedPhotos.length > 0) {
-    const contentW = COLLAGE_WIDTH - padX * 2
-    const gap = 24
-
-    if (loadedPhotos.length === 1) {
-      const boxH = 680
-      ctx.save()
-      ctx.fillStyle = isNight ? '#22222A' : '#FFFFFF'
-      ctx.shadowColor = 'rgba(0,0,0,0.10)'
-      ctx.shadowBlur = 28
-      ctx.shadowOffsetY = 12
-      drawRoundedRectPath(ctx, padX, cursorY, contentW, boxH + 36, 36)
-      ctx.fill()
-      ctx.restore()
-
-      drawCoverImage(ctx, loadedPhotos[0]!, padX + 18, cursorY + 18, contentW - 36, boxH, 24)
-      cursorY += boxH + 76
-    } else if (loadedPhotos.length === 2) {
-      const cellW = (contentW - gap) / 2
-      const cellH = 560
-      loadedPhotos.forEach((img, idx) => {
-        const x = padX + idx * (cellW + gap)
-        drawCoverImage(ctx, img, x, cursorY, cellW, cellH, 32)
-      })
-      cursorY += cellH + 52
-    } else {
-      const cellW = (contentW - gap) / 2
-      const cellH = 380
-      loadedPhotos.slice(0, 4).forEach((img, idx) => {
-        const col = idx % 2
-        const row = Math.floor(idx / 2)
-        const x = padX + col * (cellW + gap)
-        const y = cursorY + row * (cellH + gap)
-        drawCoverImage(ctx, img, x, y, cellW, cellH, 28)
-      })
-      cursorY += cellH * 2 + gap + 52
-    }
-  }
-
-  // 5. Tarjetas de mejores frases / respuestas reveladas
-  const textHighlights = collage.highlights.filter((h) => h.my_content || h.partner_content)
-  const maxQuoteCards = loadedPhotos.length >= 3 ? 2 : loadedPhotos.length > 0 ? 3 : 5
-  const cardW = COLLAGE_WIDTH - padX * 2
-
-  for (const item of textHighlights.slice(0, maxQuoteCards)) {
-    const cardH = loadedPhotos.length >= 3 ? 250 : 265
-    if (cursorY + cardH > COLLAGE_HEIGHT - 140) break
-
-    ctx.save()
-    ctx.fillStyle = cardBg
-    ctx.strokeStyle = cardBorder
-    ctx.lineWidth = 2
-    drawRoundedRectPath(ctx, padX, cursorY, cardW, cardH, 28)
-    ctx.fill()
-    ctx.stroke()
-    ctx.restore()
-
-    // Prompt
-    ctx.fillStyle = '#FF2E93'
-    ctx.font = '600 24px system-ui, -apple-system, sans-serif'
-    const afterPromptY = drawWrappedText(
-      ctx,
-      item.prompt,
-      padX + 34,
-      cursorY + 50,
-      cardW - 68,
-      32,
-      2
+  // 3. Cargar fotos privadas de R2
+  const photoEntries = extractWeeklyPhotoEntries(collage)
+  const loadedPhotoImages = await Promise.all(
+    photoEntries.map((entry) => loadImageFromSignedMediaKey(entry.mediaKey))
+  )
+  const loadedPhotos = photoEntries
+    .map((entry, idx) => ({ entry, image: loadedPhotoImages[idx] }))
+    .filter((item): item is { entry: ExtractedPhotoEntry; image: HTMLImageElement } =>
+      Boolean(item.image)
     )
 
-    // Respuestas lado a lado / apiladas
-    let lineY = Math.max(afterPromptY + 12, cursorY + 106)
-    ctx.font = '500 26px system-ui, -apple-system, sans-serif'
+  const categories = extractStickerCategories(collage.highlights, undefined, 5)
 
-    if (item.my_content) {
-      ctx.fillStyle = primaryText
-      const label = item.my_name ? `${item.my_name}: ` : 'Tú: '
-      lineY = drawWrappedText(
-        ctx,
-        `${label}“${item.my_content}”`,
-        padX + 34,
-        lineY,
-        cardW - 68,
-        34,
-        2
-      )
-      lineY += 6
-    }
-
-    if (item.partner_content && lineY < cursorY + cardH - 22) {
-      ctx.fillStyle = mutedText
-      const label = item.partner_name ? `${item.partner_name}: ` : 'Pareja: '
-      drawWrappedText(
-        ctx,
-        `${label}“${item.partner_content}”`,
-        padX + 34,
-        lineY,
-        cardW - 68,
-        34,
-        2
-      )
-    }
-
-    cursorY += cardH + 24
+  // 4. Composición 100% visual (Polaroids + stickers die-cut de ícono de categoría)
+  if (loadedPhotos.length === 0) {
+    // Sin fotos: composición de stickers de íconos de categoría alrededor del corazón cromado
+    drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 760, 145, -6, palette.isNight)
+    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 + 230, 560, 56, 15, palette.isNight)
+    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 - 235, 920, 44, -12, palette.isNight)
+    drawCategoryIconRow(ctx, categories, 1160, 64, palette.isNight)
+  } else if (loadedPhotos.length === 1) {
+    const p = loadedPhotos[0]!
+    drawGlossyPolaroid(ctx, {
+      cx: COLLAGE_WIDTH / 2,
+      cy: 845,
+      width: 700,
+      height: 840,
+      angleDeg: -2.2,
+      image: p.image,
+      dateLabel: p.entry.dateLabel,
+      showTape: true,
+      tapeAngleDeg: 3.5,
+      isNight: palette.isNight,
+    })
+    drawChromeHeartSticker(ctx, 175, 455, 74, -12, palette.isNight)
+    drawSparkleSticker(ctx, COLLAGE_WIDTH - 165, 470, 46, 14, palette.isNight)
+    drawCategoryIconRow(ctx, categories, 1470, 56, palette.isNight)
+  } else if (loadedPhotos.length === 2) {
+    const [p1, p2] = loadedPhotos
+    drawGlossyPolaroid(ctx, {
+      cx: 348,
+      cy: 695,
+      width: 495,
+      height: 595,
+      angleDeg: -5.0,
+      image: p1!.image,
+      dateLabel: p1!.entry.dateLabel,
+      showTape: true,
+      tapeAngleDeg: 4,
+      isNight: palette.isNight,
+    })
+    drawGlossyPolaroid(ctx, {
+      cx: 735,
+      cy: 1030,
+      width: 495,
+      height: 595,
+      angleDeg: 4.5,
+      image: p2!.image,
+      dateLabel: p2!.entry.dateLabel,
+      showTape: true,
+      tapeAngleDeg: -5,
+      isNight: palette.isNight,
+    })
+    drawChromeHeartSticker(ctx, 845, 510, 74, 10, palette.isNight)
+    drawSparkleSticker(ctx, 210, 1140, 46, -10, palette.isNight)
+    drawCategoryIconRow(ctx, categories, 1520, 54, palette.isNight)
+  } else {
+    const slots = [
+      { cx: 315, cy: 590, angleDeg: -4.8, showTape: true },
+      { cx: 760, cy: 620, angleDeg: 4.2, showTape: true },
+      { cx: 325, cy: 1110, angleDeg: 3.4, showTape: false },
+      { cx: 755, cy: 1090, angleDeg: -4.0, showTape: true },
+    ]
+    loadedPhotos.slice(0, 4).forEach((p, idx) => {
+      const slot = slots[idx]!
+      drawGlossyPolaroid(ctx, {
+        cx: slot.cx,
+        cy: slot.cy,
+        width: 445,
+        height: 534,
+        angleDeg: slot.angleDeg,
+        image: p.image,
+        dateLabel: p.entry.dateLabel,
+        showTape: slot.showTape,
+        isNight: palette.isNight,
+      })
+    })
+    drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 855, 68, -8, palette.isNight)
+    drawSparkleSticker(ctx, COLLAGE_WIDTH - 110, 345, 42, 14, palette.isNight)
+    drawCategoryIconRow(ctx, categories, 1545, 52, palette.isNight)
   }
 
-  // 6. Pie de página minimalista
-  ctx.fillStyle = mutedText
-  ctx.font = '500 24px system-ui, -apple-system, sans-serif'
-  ctx.fillText('Guardado en privado · lazus.app', padX, COLLAGE_HEIGHT - 64)
+  // 5. Pill discreto de conteo y pie
+  drawDieCutPillSticker(ctx, {
+    cx: COLLAGE_WIDTH / 2,
+    cy: 1715,
+    text: `♥ ${collage.activities_count} ${collage.activities_count === 1 ? 'recuerdo' : 'recuerdos'}`,
+    angleDeg: -1.8,
+    bgStart: palette.silk.brandMagenta,
+    bgEnd: palette.silk.brandPink,
+    fontSize: 24,
+    isNight: false,
+  })
+
+  drawFooter(ctx, 'Guardado en privado · Álbum semanal', palette)
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((out) => resolve(out), 'image/png')
   )
   if (!blob) {
     throw new Error('No se pudo exportar la imagen PNG del collage semanal')
+  }
+  return blob
+}
+
+/**
+ * Renderiza el PNG 9:16 (1080×1920) del Mural Mensual tipo Yope (sin Polaroids):
+ * Siluetas recortadas con contorno blanco die-cut encimadas edge-to-edge sobre la paleta activa
+ * de `silkThemeStore` + sello del mes, corazón cromado y stickers die-cut de categorías.
+ */
+export async function renderMonthlyCollageCanvas(
+  collage: MonthlyCollageItem,
+  options: CollageRenderOptions = {}
+): Promise<Blob> {
+  const palette = getCollagePalette(options.silkPalette ?? silkThemeStore.getPalette())
+
+  const canvas = document.createElement('canvas')
+  canvas.width = COLLAGE_WIDTH
+  canvas.height = COLLAGE_HEIGHT
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    throw new Error('No se pudo inicializar Canvas 2D para generar el collage mensual')
+  }
+
+  // 1. Fondo editorial Liquid Silk sincronizado con el tema activo
+  drawCollageBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
+
+  // 2. Resolver hasta 12 recortes + versiones completas desde Dexie / cola secuencial (1 foto a la vez)
+  const photoItems = collage.photos.slice(0, 12)
+  const loadedEntries: Array<{
+    id: string
+    photo: MonthlyCollageItem['photos'][number]
+    cutoutImage: HTMLImageElement
+    fullImage: HTMLImageElement
+    hasSilhouette: boolean
+    coverage?: number
+    touchesEdges: CutoutEdgeTouch
+  }> = []
+
+  for (let i = 0; i < photoItems.length; i++) {
+    const photo = photoItems[i]!
+    try {
+      const cutout = await getOrCreateSubjectCutout({
+        mediaKey: photo.media_key,
+        loadSourceBlob: () => fetchPrivatePhotoBlob(photo.media_key),
+      })
+      const cutoutImage = await loadImageFromBlob(cutout.blob)
+      if (!cutoutImage) continue
+
+      const fullImage =
+        cutout.fullBlob && cutout.fullBlob !== cutout.blob
+          ? (await loadImageFromBlob(cutout.fullBlob)) ?? cutoutImage
+          : cutoutImage
+
+      loadedEntries.push({
+        id: `${collage.id}-${i}-${photo.media_key}`,
+        photo,
+        cutoutImage,
+        fullImage,
+        hasSilhouette: cutout.mode === 'silhouette',
+        coverage: cutout.coverage,
+        touchesEdges: cutout.touchesEdges,
+      })
+    } catch {
+      // Si una foto privada falla al descargarse, continuar con el resto del mural
+    }
+  }
+
+  const categories = extractStickerCategories(collage.highlights, collage.top_categories, 5)
+
+  // 3. Mosaico Yope en 2 capas sincronizado 1:1 con la vista en vivo:
+  //    Capa base rectangular 100% cubierta + Siluetas frontales (Painter's Algorithm + anclaje de bordes)
+  if (loadedEntries.length > 0) {
+    const entryById = new Map(loadedEntries.map((e) => [e.id, e]))
+    const placements = planMonthlyYopeComposition(
+      loadedEntries.map((e) => ({
+        id: e.id,
+        mediaKey: e.photo.media_key,
+        hasSilhouette: e.hasSilhouette,
+        coverage: e.coverage ?? null,
+        touchesEdges: e.touchesEdges,
+      })),
+      options.layoutPrefs
+    )
+
+    const wallTopY = 235
+    const wallHeight = 1380
+    const wallBottomY = wallTopY + wallHeight
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, wallTopY, COLLAGE_WIDTH, wallHeight)
+    ctx.clip()
+
+    const ordered = [...placements].sort((a, b) => a.slot.zOrder - b.slot.zOrder)
+
+    for (const placement of ordered) {
+      const entry = entryById.get(placement.id)
+      if (!entry) continue
+      const { slot } = placement
+
+      const boxW = Math.round((slot.widthPct / 100) * COLLAGE_WIDTH)
+      const boxH = Math.round((slot.maxHeightPct / 100) * wallHeight)
+
+      if (placement.renderMode === 'full') {
+        const cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
+        const cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate((slot.angleDeg * Math.PI) / 180)
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.22)'
+        ctx.shadowBlur = 18
+        ctx.shadowOffsetX = 0
+        ctx.shadowOffsetY = 8
+        drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 6)
+        ctx.restore()
+      } else {
+        const img = entry.cutoutImage
+        const natW = Math.max(1, img.naturalWidth || img.width)
+        const natH = Math.max(1, img.naturalHeight || img.height)
+        const scale = Math.min(boxW / natW, boxH / natH)
+        const drawW = Math.round(natW * scale)
+        const drawH = Math.round(natH * scale)
+
+        let cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
+        let cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
+        const hasManualOffset = Boolean(options.layoutPrefs?.positionOffsets?.[entry.photo.media_key])
+
+        // Mismo anclaje de bordes que MonthlyYopeWall para cero cortes flotando
+        if (!hasManualOffset) {
+          if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
+            cy = Math.round(wallBottomY - drawH / 2 + 8)
+          } else if (
+            slot.anchor === 'right-edge' &&
+            entry.touchesEdges.right &&
+            !entry.touchesEdges.left
+          ) {
+            cx = Math.round(COLLAGE_WIDTH - drawW / 2 + 8)
+          } else if (
+            slot.anchor === 'left-edge' &&
+            entry.touchesEdges.left &&
+            !entry.touchesEdges.right
+          ) {
+            cx = Math.round(drawW / 2 - 8)
+          }
+        }
+
+        drawDieCutSilhouette(ctx, {
+          cx,
+          cy,
+          maxWidth: boxW,
+          maxHeight: boxH,
+          angleDeg: slot.angleDeg,
+          image: img,
+          borderWidth: 0,
+        })
+      }
+    }
+
+    ctx.restore()
+  } else {
+    drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 820, 150, -6, palette.isNight)
+    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 + 230, 620, 56, 14, palette.isNight)
+    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 - 230, 990, 44, -12, palette.isNight)
+  }
+
+  // 4. Velo superior e inferior suave para mantener legibilidad sobre siluetas edge-to-edge
+  const topMist = ctx.createLinearGradient(0, 0, 0, 280)
+  topMist.addColorStop(0, palette.bgStart)
+  topMist.addColorStop(0.75, 'rgba(255, 255, 255, 0.72)')
+  topMist.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  ctx.fillStyle = topMist
+  ctx.fillRect(0, 0, COLLAGE_WIDTH, 280)
+
+  const bottomMist = ctx.createLinearGradient(0, COLLAGE_HEIGHT - 340, 0, COLLAGE_HEIGHT)
+  bottomMist.addColorStop(0, 'rgba(255, 255, 255, 0)')
+  bottomMist.addColorStop(0.55, 'rgba(255, 255, 255, 0.76)')
+  bottomMist.addColorStop(1, palette.bgEnd)
+  ctx.fillStyle = bottomMist
+  ctx.fillRect(0, COLLAGE_HEIGHT - 340, COLLAGE_WIDTH, 340)
+
+  // 5. Cabecera del mes + sello postal die-cut
+  const padX = 76
+  ctx.fillStyle = palette.accent
+  ctx.font = '700 24px system-ui, -apple-system, sans-serif'
+  ctx.fillText('LAZUS · MURAL MENSUAL', padX, 114)
+
+  const monthTitle = formatMonthLabel(collage.month_key)
+  ctx.fillStyle = palette.primaryText
+  ctx.font = '800 62px system-ui, -apple-system, sans-serif'
+  drawWrappedText(ctx, monthTitle, padX, 184, 680, 68, 1)
+
+  const coupleSubtitle =
+    options.myName && options.partnerName
+      ? `${options.myName} & ${options.partnerName}`
+      : 'Nuestros recuerdos del mes'
+  ctx.fillStyle = palette.mutedText
+  ctx.font = '600 26px system-ui, -apple-system, sans-serif'
+  ctx.fillText(coupleSubtitle, padX, 232)
+
+  const stamp = formatMonthStampParts(collage.month_key)
+  drawDateStampSticker(
+    ctx,
+    COLLAGE_WIDTH - 178,
+    144,
+    stamp.monthShort,
+    stamp.year,
+    6.5,
+    false,
+    palette.accent,
+    palette.blushBg
+  )
+
+  // 6. Detalles finales: corazón cromado + destellos + stickers die-cut de categoría + conteo
+  drawChromeHeartSticker(ctx, 132, 1605, 72, -12, palette.isNight)
+  drawSparkleSticker(ctx, COLLAGE_WIDTH - 108, 286, 40, 16, palette.isNight)
+  drawCategoryIconRow(ctx, categories, 1615, 50, palette.isNight)
+
+  const statsLabel =
+    loadedEntries.length > 0
+      ? `♥ ${collage.activities_count} recuerdos · ${loadedEntries.length} fotos`
+      : `♥ ${collage.activities_count} recuerdos este mes`
+
+  drawDieCutPillSticker(ctx, {
+    cx: COLLAGE_WIDTH / 2,
+    cy: 1740,
+    text: statsLabel,
+    angleDeg: -1.5,
+    bgStart: palette.silk.brandMagenta,
+    bgEnd: palette.silk.brandPink,
+    fontSize: 25,
+    isNight: false,
+  })
+
+  drawFooter(ctx, `Mural privado · ${monthTitle}`, palette)
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((out) => resolve(out), 'image/png')
+  )
+  canvas.width = 0
+  canvas.height = 0
+  if (!blob) {
+    throw new Error('No se pudo exportar la imagen PNG del collage mensual')
   }
   return blob
 }
@@ -367,15 +752,15 @@ export async function shareOrDownloadCollageImage(params: {
     try {
       await navigator.share({
         files: [file],
-        title: params.title ?? 'Nuestro Collage Semanal · LazUs',
-        text: params.text ?? 'Nuestros mejores momentos de la semana ❤️',
+        title: params.title ?? 'Nuestro Álbum · LazUs',
+        text: params.text ?? 'Nuestros mejores momentos juntos ❤️',
       })
       return 'shared'
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         return 'cancelled'
       }
-      // Si el share sheet falla por otro motivo, caemos al fallback de descarga
+      // Si el share sheet falla (ej. NotAllowedError en iOS), caemos al fallback de descarga
     }
   }
 

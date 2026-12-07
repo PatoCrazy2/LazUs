@@ -329,3 +329,31 @@ export const pushSubscriptions = pgTable(
   },
   (t) => [index('idx_push_subscriptions_user').on(t.userId)]
 )
+
+// 14. Collages Mensuales ("Álbum mensual")
+export const monthlyCollages = pgTable(
+  'monthly_collages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    coupleId: uuid('couple_id')
+      .references(() => couples.id, { onDelete: 'cascade' })
+      .notNull(),
+    monthKey: varchar('month_key', { length: 7 }).notNull(), // YYYY-MM
+    monthStartDate: varchar('month_start_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    monthEndDate: varchar('month_end_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    status: weeklyCollageStatusEnum('status').default('ready').notNull(),
+    mediaKey: varchar('media_key', { length: 512 }),
+    highlights: jsonb('highlights').default([]).notNull(),
+    photos: jsonb('photos').default([]).notNull(),
+    activitiesCount: integer('activities_count').default(0).notNull(),
+    photosCount: integer('photos_count').default(0).notNull(),
+    topCategories: jsonb('top_categories').default([]).notNull(),
+    renderedAt: timestamp('rendered_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('idx_monthly_collages_couple_month').on(t.coupleId, t.monthKey),
+    index('idx_monthly_collages_couple_created').on(t.coupleId, t.createdAt),
+  ]
+)

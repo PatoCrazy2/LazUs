@@ -35,6 +35,10 @@ export interface LiquidChromeBurstCanvasProps {
    * from viewport center into the target slot `(x, y, radius)` and cross-fades cleanly into the resting bubble.
    */
   getDockTarget?: () => LiquidChromeDockTarget | null
+  /** Optional calm pause (ms) after button contraction finishes so underlying UI (e.g. envelope) can form before the droplet rises. */
+  postContractPauseMs?: number
+  /** Fired once right when the button finishes compacting into a droplet (T_SPINE_COLLAPSE). */
+  onContractEnd?: () => void
   /** Fired at the exact T_POP (or dock-start) frame so the next screen can mount beneath the bubble. */
   onPopStart?: () => void
   /** Fired right when the bubble arrives at its dock target so the resting DOM bubble can reveal. */
@@ -560,6 +564,8 @@ export function LiquidChromeBurstCanvas({
   anchor,
   mode = 'button_morph',
   getDockTarget,
+  postContractPauseMs = 0,
+  onContractEnd,
   onPopStart,
   onDockArrive,
   onBurstComplete,
@@ -567,6 +573,7 @@ export function LiquidChromeBurstCanvas({
 }: LiquidChromeBurstCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const getDockTargetRef = useRef(getDockTarget)
+  const onContractEndRef = useRef(onContractEnd)
   const onPopStartRef = useRef(onPopStart)
   const onDockArriveRef = useRef(onDockArrive)
   const onCompleteRef = useRef(onBurstComplete)
@@ -575,6 +582,10 @@ export function LiquidChromeBurstCanvas({
   useEffect(() => {
     getDockTargetRef.current = getDockTarget
   }, [getDockTarget])
+
+  useEffect(() => {
+    onContractEndRef.current = onContractEnd
+  }, [onContractEnd])
 
   useEffect(() => {
     onPopStartRef.current = onPopStart
@@ -748,6 +759,20 @@ export function LiquidChromeBurstCanvas({
       mode === 'center_check' || mode === 'center_check_synced' || mode === 'center_heart'
     const glyphType = mode === 'center_heart' || mode === 'button_morph_heart' ? 1.0 : 0.0
 
+    const pauseMs = !isCenterMode ? Math.max(0, postContractPauseMs) : 0
+    const riseStart = T_CONTRACT_END + pauseMs
+    const riseEnd = T_RISE_END + pauseMs
+    const checkStart = T_CHECK_START + pauseMs
+    const checkSculpted = T_CHECK_SCULPTED + pauseMs
+    const holdEnd = T_HOLD_END + pauseMs
+    const popTime = T_POP + pauseMs
+    const filmGone = T_FILM_GONE + pauseMs
+    const endNormal = T_END + pauseMs
+    const dockEnd = T_DOCK_END + pauseMs
+    const dockFadeEnd = T_DOCK_FADE_END + pauseMs
+
+    let hasContracted = false
+
     const render = (now: number) => {
       if (isDisposed) return
       const rawElapsed = Math.max(0, now - startTime)
@@ -761,12 +786,17 @@ export function LiquidChromeBurstCanvas({
       prevTime = now
       const timeSec = elapsed / 1000
 
+      if (!hasContracted && !isCenterMode && elapsed >= T_SPINE_COLLAPSE) {
+        hasContracted = true
+        onContractEndRef.current?.()
+      }
+
       // 1. Texture -> 3D MatCap cross-blend over the first 520ms (instant 3D MatCap in center modes)
       const matcapMix = isCenterMode
         ? 1.0
         : smoothstep01((elapsed - 45) / (T_MATCAP_FULL - 45))
 
-      // 2. Hero position: stays in place during full 1.05s contraction, then glides smoothly to center
+      // 2. Hero position: stays in place during full contraction (+ optional envelope pause), then glides to center
       let heroX = isCenterMode ? targetX : anchor.startCenterX
       let heroY = isCenterMode ? targetY : anchor.startCenterY
 
@@ -776,10 +806,13 @@ export function LiquidChromeBurstCanvas({
           const preHover = smoothstep01((elapsed - 720) / (T_CONTRACT_END - 720))
           heroY = anchor.startCenterY - preHover * 6
           heroX = anchor.startCenterX + Math.sin(preHover * Math.PI) * 2.5
+        } else if (elapsed < riseStart) {
+          // Calm in-place hover while the envelope forms beneath the droplet
+          const hoverPhase = (elapsed - T_CONTRACT_END) * 0.0055
+          heroY = anchor.startCenterY - 6 + Math.sin(hoverPhase) * 2.2
+          heroX = anchor.startCenterX + Math.cos(hoverPhase * 0.8) * 1.4
         } else {
-          const riseU = easeInOutQuint(
-            clamp01((elapsed - T_CONTRACT_END) / (T_RISE_END - T_CONTRACT_END))
-          )
+          const riseU = easeInOutQuint(clamp01((elapsed - riseStart) / (riseEnd - riseStart)))
           const startLiftY = anchor.startCenterY - 6
           // Subtle organic S-drift during ascent so droplet swims like real fluid
           const swimArcX = Math.sin(riseU * Math.PI) * 7.5
@@ -833,9 +866,18 @@ export function LiquidChromeBurstCanvas({
         const slosh = Math.sin((elapsed - 420) * 0.0085) * smoothstep01((elapsed - 520) / 360)
         stretchX = 1.0 + slosh * 0.048
         stretchY = 1.0 - slosh * 0.048
-      } else if (elapsed < T_RISE_END) {
-        // BEAT 2 (1050 -> 1750ms): Silky ascent & organic inflation (Frame 01 -> 02 -> 03)
-        const uRise = clamp01((elapsed - T_CONTRACT_END) / (T_RISE_END - T_CONTRACT_END))
+      } else if (elapsed < riseStart) {
+        // BEAT 1b (optional pause while envelope forms): living droplet hovers calmly in place
+        baseR = 27.5
+        dropMode = 1.0
+        rimWaveAmp = 0.48
+        internalWaveAmp = 1.05
+        const slosh = Math.sin((elapsed - 420) * 0.0085)
+        stretchX = 1.0 + slosh * 0.048
+        stretchY = 1.0 - slosh * 0.048
+      } else if (elapsed < riseEnd) {
+        // BEAT 2 (riseStart -> riseEnd): Silky ascent & organic inflation (Frame 01 -> 02 -> 03)
+        const uRise = clamp01((elapsed - riseStart) / (riseEnd - riseStart))
         const inflate = easeOutCubic(uRise)
         if (isCenterMode) {
           baseR = Math.max(6, medallionR * inflate)
@@ -858,9 +900,9 @@ export function LiquidChromeBurstCanvas({
           stretchY = 1.0 + flightBell * 0.11
           stretchX = 1.0 - flightBell * 0.055
         }
-      } else if (elapsed < T_HOLD_END) {
-        // BEAT 3 (1750 -> 2500ms): Living molten medallion while 3D chrome glyph is sculpted & held
-        const uHold = clamp01((elapsed - T_RISE_END) / (T_HOLD_END - T_RISE_END))
+      } else if (elapsed < holdEnd) {
+        // BEAT 3 (riseEnd -> holdEnd): Living molten medallion while 3D chrome glyph is sculpted & held
+        const uHold = clamp01((elapsed - riseEnd) / (holdEnd - riseEnd))
         // Subtle viscous settle oscillation after arriving at center
         const settle = Math.exp(-uHold * 3.8) * Math.sin(uHold * Math.PI * 2.5) * 0.032
         stretchX = 1.0 + settle
@@ -880,7 +922,7 @@ export function LiquidChromeBurstCanvas({
           y: Math.max(120, targetY - 120),
           radius: 40,
         }
-        const dockU = easeInOutQuint(clamp01((elapsed - T_HOLD_END) / (T_DOCK_END - T_HOLD_END)))
+        const dockU = easeInOutQuint(clamp01((elapsed - holdEnd) / (dockEnd - holdEnd)))
 
         heroX = targetX + (dockTarget.x - targetX) * dockU
         heroY = targetY + (dockTarget.y - targetY) * dockU
@@ -893,23 +935,23 @@ export function LiquidChromeBurstCanvas({
         stretchY = 1.0 + flightBell * 0.06
         stretchX = 1.0 - flightBell * 0.035
 
-        if (elapsed >= T_DOCK_END) {
+        if (elapsed >= dockEnd) {
           if (!hasDocked) {
             hasDocked = true
             onDockArriveRef.current?.()
           }
-          const fadeU = smoothstep01((elapsed - T_DOCK_END) / (T_DOCK_FADE_END - T_DOCK_END))
+          const fadeU = smoothstep01((elapsed - dockEnd) / (dockFadeEnd - dockEnd))
           heroAlpha = 1.0 - fadeU
         }
-      } else if (elapsed < T_POP) {
-        // BEAT 4a (2500 -> 2600ms): Subtle +7% soap-bubble thin-film inhalation right before POP
-        const uInhale = smoothstep01((elapsed - T_HOLD_END) / (T_POP - T_HOLD_END))
+      } else if (elapsed < popTime) {
+        // BEAT 4a: Subtle +7% soap-bubble thin-film inhalation right before POP
+        const uInhale = smoothstep01((elapsed - holdEnd) / (popTime - holdEnd))
         baseR = medallionR + 1.8 + uInhale * 4.8
         rimWaveAmp = 1.0 - uInhale * 0.22
         internalWaveAmp = 0.90 - uInhale * 0.25
         thinFilm = uInhale
       } else {
-        // BEAT 4b (2600 -> 2860ms): Clean soap-bubble capillary rupture & weightless mist evaporation
+        // BEAT 4b: Clean soap-bubble capillary rupture & weightless mist evaporation
         const popR = medallionR + 6.6
         if (!hasPopped) {
           hasPopped = true
@@ -928,8 +970,8 @@ export function LiquidChromeBurstCanvas({
           }
         }
 
-        const postMs = elapsed - T_POP
-        const filmU = clamp01(postMs / (T_FILM_GONE - T_POP))
+        const postMs = elapsed - popTime
+        const filmU = clamp01(postMs / (filmGone - popTime))
         thinFilm = 1.0
 
         if (filmU < 1.0) {
@@ -965,15 +1007,15 @@ export function LiquidChromeBurstCanvas({
       // 4. 3D Embossed Checkmark emergence (Frame 04 subsurface bulge -> Frame 06/07 crisp 3D chrome)
       let checkProgress = 0.0
       let checkSharp = 0.0
-      if (elapsed >= T_CHECK_START) {
+      if (elapsed >= checkStart) {
         checkProgress = easeOutCubic(
-          clamp01((elapsed - T_CHECK_START) / (T_CHECK_SCULPTED - T_CHECK_START))
+          clamp01((elapsed - checkStart) / (checkSculpted - checkStart))
         )
         // Slight delay on sharpening so Frame 04 clearly shows the bulge beneath the molten skin first
-        checkSharp = smoothstep01((elapsed - (T_CHECK_START + 75)) / (T_CHECK_SCULPTED - T_CHECK_START))
-        if (elapsed >= T_HOLD_END && !getDockTargetRef.current) {
+        checkSharp = smoothstep01((elapsed - (checkStart + 75)) / (checkSculpted - checkStart))
+        if (elapsed >= holdEnd && !getDockTargetRef.current) {
           // Gently relax ridge height during thin-film soap swell & pop (keep crisp in dock mode)
-          const relax = smoothstep01((elapsed - T_HOLD_END) / 140)
+          const relax = smoothstep01((elapsed - holdEnd) / 140)
           checkSharp *= 1.0 - relax * 0.45
         }
       }
@@ -1005,7 +1047,7 @@ export function LiquidChromeBurstCanvas({
 
       gl.drawArrays(gl.TRIANGLES, 0, 6)
 
-      const endTime = getDockTargetRef.current ? T_DOCK_FADE_END : T_END
+      const endTime = getDockTargetRef.current ? dockFadeEnd : endNormal
       if (elapsed >= endTime) {
         finishOnce()
         return
@@ -1027,7 +1069,7 @@ export function LiquidChromeBurstCanvas({
       gl.deleteShader(vs)
       gl.deleteShader(fs)
     }
-  }, [anchor, mode])
+  }, [anchor, mode, postContractPauseMs])
 
   return (
     <canvas

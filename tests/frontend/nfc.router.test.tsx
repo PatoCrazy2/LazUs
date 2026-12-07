@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AuthContextValue } from '../../src/features/auth/hooks/useAuth'
+import { shouldRedirectOwnedLinkToTap } from '../../src/features/couple/components/onboarding.utils'
 import { TapResolverPage } from '../../src/features/nfc'
 import { router, tapRoute } from '../../src/router'
 
@@ -72,5 +73,13 @@ describe('NFC Router Guard & Zero Web-NFC Invariants - Fase 3', () => {
     const redirectObj = thrownRedirect as { options?: { to?: string; search?: { redirect?: string } } }
     expect(redirectObj.options?.to).toBe('/login')
     expect(redirectObj.options?.search?.redirect).toBe('/tap/PULSERA-777')
+  })
+
+  it('redirige /link/:identifier a /tap/:tagId cuando la pulsera es owned_by_me y ya existe pareja activa', () => {
+    expect(shouldRedirectOwnedLinkToTap('owned_by_me', true)).toBe(true)
+    expect(shouldRedirectOwnedLinkToTap('owned_by_me', false)).toBe(false)
+    expect(shouldRedirectOwnedLinkToTap('unclaimed', true)).toBe(false)
+    expect(shouldRedirectOwnedLinkToTap('ready_to_pair', false)).toBe(false)
+    expect(shouldRedirectOwnedLinkToTap('already_paired', true)).toBe(false)
   })
 })

@@ -161,8 +161,9 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 - **Taxonomía de 3 Ejes:** Separación estricta de **Tema/Categoría** (10 categorías con color e ícono propios), **Tono** (`light`, `playful`, `tender`, `deep`) y **Ocasión** (`daily`, `special_date`, `long_distance`) en `activity_prompts`.
 - **Zona Horaria y Fechas Especiales:** Cálculo de `logical_date` según `couples.timezone` con prioridad para `anniversary_date` y fechas `MM-DD` (`02-14`, `12-25`, `01-01`).
-- **Formatos Interactivos:** `text_only`, `choice`, `scale`, `prediction` y `music` híbrido (buscador iTunes Search API con portada HD + preview 30s + enlace externo), dejando `photo_only`, `both` y `voice` listos en esquema para R2 (Hito 6).
+- **Formatos Interactivos y Cadencia de Fotos:** `text_only`, `choice`, `scale`, `prediction`, `music` híbrido (buscador iTunes Search API con portada HD + preview 30s + enlace externo), `photo_only` y `both` (subida privada directa a R2). El selector diario (`prompt-cadence.ts`) garantiza **~2 actividades con foto por semana** (1 entre semana L–V + 1 en fin de semana S–D) sobre un catálogo ampliado de 20 prompts con foto para nutrir el Mural Mensual sin repetir prompts recientes.
 - **Invariante *Zero-Leak* e Inmutabilidad:** Mientras `status !== 'revealed'`, SQL omite físicamente el contenido/payload de la pareja; las respuestas quedan selladas (`409` ante re-envío) y se desbloquean atómicamente al llegar la segunda respuesta.
+- **Calendario de Recuerdos Bajo Demanda (`/moments`):** `GET /api/activities/calendar?month=YYYY-MM` consulta únicamente fechas `revealed` (cero `submissions` ni firmas R2 al cargar la vista). `MomentsCalendar` renderiza los días con recuerdos en círculos cromados Liquid Crystal y descarga el detalle (`GET /api/activities/:id/results` vía `MemoryDetailCard`) solo al tocar un día.
 
 ---
 
@@ -193,12 +194,27 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 ---
 
+## 6f. Álbum Semanal, Mural Mensual tipo Yope y Recorte de Siluetas (`feature/media`)
+
+- **Media Privada Zero-Egress (Cloudflare R2):** Subidas directas desde el cliente con URLs prefirmadas de corta duración y lectura mediante URLs firmadas efímeras (`useSignedMediaUrl`), sin exponer buckets públicos ni hacer proxy por Workers.
+- **Álbum Semanal vs. Mural Mensual (`/moments?tab=album`):**
+  - **Semanal (`AlbumScrapbookBoard`):** Polaroids brillantes en vivo sobre `LiquidSilkBackground` con stickers die-cut de categoría, sello de fecha y exportación PNG 9:16.
+  - **Mensual (`MonthlyYopeWall`):** Sin Polaroids. Muestra **1 solo mural a la vez** con una tira horizontal de pills de meses (`DIC 2026 · En progreso`, `NOV 2026`, ...). Durante el mes crece foto a foto desde el día 1 con aviso discreto (*"En progreso · Faltan X días..."*); en los **últimos 3 días del mes** y meses pasados desbloquea el sello postal, corazón cromado, stickers de categoría y **Descargar / Compartir PNG 9:16** sincronizado con la paleta activa de `silkThemeStore`.
+- **Recorte de Silueta Desacoplado (`SubjectCutoutProvider`):**
+  - Interfaz agnóstica (`extractSubjectCutout(blob): Promise<Blob | null>`) lista para migrar a app nativa (Capacitor + Apple Vision / ML Kit) sin tocar el mural ni la caché.
+  - Implementación Web (`WebSubjectCutoutProvider`) con carga dinámica de `@imgly/background-removal` (`isnet_quint8`, CPU/WASM, excluido del precache inicial en `vite.config.ts`), redimensionado a ~600 px, cola estrictamente secuencial de 1 foto a la vez (`SequentialCutoutQueue`), limpieza de halos alfa, detección de bordes cortados (`touchesEdges`) y caché local en **Dexie v6 (`subject_cutouts`)** con poda LRU y fallback rectangular limpio para paisajes.
+- **Composición Editorial de 2 Capas e Interactividad:**
+  - `planMonthlyYopeComposition` combina **4 plantillas asimétricas** en la capa base (cobertura 100% sin huecos) + siluetas frontales ancladas a bordes con **Painter's Algorithm** (`z-index` creciente de arriba hacia abajo para no tapar caras).
+  - Controles en vivo sincronizados 1:1 con el exportador **PNG 9:16**: botón **Reordenar**, **arrastre libre táctil** con Pointer Events (`touch-none` + `setPointerCapture`), **toque** sobre cualquier foto para alternar *silueta ↔ completa* y botón **Restablecer**.
+
+---
+
 ## 7. Tests Automatizados y Calidad de Código
 
 El proyecto cuenta con una suite completa de pruebas unitarias, de integración, middleware y seguridad ejecutadas secuencialmente (`fileParallelism: false`) para garantizar aislamiento por `TRUNCATE` *(nota: `pnpm test` limpia las tablas de usuario/pareja en la BD local; para probar resiliencia offline con recarga de página usa `pnpm run build && pnpm run preview`)*:
 
 ```bash
-# Ejecutar la suite completa de tests (173 tests / 37 suites)
+# Ejecutar la suite completa de tests (233 tests / 44 suites)
 pnpm test
 
 # Comprobar linter sin errores
@@ -220,12 +236,18 @@ pnpm run build
   - `tests/unit/webpush.crypto.test.ts`: Generación VAPID P-256, JWT ES256 (RFC 8292), cifrado/descifrado `aes128gcm` (RFC 8291) y contrato Zero-Leak.
   - `tests/unit/notifications.support.test.ts`: Detección iOS Safari vs Standalone, supresión en primer plano y rutas seguras en Service Worker.
   - `tests/unit/schemas.test.ts`: Validación de contratos de dominio y outbox.
+  - `tests/unit/calendar-utils.test.ts`: Grilla mensual Lunes→Domingo en fechas locales y formateo en español.
+  - `tests/unit/activities.photo-cadence.test.ts`: Cadencia semanal de prompts con foto (1 L–V + 1 S–D y aplazamiento anti-consecutivos).
+  - `tests/unit/media.cutout.test.ts`: `WebSubjectCutoutProvider` (mock WASM, paisajes y guarda de RAM), caché Dexie `subject_cutouts`, fallback limpio y cola secuencial (= 1).
+  - `tests/unit/media.offline-store.test.ts`: Cola offline `pending_media` + sincronización Outbox y purga automática.
 - **Middleware:**
   - `tests/middleware/auth.middleware.test.ts`: Tokens válidos/manipulados, sliding expiration y código 401.
 - **API & Integración:**
   - `tests/api/notifications.push.test.ts`: Suscripciones multi-dispositivo, `POST /test`, auto-purga `410 Gone`, disparadores Zero-Leak e idempotencia.
   - `tests/frontend/notifications.ui.test.tsx`: Guía iOS 2 pasos, *Contextual Soft-Ask* y modal de Ajustes Push.
-  - `tests/api/activities.test.ts`: Concurrencia diaria, Zero-Leak en JSON, `403` antes de revelar, inmutabilidad (`409`), idempotencia, vigencia diaria, fechas especiales y buscador musical.
+  - `tests/api/activities.test.ts`: Concurrencia diaria, Zero-Leak en JSON, `403` antes de revelar, inmutabilidad (`409`), idempotencia, vigencia diaria, fechas especiales, buscador musical, cadencia semanal de fotos y calendario mensual `GET /api/activities/calendar` Zero-Leak.
+  - `tests/api/media.monthly.test.ts`: Ventana de desbloqueo de últimos 3 días del mes, compilación Zero-Leak y aislamiento entre parejas.
+  - `tests/frontend/media.collage.test.tsx`: Álbum semanal Polaroid, `MonthlyYopeWall` (en progreso vs. desbloqueado), selector horizontal de meses (1 mural a la vez), plantillas asimétricas, Painter's Algorithm, `positionOffsets` y Web Share API Level 2.
   - `tests/api/realtime.durable-object.test.ts`: Hibernation API (`ping`/`pong`, `serializeAttachment`), presencia multi-pestaña, rechazo Zero-Leak y autolimpieza de sala de espera `user:<userId>`.
   - `tests/api/realtime.routes.test.ts`: Autorización en `GET /api/realtime/ws`, enrutamiento dinámico `user:<id>` vs `couple:<id>` y anti-spoofing.
   - `tests/api/realtime.activities-events.test.ts`: Emisión de `partner_submission_completed`, `activity_ready_to_reveal` y `affection_received` sin duplicados por idempotencia.
@@ -267,8 +289,9 @@ LazUs/
 │   └── features/               # Slices modulares de backend
 │       ├── auth/               # crypto, email, repository, service, middleware, routes
 │       ├── couple/             # repository (FOR UPDATE), service (JIT resolve), errors, routes
-│       ├── activities/         # submission y reglas de Blind Reveal
+│       ├── activities/         # submission, cadencia semanal de fotos y reglas de Blind Reveal
 │       ├── affection/          # eventos de afecto y toques NFC
+│       ├── media/              # R2 presigned URLs, collages semanales y mensuales Zero-Leak
 │       └── notifications/      # motor Web Crypto VAPID/RFC8291, endpoints y disparadores
 │
 ├── src/                        # Frontend PWA (React + Vite)
@@ -280,6 +303,7 @@ LazUs/
 │   │   ├── couple/             # vinculación, ritual de unión y estado de pulseras
 │   │   ├── activities/         # hooks de envío y visualización
 │   │   ├── affection/          # hooks de toques hápticos y afecto
+│   │   ├── media/              # SubjectCutoutProvider, MonthlyYopeWall, AlbumScrapbookBoard y exportador PNG 9:16
 │   │   └── notifications/      # guardia iOS standalone, Soft-Ask y ajustes Push
 │   ├── router.tsx              # Árbol de rutas tipadas (TanStack Router) con guards guest/auth
 │   ├── App.tsx                 # Shell móvil PWA y TanStack Query Provider

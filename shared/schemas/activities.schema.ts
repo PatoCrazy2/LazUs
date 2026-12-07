@@ -161,6 +161,26 @@ export const ActivityHistoryResponseSchema = z.object({
 })
 export type ActivityHistoryResponse = z.infer<typeof ActivityHistoryResponseSchema>
 
+export const ActivityCalendarMonthSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'El mes debe tener el formato YYYY-MM')
+
+export const ActivityCalendarDaySchema = z.object({
+  id: z.string().uuid(),
+  logical_date: z.string(),
+  category: ActivityCategorySchema,
+  occasion: ActivityOccasionSchema,
+})
+export type ActivityCalendarDay = z.infer<typeof ActivityCalendarDaySchema>
+
+export const ActivityCalendarResponseSchema = z.object({
+  month: ActivityCalendarMonthSchema,
+  days: z.array(ActivityCalendarDaySchema),
+  first_revealed_date: z.string().nullable(),
+  latest_revealed_date: z.string().nullable(),
+})
+export type ActivityCalendarResponse = z.infer<typeof ActivityCalendarResponseSchema>
+
 export const MusicSearchResultSchema = z.object({
   tracks: z.array(MusicTrackSchema),
 })
