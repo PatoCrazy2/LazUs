@@ -24,8 +24,6 @@ export interface LiquidSilkBackgroundProps {
   pulseActive?: boolean
   /** Renders its own WebGL silk layer inside the current stacking context (e.g. z-50 fullscreen overlay over opaque pages). */
   standalone?: boolean
-  /** Internal dark obsidian silk tones used exclusively while Modo LazUs is open (never selectable as a user theme). */
-  obsidianMode?: boolean
 }
 
 const OBSIDIAN_SILK_PALETTE: SilkThemePalette = {
@@ -139,10 +137,9 @@ const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
  * for `pulseActive` so toggling pulse intensity never tears down the WebGL context.
  */
 const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkCanvasLayer({ pulseActive = false, standalone = false, obsidianMode = false }) {
+  function LiquidSilkCanvasLayer({ pulseActive = false, standalone = false }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
     const pulseRef = useRef(pulseActive)
-    const obsidianRef = useRef(obsidianMode)
     const [isWebGLReady, setIsWebGLReady] = useState(false)
     const themeId = useSyncExternalStore(
       silkThemeStore.subscribe,
@@ -154,19 +151,14 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       liquidSilkBackdropStore.getSnapshot,
       () => SERVER_SNAPSHOT
     )
-    const activePalette =
-      obsidianMode || backdropSnap.obsidianActive
-        ? OBSIDIAN_SILK_PALETTE
-        : silkThemeStore.getPalette()
+    const activePalette = backdropSnap.obsidianActive
+      ? OBSIDIAN_SILK_PALETTE
+      : silkThemeStore.getPalette()
     void themeId
 
     useEffect(() => {
       pulseRef.current = pulseActive
     }, [pulseActive])
-
-    useEffect(() => {
-      obsidianRef.current = obsidianMode
-    }, [obsidianMode])
 
     useEffect(() => {
       const canvas = canvasRef.current
@@ -235,9 +227,7 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       const uSilkC2 = gl.getUniformLocation(program, 'u_silk_c2')
       const uSilkC3 = gl.getUniformLocation(program, 'u_silk_c3')
 
-      const silkColors = createMutableSilkColors(
-        obsidianRef.current ? OBSIDIAN_SILK_PALETTE : silkThemeStore.getPalette()
-      )
+      const silkColors = createMutableSilkColors(silkThemeStore.getPalette())
 
       const initialSnap = liquidSilkBackdropStore.getSnapshot()
       let obsidianLinear = initialSnap.obsidianActive ? 1.0 : 0.0
@@ -268,9 +258,7 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         const elapsed = (now - SILK_EPOCH_MS) * 0.001
         const snap = liquidSilkBackdropStore.getSnapshot()
 
-        if (obsidianRef.current) {
-          obsidianLinear = 1.0
-        } else if (snap.obsidianInstant) {
+        if (snap.obsidianInstant) {
           obsidianLinear = snap.obsidianActive ? 1.0 : 0.0
         } else if (snap.obsidianActive) {
           obsidianLinear = Math.min(1.0, obsidianLinear + dtSec / 0.62)
@@ -292,15 +280,11 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
             ? snap.obsidianOrigin.y / window.innerHeight
             : 0.08
 
-        stepSilkColors(
-          silkColors,
-          obsidianRef.current ? OBSIDIAN_SILK_PALETTE : silkThemeStore.getPalette(),
-          0.1
-        )
+        stepSilkColors(silkColors, silkThemeStore.getPalette(), 0.1)
         gl.uniform1f(uTime, elapsed)
         gl.uniform1f(uIntensity, pulseRef.current ? 1.2 : 1.0)
         gl.uniform2f(uObsidianOrigin, originXUv, originYUv)
-        gl.uniform1f(uObsidianProgress, obsidianRef.current ? 0.0 : easedObsidian)
+        gl.uniform1f(uObsidianProgress, easedObsidian)
         gl.uniform3f(uSilkC0, silkColors[0], silkColors[1], silkColors[2])
         gl.uniform3f(uSilkC1, silkColors[3], silkColors[4], silkColors[5])
         gl.uniform3f(uSilkC2, silkColors[6], silkColors[7], silkColors[8])
@@ -391,24 +375,18 @@ export const LiquidSilkBackdropHost: React.FC<LiquidSilkBackdropHostProps> = mem
  * persistent root WebGL canvas so route transitions have zero wave jumps or flashes.
  */
 export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkBackground({ pulseActive = false, standalone = false, obsidianMode = false }) {
+  function LiquidSilkBackground({ pulseActive = false, standalone = false }) {
     const hasRootHost = useContext(LiquidSilkHostContext)
 
     useEffect(() => {
-      if (!hasRootHost || standalone || obsidianMode) return
+      if (!hasRootHost || standalone) return
       return liquidSilkBackdropStore.acquire(pulseActive)
-    }, [hasRootHost, pulseActive, standalone, obsidianMode])
+    }, [hasRootHost, pulseActive, standalone])
 
-    if (hasRootHost && !standalone && !obsidianMode) {
+    if (hasRootHost && !standalone) {
       return null
     }
 
-    return (
-      <LiquidSilkCanvasLayer
-        pulseActive={pulseActive}
-        standalone={standalone}
-        obsidianMode={obsidianMode}
-      />
-    )
+    return <LiquidSilkCanvasLayer pulseActive={pulseActive} standalone={standalone} />
   }
 )

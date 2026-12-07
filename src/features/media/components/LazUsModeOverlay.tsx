@@ -1,22 +1,17 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Camera, Move, Share2, Sparkles, X } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChromeButton, LiquidSilkBackground } from '../../../components/ui'
+import { ChromeButton } from '../../../components/ui'
+import { liquidSilkBackdropStore } from '../../../lib/liquidSilkBackdropStore'
 import { useMonthlyCollages } from '../hooks/useMonthlyCollages'
 import { MomentsGallery } from './MomentsGallery'
 
 export const LAZUS_MURAL_ONBOARDED_KEY = 'lazus_mural_onboarded_v1'
 
-/**
- * Forma líquida orgánica irregular (7 lóbulos asimétricos centrados en 0,0 con radio ~100)
- * para pintar y succionar la seda negra sin bordes circulares rígidos.
- */
-const LIQUID_BLOB_PATH =
-  'M 0 -106 C 34 -116, 66 -84, 92 -58 C 118 -32, 108 10, 94 46 C 80 82, 50 116, 10 104 C -30 92, -58 118, -86 86 C -114 54, -100 8, -108 -30 C -116 -68, -78 -100, -40 -104 C -22 -106, -14 -100, 0 -106 Z'
-
-const CLOSE_SUCTION_BLOB_DELAY_MS = 220
-const CLOSE_SUCTION_TOTAL_MS = 680
+const LIQUID_PAINT_READY_MS = 540
+const CLOSE_SHADER_SUCTION_DELAY_MS = 160
+const CLOSE_SUCTION_TOTAL_MS = 660
 
 function readHasOnboarded(): boolean {
   try {
@@ -61,14 +56,15 @@ export function LazUsModeOverlayContent({
   children,
 }: LazUsModeOverlayContentProps) {
   const shouldReduceMotion = useReducedMotion()
-  const rawClipId = useId()
-  const clipId = `lazus-liquid-clip-${rawClipId.replace(/[^a-zA-Z0-9_-]/g, '')}`
-
   const useLiquidPaint = Boolean(originPoint) && !shouldReduceMotion
   const [isBgPainted, setIsBgPainted] = useState<boolean>(() => !useLiquidPaint)
   const [isClosing, setIsClosing] = useState(false)
+
+  const paintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const shaderSuctionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const onCloseRef = useRef(onClose)
+
   useEffect(() => {
     onCloseRef.current = onClose
   }, [onClose])
@@ -78,33 +74,62 @@ export function LazUsModeOverlayContent({
 
   const originX = originPoint?.x ?? (typeof window !== 'undefined' ? window.innerWidth - 48 : 320)
   const originY = originPoint?.y ?? 44
-  const maxBlobScale =
-    typeof window !== 'undefined'
-      ? Math.ceil(Math.hypot(window.innerWidth, window.innerHeight) / 68) + 2
-      : 22
+  const originRef = useRef({ x: originX, y: originY })
+  originRef.current = { x: originX, y: originY }
+
+  // Activar el teñido de seda negra en el único WebGL raíz (60fps GPU, cero segundo canvas)
+  useEffect(() => {
+    liquidSilkBackdropStore.setObsidianMode(true, originRef.current, {
+      instant: !useLiquidPaint,
+    })
+
+    if (useLiquidPaint) {
+      paintTimerRef.current = setTimeout(() => {
+        paintTimerRef.current = null
+        setIsBgPainted(true)
+      }, LIQUID_PAINT_READY_MS)
+    }
+
+    return () => {
+      if (paintTimerRef.current !== null) {
+        clearTimeout(paintTimerRef.current)
+        paintTimerRef.current = null
+      }
+      if (shaderSuctionTimerRef.current !== null) {
+        clearTimeout(shaderSuctionTimerRef.current)
+        shaderSuctionTimerRef.current = null
+      }
+      if (closeTimerRef.current !== null) {
+        clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+      // Salvaguarda al desmontar (ej. botón Atrás del navegador)
+      liquidSilkBackdropStore.setObsidianMode(false, originRef.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const handleRequestClose = useCallback(() => {
     if (isClosing) return
     if (shouldReduceMotion || !hasOnboarded) {
+      liquidSilkBackdropStore.setObsidianMode(false, originRef.current, {
+        instant: Boolean(shouldReduceMotion),
+      })
       onCloseRef.current()
       return
     }
+
     setIsClosing(true)
+    shaderSuctionTimerRef.current = setTimeout(() => {
+      shaderSuctionTimerRef.current = null
+      liquidSilkBackdropStore.setObsidianMode(false, originRef.current)
+    }, CLOSE_SHADER_SUCTION_DELAY_MS)
+
     closeTimerRef.current = setTimeout(() => {
       closeTimerRef.current = null
       onCloseRef.current()
     }, CLOSE_SUCTION_TOTAL_MS)
   }, [isClosing, shouldReduceMotion, hasOnboarded])
-
-  // Limpiar timer únicamente al desmontar el componente (nunca al cambiar isClosing)
-  useEffect(() => {
-    return () => {
-      if (closeTimerRef.current !== null) {
-        clearTimeout(closeTimerRef.current)
-        closeTimerRef.current = null
-      }
-    }
-  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -118,81 +143,19 @@ export function LazUsModeOverlayContent({
     }
   }, [handleRequestClose])
 
-  const shouldApplyBlobClip =
-    !shouldReduceMotion && ((useLiquidPaint && !isBgPainted) || isClosing)
-
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] w-full">
-      {/* Máscara SVG líquida irregular fuera del div recortado para evitar auto-referencia en Safari/Chrome */}
-      {!shouldReduceMotion && (
-        <svg
-          aria-hidden="true"
-          className="pointer-events-none fixed left-0 top-0 h-0 w-0 overflow-hidden"
-        >
-          <defs>
-            <clipPath id={clipId} clipPathUnits="userSpaceOnUse">
-              <g transform={`translate(${originX} ${originY})`}>
-                <motion.path
-                  d={LIQUID_BLOB_PATH}
-                  initial={
-                    useLiquidPaint
-                      ? { scale: 0.01, rotate: -34 }
-                      : { scale: maxBlobScale, rotate: 0 }
-                  }
-                  animate={
-                    isClosing
-                      ? { scale: 0.01, rotate: 42 }
-                      : { scale: maxBlobScale, rotate: 0 }
-                  }
-                  transition={
-                    isClosing
-                      ? {
-                          duration: (CLOSE_SUCTION_TOTAL_MS - CLOSE_SUCTION_BLOB_DELAY_MS) / 1000,
-                          delay: CLOSE_SUCTION_BLOB_DELAY_MS / 1000,
-                          ease: [0.55, 0, 1, 0.45],
-                        }
-                      : {
-                          duration: 0.7,
-                          ease: [0.22, 1, 0.36, 1],
-                        }
-                  }
-                  onAnimationComplete={() => {
-                    if (!isClosing && !isBgPainted) {
-                      setIsBgPainted(true)
-                    }
-                  }}
-                />
-              </g>
-            </clipPath>
-          </defs>
-        </svg>
-      )}
-
-      <motion.div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Modo LazUs"
-        data-lazus-mode="true"
-        data-lazus-painted={isBgPainted ? 'true' : 'false'}
-        data-lazus-closing={isClosing ? 'true' : 'false'}
-        style={shouldApplyBlobClip ? { clipPath: `url(#${clipId})` } : undefined}
-        initial={
-          useLiquidPaint || shouldReduceMotion
-            ? false
-            : { opacity: 0, scale: 0.985 }
-        }
-        animate={{ opacity: 1, scale: 1 }}
-        exit={
-          isClosing || shouldReduceMotion
-            ? { opacity: 0, transition: { duration: 0.08 } }
-            : { opacity: 0, scale: 0.96, transition: { duration: 0.22, ease: 'easeInOut' } }
-        }
-        transition={{ duration: shouldReduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
-        className="fixed inset-0 z-50 h-[100dvh] w-full overflow-hidden bg-[#07080D] text-white"
-      >
-        {/* Mismo shader WebGL de seda líquida (sincronizado con SILK_EPOCH_MS) en tonos negros exclusivos del Modo LazUs */}
-        <LiquidSilkBackground standalone obsidianMode />
-
+    <motion.div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Modo LazUs"
+      data-lazus-mode="true"
+      data-lazus-painted={isBgPainted ? 'true' : 'false'}
+      data-lazus-closing={isClosing ? 'true' : 'false'}
+      initial={false}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, transition: { duration: shouldReduceMotion ? 0 : 0.14 } }}
+      className="fixed inset-0 z-50 h-[100dvh] w-full overflow-hidden bg-transparent text-white"
+    >
       <div className="relative z-10 h-full w-full">
         <AnimatePresence mode="wait" initial={false}>
           {!hasOnboarded ? (
@@ -232,8 +195,8 @@ export function LazUsModeOverlayContent({
                         <Camera className="h-3.5 w-3.5" />
                       </span>
                       <span>
-                        <strong className="font-semibold text-white">Crece foto a foto:</strong> cada
-                        reto con foto revelado del mes se suma aquí automáticamente.
+                        <strong className="font-semibold text-white">Crece foto a foto:</strong>{' '}
+                        cada reto con foto revelado del mes se suma aquí automáticamente.
                       </span>
                     </li>
                     <li className="flex items-start gap-3">
@@ -289,7 +252,6 @@ export function LazUsModeOverlayContent({
         </AnimatePresence>
       </div>
     </motion.div>
-    </div>
   )
 }
 
@@ -327,7 +289,7 @@ export function LazUsModeOverlay({
       ? currentMonthLock.is_unlocked
       : monthlyCollages.some((c) => c.is_unlocked)
 
-  // Bloquear scroll del body mientras el Modo LazUs está abierto (Escape se maneja en LazUsModeOverlayContent)
+  // Bloquear scroll del body mientras el Modo LazUs está abierto
   useEffect(() => {
     if (!isOpen) return
 
