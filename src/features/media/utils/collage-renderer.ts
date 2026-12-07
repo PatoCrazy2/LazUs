@@ -607,22 +607,25 @@ export async function renderMonthlyCollageCanvas(
 
         let cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
         let cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
+        const hasManualOffset = Boolean(options.layoutPrefs?.positionOffsets?.[entry.photo.media_key])
 
         // Mismo anclaje de bordes que MonthlyYopeWall para cero cortes flotando
-        if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
-          cy = Math.round(wallBottomY - drawH / 2 + 8)
-        } else if (
-          slot.anchor === 'right-edge' &&
-          entry.touchesEdges.right &&
-          !entry.touchesEdges.left
-        ) {
-          cx = Math.round(COLLAGE_WIDTH - drawW / 2 + 8)
-        } else if (
-          slot.anchor === 'left-edge' &&
-          entry.touchesEdges.left &&
-          !entry.touchesEdges.right
-        ) {
-          cx = Math.round(drawW / 2 - 8)
+        if (!hasManualOffset) {
+          if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
+            cy = Math.round(wallBottomY - drawH / 2 + 8)
+          } else if (
+            slot.anchor === 'right-edge' &&
+            entry.touchesEdges.right &&
+            !entry.touchesEdges.left
+          ) {
+            cx = Math.round(COLLAGE_WIDTH - drawW / 2 + 8)
+          } else if (
+            slot.anchor === 'left-edge' &&
+            entry.touchesEdges.left &&
+            !entry.touchesEdges.right
+          ) {
+            cx = Math.round(drawW / 2 - 8)
+          }
         }
 
         drawDieCutSilhouette(ctx, {

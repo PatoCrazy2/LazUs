@@ -1,5 +1,5 @@
 import { Camera, ImageOff, Lock, Share2, Shuffle, Sparkles } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
 import { ChromeButton } from '../../../components/ui'
 import {
@@ -12,6 +12,7 @@ import {
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,
   type PlannedYopePlacement,
+  type YopePositionOffset,
 } from '../utils/yope-layout'
 import {
   CategoryIconDieCut,
@@ -121,7 +122,8 @@ function useMonthlyWallAssets(photos: MonthlyYopePhotoItem[]) {
 
 function getForegroundPositionStyle(
   placement: PlannedYopePlacement,
-  touchesEdges?: CutoutEdgeTouch | null
+  touchesEdges?: CutoutEdgeTouch | null,
+  hasManualOffset = false
 ): {
   containerStyle: React.CSSProperties
   alignClass: string
@@ -131,51 +133,54 @@ function getForegroundPositionStyle(
   const touchesLeft = Boolean(touchesEdges?.left)
   const touchesRight = Boolean(touchesEdges?.right)
 
-  // Anclaje directo al borde inferior para retratos cortados a la cintura (cero cortes flotando)
-  if (slot.anchor.startsWith('bottom') && touchesBottom) {
-    return {
-      containerStyle: {
-        left: `${slot.cxPct}%`,
-        bottom: '-1%',
-        width: `${slot.widthPct}%`,
-        height: `${slot.maxHeightPct}%`,
-        zIndex: slot.zOrder,
-        transform: `translateX(-50%) rotate(${slot.angleDeg}deg)`,
-        transformOrigin: 'bottom center',
-      },
-      alignClass: 'items-end justify-center',
+  // Si el usuario arrastró manualmente esta silueta, respetar exactamente su (cxPct, cyPct)
+  if (!hasManualOffset) {
+    // Anclaje directo al borde inferior para retratos cortados a la cintura (cero cortes flotando)
+    if (slot.anchor.startsWith('bottom') && touchesBottom) {
+      return {
+        containerStyle: {
+          left: `${slot.cxPct}%`,
+          bottom: '-1%',
+          width: `${slot.widthPct}%`,
+          height: `${slot.maxHeightPct}%`,
+          zIndex: slot.zOrder,
+          transform: `translateX(-50%) rotate(${slot.angleDeg}deg)`,
+          transformOrigin: 'bottom center',
+        },
+        alignClass: 'items-end justify-center',
+      }
     }
-  }
 
-  // Anclaje lateral derecho (ej. mano o taza entrando desde el borde derecho)
-  if (slot.anchor === 'right-edge' && touchesRight && !touchesLeft) {
-    return {
-      containerStyle: {
-        right: '-1%',
-        top: `${slot.cyPct}%`,
-        width: `${slot.widthPct}%`,
-        height: `${slot.maxHeightPct}%`,
-        zIndex: slot.zOrder,
-        transform: `translateY(-50%) rotate(${slot.angleDeg}deg)`,
-        transformOrigin: 'center right',
-      },
-      alignClass: 'items-center justify-end',
+    // Anclaje lateral derecho (ej. mano o taza entrando desde el borde derecho)
+    if (slot.anchor === 'right-edge' && touchesRight && !touchesLeft) {
+      return {
+        containerStyle: {
+          right: '-1%',
+          top: `${slot.cyPct}%`,
+          width: `${slot.widthPct}%`,
+          height: `${slot.maxHeightPct}%`,
+          zIndex: slot.zOrder,
+          transform: `translateY(-50%) rotate(${slot.angleDeg}deg)`,
+          transformOrigin: 'center right',
+        },
+        alignClass: 'items-center justify-end',
+      }
     }
-  }
 
-  // Anclaje lateral izquierdo (ej. objeto entrando desde el borde izquierdo)
-  if (slot.anchor === 'left-edge' && touchesLeft && !touchesRight) {
-    return {
-      containerStyle: {
-        left: '-1%',
-        top: `${slot.cyPct}%`,
-        width: `${slot.widthPct}%`,
-        height: `${slot.maxHeightPct}%`,
-        zIndex: slot.zOrder,
-        transform: `translateY(-50%) rotate(${slot.angleDeg}deg)`,
-        transformOrigin: 'center left',
-      },
-      alignClass: 'items-center justify-start',
+    // Anclaje lateral izquierdo (ej. objeto entrando desde el borde izquierdo)
+    if (slot.anchor === 'left-edge' && touchesLeft && !touchesRight) {
+      return {
+        containerStyle: {
+          left: '-1%',
+          top: `${slot.cyPct}%`,
+          width: `${slot.widthPct}%`,
+          height: `${slot.maxHeightPct}%`,
+          zIndex: slot.zOrder,
+          transform: `translateY(-50%) rotate(${slot.angleDeg}deg)`,
+          transformOrigin: 'center left',
+        },
+        alignClass: 'items-center justify-start',
+      }
     }
   }
 
@@ -208,6 +213,18 @@ export function MonthlyYopeWall({
   const visiblePhotos = useMemo(() => photos.slice(0, 12), [photos])
   const [shuffleSeed, setShuffleSeed] = useState(0)
   const [modeOverrides, setModeOverrides] = useState<Record<string, 'silhouette' | 'full'>>({})
+  const [positionOffsets, setPositionOffsets] = useState<Record<string, YopePositionOffset>>({})
+  const [draggingMediaKey, setDraggingMediaKey] = useState<string | null>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const dragSessionRef = useRef<{
+    mediaKey: string
+    pointerId: number
+    startX: number
+    startY: number
+    originDx: number
+    originDy: number
+    moved: boolean
+  } | null>(null)
 
   const { assets, failedKeys } = useMonthlyWallAssets(visiblePhotos)
   const stickerAngles = [-9, 6, -5, 8, -7]
@@ -222,8 +239,12 @@ export function MonthlyYopeWall({
         touchesEdges: asset?.touchesEdges ?? null,
       }
     })
-    return planMonthlyYopeComposition(metaInputs, { shuffleSeed, modeOverrides })
-  }, [visiblePhotos, assets, shuffleSeed, modeOverrides])
+    return planMonthlyYopeComposition(metaInputs, {
+      shuffleSeed,
+      modeOverrides,
+      positionOffsets,
+    })
+  }, [visiblePhotos, assets, shuffleSeed, modeOverrides, positionOffsets])
 
   const photoById = useMemo(
     () => new Map(visiblePhotos.map((p) => [p.id, p])),
@@ -238,6 +259,92 @@ export function MonthlyYopeWall({
       ...prev,
       [mediaKey]: nextMode,
     }))
+    // Si pasa a capa base, limpiar su desplazamiento previo
+    if (nextMode === 'full') {
+      setPositionOffsets((prev) => {
+        if (!(mediaKey in prev)) return prev
+        const next = { ...prev }
+        delete next[mediaKey]
+        return next
+      })
+    }
+  }
+
+  const handleShuffle = () => {
+    setShuffleSeed((s) => s + 1)
+    setPositionOffsets({})
+  }
+
+  const handleForegroundPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    mediaKey: string
+  ) => {
+    const origin = positionOffsets[mediaKey] ?? { dxPct: 0, dyPct: 0 }
+    dragSessionRef.current = {
+      mediaKey,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originDx: origin.dxPct,
+      originDy: origin.dyPct,
+      moved: false,
+    }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // Ignorar en entornos sin soporte de setPointerCapture
+    }
+  }
+
+  const handleForegroundPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const session = dragSessionRef.current
+    if (!session || session.pointerId !== e.pointerId) return
+
+    const dxPx = e.clientX - session.startX
+    const dyPx = e.clientY - session.startY
+    if (!session.moved && Math.hypot(dxPx, dyPx) < 6) {
+      return
+    }
+
+    if (!session.moved) {
+      session.moved = true
+      setDraggingMediaKey(session.mediaKey)
+    }
+
+    const rect = stageRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return
+
+    const nextDx = Math.max(-45, Math.min(45, session.originDx + (dxPx / rect.width) * 100))
+    const nextDy = Math.max(-45, Math.min(45, session.originDy + (dyPx / rect.height) * 100))
+
+    setPositionOffsets((prev) => ({
+      ...prev,
+      [session.mediaKey]: { dxPct: nextDx, dyPct: nextDy },
+    }))
+  }
+
+  const handleForegroundPointerEnd = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    mediaKey: string
+  ) => {
+    const session = dragSessionRef.current
+    if (!session || session.pointerId !== e.pointerId) return
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      // Ignorar
+    }
+
+    const wasDragged = session.moved
+    dragSessionRef.current = null
+    setDraggingMediaKey(null)
+
+    if (!wasDragged) {
+      handleTogglePhotoMode(mediaKey, 'silhouette')
+    }
   }
 
   const stageSizeClass =
@@ -289,7 +396,7 @@ export function MonthlyYopeWall({
           {visiblePhotos.length >= 2 && (
             <button
               type="button"
-              onClick={() => setShuffleSeed((s) => s + 1)}
+              onClick={handleShuffle}
               className="inline-flex items-center gap-1 text-[10px] font-ui-soft font-semibold px-2.5 py-1.5 rounded-full border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text)] shadow-2xs transition-all active:scale-95 cursor-pointer"
               title="Reordenar composición del mural"
             >
@@ -334,6 +441,7 @@ export function MonthlyYopeWall({
 
       {/* Lienzo Mural Yope edge-to-edge en proporción compacta 9:14 (2 capas: tapiz 100% + siluetas encima) */}
       <div
+        ref={stageRef}
         className={`relative -mx-4 sm:-mx-5 overflow-hidden ${stageSizeClass} flex items-center justify-center`}
       >
         {visiblePhotos.length === 0 ? (
@@ -409,9 +517,12 @@ export function MonthlyYopeWall({
                 )
               }
 
+              const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
+              const isDraggingThis = draggingMediaKey === placement.mediaKey
               const { containerStyle, alignClass } = getForegroundPositionStyle(
                 placement,
-                asset?.touchesEdges
+                asset?.touchesEdges,
+                hasManualOffset
               )
 
               return (
@@ -423,16 +534,26 @@ export function MonthlyYopeWall({
                   data-cutout-layer="foreground"
                   data-cutout-scale={placement.slot.scale}
                   disabled={!canToggle}
-                  onClick={() => handleTogglePhotoMode(placement.mediaKey, 'silhouette')}
+                  onPointerDown={(e) => handleForegroundPointerDown(e, placement.mediaKey)}
+                  onPointerMove={handleForegroundPointerMove}
+                  onPointerUp={(e) => handleForegroundPointerEnd(e, placement.mediaKey)}
+                  onPointerCancel={(e) => handleForegroundPointerEnd(e, placement.mediaKey)}
                   aria-label={
                     canToggle
-                      ? `Silueta ${photo.dateLabel} (toca para ver foto completa)`
+                      ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
                       : `Recuerdo ${photo.dateLabel}`
                   }
-                  className={`absolute flex ${alignClass} select-none border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
-                    canToggle ? 'cursor-pointer active:scale-95' : 'pointer-events-none'
+                  className={`absolute flex ${alignClass} select-none touch-none border-0 bg-transparent p-0 ${
+                    isDraggingThis
+                      ? 'cursor-grabbing scale-[1.03]'
+                      : canToggle
+                        ? 'cursor-grab transition-transform duration-300 ease-out'
+                        : 'pointer-events-none'
                   }`}
-                  style={containerStyle}
+                  style={{
+                    ...containerStyle,
+                    zIndex: isDraggingThis ? 38 : containerStyle.zIndex,
+                  }}
                 >
                   {!asset && !failed ? (
                     <div
@@ -477,7 +598,7 @@ export function MonthlyYopeWall({
 
       {visiblePhotos.length >= 2 && (
         <p className="text-center text-[10px] font-ui-soft text-[var(--brand-text-muted)]/75 px-2">
-          Toca cualquier foto para alternar entre silueta y foto completa
+          Arrastra las siluetas para moverlas o toca cualquier foto para alternar silueta / completa
         </p>
       )}
 
@@ -503,7 +624,9 @@ export function MonthlyYopeWall({
                 size="md"
                 fullWidth={false}
                 loading={isExporting}
-                onClick={() => void onExportPng({ shuffleSeed, modeOverrides })}
+                onClick={() =>
+                  void onExportPng({ shuffleSeed, modeOverrides, positionOffsets })
+                }
                 icon={<Share2 className="w-4 h-4 shrink-0" />}
                 className="px-5"
               >

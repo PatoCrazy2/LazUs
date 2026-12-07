@@ -32,10 +32,17 @@ export interface YopeWallSlot {
   anchor: YopeSlotAnchor
 }
 
+export interface YopePositionOffset {
+  dxPct: number
+  dyPct: number
+}
+
 export interface MonthlyWallLayoutPrefs {
   shuffleSeed: number
   /** Overrides manuales del usuario al tocar fotos: mediaKey -> 'silhouette' | 'full' */
   modeOverrides: Record<string, 'silhouette' | 'full'>
+  /** Desplazamientos manuales en porcentaje del lienzo al arrastrar siluetas: mediaKey -> { dxPct, dyPct } */
+  positionOffsets?: Record<string, YopePositionOffset>
 }
 
 export interface YopePhotoMetaInput {
@@ -151,47 +158,47 @@ function buildBackdropSlots(count: number, shuffleSeed: number): YopeWallSlot[] 
   }
 
   if (count <= 5) {
-    // Mosaico 2×2 sobredimensionado (cubre 100%) + opcional 5ª foto centrada detrás
+    // Mosaico asimétrico 2×2 (escalas variadas, costuras desfasadas, cobertura 100%)
     const base4: YopeWallSlot[] = [
       {
-        cxPct: 24,
-        cyPct: 25,
-        widthPct: 64,
-        maxHeightPct: 58,
-        angleDeg: -2.4 * flip,
+        cxPct: 26,
+        cyPct: 28,
+        widthPct: 68,
+        maxHeightPct: 64,
+        angleDeg: -3.2 * flip,
         zOrder: 1,
         scale: 'hero',
         layer: 'backdrop',
         anchor: 'left-edge',
       },
       {
-        cxPct: 76,
-        cyPct: 25,
-        widthPct: 64,
-        maxHeightPct: 58,
-        angleDeg: 2.0 * flip,
+        cxPct: 78,
+        cyPct: 21,
+        widthPct: 58,
+        maxHeightPct: 52,
+        angleDeg: 3.6 * flip,
         zOrder: 2,
-        scale: 'hero',
+        scale: 'medium',
         layer: 'backdrop',
         anchor: 'right-edge',
       },
       {
-        cxPct: 25,
-        cyPct: 75,
-        widthPct: 64,
-        maxHeightPct: 58,
-        angleDeg: 1.8 * flip,
+        cxPct: 23,
+        cyPct: 77,
+        widthPct: 60,
+        maxHeightPct: 54,
+        angleDeg: 2.8 * flip,
         zOrder: 3,
-        scale: 'hero',
+        scale: 'medium',
         layer: 'backdrop',
         anchor: 'bottom-left',
       },
       {
-        cxPct: 75,
-        cyPct: 75,
-        widthPct: 64,
-        maxHeightPct: 58,
-        angleDeg: -2.2 * flip,
+        cxPct: 74,
+        cyPct: 72,
+        widthPct: 68,
+        maxHeightPct: 66,
+        angleDeg: -2.6 * flip,
         zOrder: 4,
         scale: 'hero',
         layer: 'backdrop',
@@ -200,13 +207,13 @@ function buildBackdropSlots(count: number, shuffleSeed: number): YopeWallSlot[] 
     ]
     if (count === 5) {
       base4.push({
-        cxPct: 50,
-        cyPct: 50,
-        widthPct: 56,
-        maxHeightPct: 44,
-        angleDeg: 2.6 * flip,
+        cxPct: 52,
+        cyPct: 48,
+        widthPct: 52,
+        maxHeightPct: 38,
+        angleDeg: 4.2 * flip,
         zOrder: 5,
-        scale: 'medium',
+        scale: 'accent',
         layer: 'backdrop',
         anchor: 'center',
       })
@@ -214,75 +221,52 @@ function buildBackdropSlots(count: number, shuffleSeed: number): YopeWallSlot[] 
     return base4
   }
 
-  // 6+ fotos de fondo: mosaico 2×3 escalonado cubriendo [-8%..108%] × [-5%..105%] sin huecos
-  const base6: YopeWallSlot[] = [
-    {
-      cxPct: 24,
-      cyPct: 17,
-      widthPct: 64,
-      maxHeightPct: 42,
-      angleDeg: -2.4 * flip,
-      zOrder: 1,
-      scale: 'medium',
-      layer: 'backdrop',
-      anchor: 'left-edge',
-    },
-    {
-      cxPct: 76,
-      cyPct: 17,
-      widthPct: 64,
-      maxHeightPct: 42,
-      angleDeg: 2.1 * flip,
-      zOrder: 2,
-      scale: 'medium',
-      layer: 'backdrop',
-      anchor: 'right-edge',
-    },
-    {
-      cxPct: 23,
-      cyPct: 50,
-      widthPct: 62,
-      maxHeightPct: 42,
-      angleDeg: 1.9 * flip,
-      zOrder: 3,
-      scale: 'medium',
-      layer: 'backdrop',
-      anchor: 'left-edge',
-    },
-    {
-      cxPct: 77,
-      cyPct: 50,
-      widthPct: 64,
-      maxHeightPct: 42,
-      angleDeg: -2.2 * flip,
-      zOrder: 4,
-      scale: 'medium',
-      layer: 'backdrop',
-      anchor: 'right-edge',
-    },
-    {
-      cxPct: 25,
-      cyPct: 83,
-      widthPct: 64,
-      maxHeightPct: 42,
-      angleDeg: -1.8 * flip,
-      zOrder: 5,
-      scale: 'medium',
-      layer: 'backdrop',
-      anchor: 'bottom-left',
-    },
-    {
-      cxPct: 75,
-      cyPct: 83,
-      widthPct: 64,
-      maxHeightPct: 42,
-      angleDeg: 2.3 * flip,
-      zOrder: 6,
-      scale: 'medium',
-      layer: 'backdrop',
-      anchor: 'bottom-right',
-    },
+  // 6+ fotos de fondo: 4 plantillas editoriales asimétricas (mezcla de piezas altas, anchas y compactas, 100% cubierto)
+  const variant = ((shuffleSeed % 4) + 4) % 4
+  const mirrorSlot = (slot: YopeWallSlot): YopeWallSlot => ({
+    ...slot,
+    cxPct: 100 - slot.cxPct,
+    angleDeg: -slot.angleDeg,
+    anchor:
+      slot.anchor === 'left-edge'
+        ? 'right-edge'
+        : slot.anchor === 'right-edge'
+          ? 'left-edge'
+          : slot.anchor === 'bottom-left'
+            ? 'bottom-right'
+            : slot.anchor === 'bottom-right'
+              ? 'bottom-left'
+              : slot.anchor,
+  })
+
+  // Plantilla A: columna alta izq + panorámica sup der + bloque compacto medio-der + ancha inf izq
+  const templateA: YopeWallSlot[] = [
+    { cxPct: 21, cyPct: 23, widthPct: 60, maxHeightPct: 58, angleDeg: -3.4, zOrder: 1, scale: 'hero', layer: 'backdrop', anchor: 'left-edge' },
+    { cxPct: 71, cyPct: 14, widthPct: 72, maxHeightPct: 38, angleDeg: 2.8, zOrder: 2, scale: 'medium', layer: 'backdrop', anchor: 'right-edge' },
+    { cxPct: 77, cyPct: 42, widthPct: 60, maxHeightPct: 36, angleDeg: -4.1, zOrder: 3, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+    { cxPct: 30, cyPct: 61, widthPct: 68, maxHeightPct: 42, angleDeg: 2.4, zOrder: 4, scale: 'medium', layer: 'backdrop', anchor: 'left-edge' },
+    { cxPct: 79, cyPct: 78, widthPct: 56, maxHeightPct: 56, angleDeg: 3.6, zOrder: 5, scale: 'hero', layer: 'backdrop', anchor: 'bottom-right' },
+    { cxPct: 32, cyPct: 89, widthPct: 74, maxHeightPct: 34, angleDeg: -2.2, zOrder: 6, scale: 'medium', layer: 'backdrop', anchor: 'bottom-left' },
   ]
+
+  // Plantilla B: cabecera panorámica + columna alta izq + bloque der + pie asimétrico
+  const templateB: YopeWallSlot[] = [
+    { cxPct: 50, cyPct: 15, widthPct: 108, maxHeightPct: 38, angleDeg: -1.8, zOrder: 1, scale: 'hero', layer: 'backdrop', anchor: 'top-center' },
+    { cxPct: 22, cyPct: 50, widthPct: 58, maxHeightPct: 52, angleDeg: 3.2, zOrder: 2, scale: 'hero', layer: 'backdrop', anchor: 'left-edge' },
+    { cxPct: 74, cyPct: 43, widthPct: 64, maxHeightPct: 36, angleDeg: -3.6, zOrder: 3, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+    { cxPct: 78, cyPct: 76, widthPct: 58, maxHeightPct: 58, angleDeg: 2.9, zOrder: 4, scale: 'hero', layer: 'backdrop', anchor: 'bottom-right' },
+    { cxPct: 28, cyPct: 78, widthPct: 64, maxHeightPct: 36, angleDeg: -2.8, zOrder: 5, scale: 'medium', layer: 'backdrop', anchor: 'bottom-left' },
+    { cxPct: 48, cyPct: 90, widthPct: 72, maxHeightPct: 32, angleDeg: 2.0, zOrder: 6, scale: 'accent', layer: 'backdrop', anchor: 'bottom-center' },
+  ]
+
+  const base6 =
+    variant === 0
+      ? templateA
+      : variant === 1
+        ? templateA.map(mirrorSlot)
+        : variant === 2
+          ? templateB
+          : templateB.map(mirrorSlot)
 
   // Si el usuario alternó más de 6 fotos a "completa", agregar piezas rectangulares zine encima del tapiz
   const extras: YopeWallSlot[] = [
@@ -558,16 +542,27 @@ export function planMonthlyYopeComposition(
   // menor cyPct (más arriba) SIEMPRE queda detrás de mayor cyPct (más abajo) -> cero caras tapadas.
   assignedPairs.sort((a, b) => a.slot.cyPct - b.slot.cyPct)
 
+  const positionOffsets = prefs.positionOffsets ?? {}
+  const applyOffset = (mediaKey: string, slot: YopeWallSlot): YopeWallSlot => {
+    const offset = positionOffsets[mediaKey]
+    if (!offset) return slot
+    return {
+      ...slot,
+      cxPct: Math.max(4, Math.min(96, slot.cxPct + offset.dxPct)),
+      cyPct: Math.max(4, Math.min(96, slot.cyPct + offset.dyPct)),
+    }
+  }
+
   const foregroundPlacements: PlannedYopePlacement[] = assignedPairs.map(({ item, slot }, idx) => ({
     id: item.id,
     mediaKey: item.mediaKey,
     layer: 'foreground',
     renderMode: 'silhouette',
-    slot: {
+    slot: applyOffset(item.mediaKey, {
       ...slot,
       layer: 'foreground',
       zOrder: 20 + idx,
-    },
+    }),
   }))
 
   return [...backdropPlacements, ...foregroundPlacements]

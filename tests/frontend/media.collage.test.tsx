@@ -382,10 +382,34 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(toggledEntry?.renderMode).toBe('full')
     expect(toggledEntry?.layer).toBe('backdrop')
 
-    // Reordenar (shuffleSeed) varía la distribución
+    // Reordenar (shuffleSeed) varía la distribución y cambia de plantilla asimétrica
     const shuffled = planMonthlyYopeComposition(items, { shuffleSeed: 1, modeOverrides: {} })
     expect(shuffled.map((p) => `${p.id}:${p.layer}:${p.slot.cxPct}`)).not.toEqual(
       planned.map((p) => `${p.id}:${p.layer}:${p.slot.cxPct}`)
+    )
+
+    // El tapiz base rompe la cuadrícula uniforme: mezcla múltiples tamaños (no todos miden igual)
+    const uniqueBackdropSizes = new Set(
+      backdrop.map((b) => `${b.slot.widthPct}x${b.slot.maxHeightPct}`)
+    )
+    expect(uniqueBackdropSizes.size).toBeGreaterThanOrEqual(4)
+
+    // positionOffsets desplaza y acota las siluetas frontales dentro de [4, 96]
+    const dragged = planMonthlyYopeComposition(items, {
+      shuffleSeed: 0,
+      modeOverrides: {},
+      positionOffsets: {
+        [firstFg.mediaKey]: { dxPct: 12.5, dyPct: -15 },
+      },
+    })
+    const draggedEntry = dragged.find((p) => p.mediaKey === firstFg.mediaKey)
+    expect(draggedEntry?.slot.cxPct).toBeCloseTo(
+      Math.max(4, Math.min(96, firstFg.slot.cxPct + 12.5)),
+      5
+    )
+    expect(draggedEntry?.slot.cyPct).toBeCloseTo(
+      Math.max(4, Math.min(96, firstFg.slot.cyPct - 15)),
+      5
     )
   })
 })

@@ -45,6 +45,7 @@ export {
   type PlannedYopePlacement,
   type YopeLayerRole,
   type YopePhotoMetaInput,
+  type YopePositionOffset,
   type YopeSlotAnchor,
   type YopeSlotScale,
   type YopeWallSlot,
