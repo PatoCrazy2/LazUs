@@ -132,9 +132,32 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(liveHtml).toContain('4 recuerdos revelados')
     expect(liveHtml).toContain('SEMANA')
     expect(liveHtml).toContain('polaroid-1.webp')
-    expect(liveHtml).toContain('Toca las fotos para descargarlas en PNG con stickers')
+    expect(liveHtml).toContain('Descargar / Compartir PNG')
+    expect(liveHtml).not.toContain('Toca las fotos para descargarlas en PNG con stickers')
     expect(liveHtml).not.toContain('Prompt secreto que no debe mostrarse')
     expect(liveHtml).not.toContain('Texto que no debe aparecer en el álbum')
+
+    // Con más de 3 semanas: difiere el montaje de las antiguas bajo demanda
+    const fiveWeeks: WeeklyCollageItem[] = Array.from({ length: 5 }, (_, idx) => ({
+      ...weeklyCollage,
+      id: `11111111-1111-4111-8111-11111111111${idx}`,
+      week_start_date: `2026-11-0${idx + 1}`,
+      week_end_date: `2026-11-0${idx + 7}`,
+    }))
+    const paginatedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MomentsGalleryView
+          collages={fiveWeeks}
+          isLoading={false}
+          onExportWeekly={noop}
+          exportingId={null}
+          feedbackMessage={null}
+          errorMessage={null}
+        />
+      </QueryClientProvider>
+    )
+    expect(paginatedHtml.match(/Descargar \/ Compartir PNG/g)).toHaveLength(3)
+    expect(paginatedHtml).toContain('Ver semanas anteriores (2)')
   })
 
   it('calcula slots tipo Yope para 1 a 12 fotos y extrae música, fotos y categorías de stickers', () => {

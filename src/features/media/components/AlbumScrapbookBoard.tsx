@@ -2,7 +2,6 @@ import {
   Clock,
   Compass,
   Dices,
-  Download,
   Flame,
   Footprints,
   Heart,
@@ -232,8 +231,6 @@ export function AlbumScrapbookBoard({
   isExporting,
   onExportPng,
 }: AlbumScrapbookBoardProps) {
-  const [isExportOpen, setIsExportOpen] = useState(false)
-
   const angles = [-5, 4.2, -3.5, 4.8, -6, 3, -4.2, 5.2, -2.8, 3.8, -4.6, 2.6]
   const stickerAngles = [-8, 6, -5, 9, -7]
 
@@ -250,21 +247,8 @@ export function AlbumScrapbookBoard({
         <DateStampDieCut top={stampTop} bottom={stampBottom} />
       </div>
 
-      {/* Tablero interactivo de Polaroids + stickers directamente sobre LiquidSilkBackground */}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={isExportOpen}
-        aria-label={`Abrir opciones de descarga para ${title}`}
-        onClick={() => setIsExportOpen((prev) => !prev)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            setIsExportOpen((prev) => !prev)
-          }
-        }}
-        className="group relative w-full py-4 px-1 cursor-pointer focus:outline-none"
-      >
+      {/* Tablero de Polaroids + stickers directamente sobre LiquidSilkBackground */}
+      <div className="group relative w-full py-3 px-1">
         {photos.length === 0 ? (
           <div className="relative flex flex-col items-center justify-center py-6 gap-4">
             <ChromeHeartDieCutBadge className="scale-125 -rotate-6" />
@@ -329,7 +313,7 @@ export function AlbumScrapbookBoard({
           </div>
         ) : (
           /* Mosaico Yope superpuesto (5 a 12 fotos) */
-          <div className="relative grid grid-cols-3 gap-x-1 gap-y-0.5 max-w-[360px] mx-auto py-1">
+          <div className="relative grid grid-cols-3 gap-x-1 gap-y-0.5 max-w-[360px] mx-auto pt-3 pb-1">
             {photos.slice(0, 12).map((photo, idx) => (
               <div
                 key={photo.id}
@@ -344,7 +328,7 @@ export function AlbumScrapbookBoard({
                 />
               </div>
             ))}
-            <ChromeHeartDieCutBadge className="absolute -bottom-2 -left-1 -rotate-12 z-30" />
+            <ChromeHeartDieCutBadge className="absolute -top-2 -right-1 rotate-12 z-30" />
           </div>
         )}
 
@@ -360,32 +344,20 @@ export function AlbumScrapbookBoard({
             ))}
           </div>
         )}
-
-        {!isExportOpen && (
-          <p className="mt-3 text-center text-[11px] font-ui-soft text-[var(--brand-text-muted)]/75 flex items-center justify-center gap-1">
-            <Download className="w-3 h-3 text-[var(--brand-magenta)]" />
-            <span>Toca las fotos para descargarlas en PNG con stickers</span>
-          </p>
-        )}
       </div>
 
-      {/* Acción directa de descarga / compartido PNG al tocar las Polaroids */}
-      {isExportOpen && (
-        <div className="flex justify-center pt-1">
-          <ChromeButton
-            size="sm"
-            fullWidth={false}
-            loading={isExporting}
-            onClick={(e) => {
-              e.stopPropagation()
-              void onExportPng()
-            }}
-            icon={<Share2 className="w-3.5 h-3.5 shrink-0" />}
-          >
-            {isExporting ? 'Preparando PNG...' : 'Descargar / Compartir PNG'}
-          </ChromeButton>
-        </div>
-      )}
+      {/* Acción directa de descarga / compartido PNG siempre visible */}
+      <div className="flex justify-center pt-0.5">
+        <ChromeButton
+          size="sm"
+          fullWidth={false}
+          loading={isExporting}
+          onClick={() => void onExportPng()}
+          icon={<Share2 className="w-3.5 h-3.5 shrink-0" />}
+        >
+          {isExporting ? 'Preparando PNG...' : 'Descargar / Compartir PNG'}
+        </ChromeButton>
+      </div>
     </article>
   )
 }

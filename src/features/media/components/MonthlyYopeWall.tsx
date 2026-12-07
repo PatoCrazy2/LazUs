@@ -59,7 +59,7 @@ interface ResolvedPhotoAsset {
  */
 const SILHOUETTE_DEPTH_FILTER = 'drop-shadow(0 8px 16px rgba(15, 23, 42, 0.30))'
 const SILHOUETTE_ACTIVE_FILTER =
-  'drop-shadow(0 0 8px rgba(255, 255, 255, 0.90)) drop-shadow(0 0 18px rgba(255, 46, 147, 0.42)) drop-shadow(0 14px 24px rgba(15, 23, 42, 0.34))'
+  'drop-shadow(0 0 6px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 14px rgba(255, 255, 255, 0.45)) drop-shadow(0 12px 22px rgba(15, 23, 42, 0.30))'
 
 /**
  * Resuelve todos los recortes visibles del mural de forma secuencial (1 foto a la vez)
@@ -141,6 +141,8 @@ function getForegroundPositionStyle(
 ): {
   containerStyle: React.CSSProperties
   alignClass: string
+  objectPosClass: string
+  maskPosition: string
 } {
   const { slot } = placement
   const touchesBottom = Boolean(touchesEdges?.bottom)
@@ -163,6 +165,8 @@ function getForegroundPositionStyle(
           transformOrigin: 'bottom center',
         },
         alignClass: 'items-end justify-center',
+        objectPosClass: 'object-bottom',
+        maskPosition: 'bottom center',
       }
     }
 
@@ -179,6 +183,8 @@ function getForegroundPositionStyle(
           transformOrigin: 'center right',
         },
         alignClass: 'items-center justify-end',
+        objectPosClass: 'object-right',
+        maskPosition: 'center right',
       }
     }
 
@@ -195,6 +201,8 @@ function getForegroundPositionStyle(
           transformOrigin: 'center left',
         },
         alignClass: 'items-center justify-start',
+        objectPosClass: 'object-left',
+        maskPosition: 'center left',
       }
     }
   }
@@ -209,6 +217,8 @@ function getForegroundPositionStyle(
       transform: `translate(-50%, -50%) rotate(${slot.angleDeg}deg)${dragScale}`,
     },
     alignClass: 'items-center justify-center',
+    objectPosClass: 'object-center',
+    maskPosition: 'center',
   }
 }
 
@@ -726,7 +736,7 @@ export function MonthlyYopeWall({
 
               const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
               const isDraggingThis = draggingMediaKey === placement.mediaKey
-              const { containerStyle, alignClass } = getForegroundPositionStyle(
+              const { containerStyle, alignClass, objectPosClass } = getForegroundPositionStyle(
                 placement,
                 asset?.touchesEdges,
                 hasManualOffset,
@@ -787,9 +797,11 @@ export function MonthlyYopeWall({
                       loading="lazy"
                       decoding="async"
                       draggable={false}
-                      className="max-w-full max-h-full w-auto h-auto object-contain select-none transition-[filter] duration-150 ease-out"
+                      className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter] duration-150 ease-out`}
                       style={{
-                        filter: isDraggingThis ? SILHOUETTE_ACTIVE_FILTER : SILHOUETTE_DEPTH_FILTER,
+                        filter: isDraggingThis
+                          ? SILHOUETTE_ACTIVE_FILTER
+                          : SILHOUETTE_DEPTH_FILTER,
                       }}
                     />
                   )}

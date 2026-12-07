@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AlertCircle, Calendar, Download, X } from 'lucide-react'
+import { AlertCircle, Calendar, ChevronDown, Download, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type {
@@ -7,7 +7,7 @@ import type {
   MonthlyCollageLockInfo,
   WeeklyCollageItem,
 } from '../../../../shared'
-import { GlassPanel } from '../../../components/ui'
+import { CrystalPillButton, GlassPanel } from '../../../components/ui'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useMonthlyCollages } from '../hooks/useMonthlyCollages'
@@ -28,6 +28,9 @@ import { AlbumScrapbookBoard } from './AlbumScrapbookBoard'
 import { MonthlyYopeWall } from './MonthlyYopeWall'
 
 export type AlbumPeriod = 'weekly' | 'monthly'
+
+const INITIAL_VISIBLE_WEEKS = 3
+const WEEKLY_PAGE_INCREMENT = 3
 
 interface MomentsGalleryViewProps {
   collages: WeeklyCollageItem[]
@@ -69,7 +72,10 @@ export function MomentsGalleryView({
 }: MomentsGalleryViewProps) {
   const shouldReduceMotion = useReducedMotion()
   const [internalMonthKey, setInternalMonthKey] = useState<string | null>(null)
+  const [visibleWeeksCount, setVisibleWeeksCount] = useState(INITIAL_VISIBLE_WEEKS)
   const period: AlbumPeriod = mode ?? initialPeriod
+  const visibleWeeklyCollages = collages.slice(0, visibleWeeksCount)
+  const remainingWeeksCount = Math.max(0, collages.length - visibleWeeklyCollages.length)
   const selectedMonthKey =
     controlledMonthKey !== undefined ? controlledMonthKey : internalMonthKey
   const handleSelectMonth = (monthKey: string) => {
@@ -152,7 +158,7 @@ export function MomentsGalleryView({
           </GlassPanel>
         ) : (
           <div className="space-y-6 divide-y divide-white/45">
-            {collages.map((collage) => {
+            {visibleWeeklyCollages.map((collage) => {
               const rangeLabel = formatWeekRangeLabel(
                 collage.week_start_date,
                 collage.week_end_date
@@ -182,6 +188,18 @@ export function MomentsGalleryView({
                 </div>
               )
             })}
+
+            {remainingWeeksCount > 0 && (
+              <div className="pt-4 flex justify-center">
+                <CrystalPillButton
+                  variant="compact"
+                  onClick={() => setVisibleWeeksCount((prev) => prev + WEEKLY_PAGE_INCREMENT)}
+                  icon={<ChevronDown className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />}
+                >
+                  Ver semanas anteriores ({remainingWeeksCount})
+                </CrystalPillButton>
+              </div>
+            )}
           </div>
         )
       ) : isMonthlyLoading ? (
