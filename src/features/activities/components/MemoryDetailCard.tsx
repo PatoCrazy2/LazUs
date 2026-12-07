@@ -4,7 +4,7 @@ import { CrystalPillButton, GlassPanel } from '../../../components/ui'
 import { useActivityDetail } from '../hooks/useActivityDetail'
 import { formatShortDateEs } from '../utils/calendar-utils'
 import { CategoryBadge } from './CategoryBadge'
-import { SubmissionPreview } from './SubmissionPreview'
+import { RevealedSubmissionsPair } from './RevealedSubmissionsPair'
 
 export interface MemoryDetailCardProps {
   day: ActivityCalendarDay
@@ -74,18 +74,13 @@ export function MemoryDetailCard({
             {activity.prompt}
           </p>
 
-          <div className="grid grid-cols-1 gap-2.5">
-            <SubmissionPreview
-              label="Tú"
-              submission={activity.my_submission}
-              accentColor={meta.color}
-            />
-            <SubmissionPreview
-              label={partnerName}
-              submission={activity.partner_submission ?? null}
-              accentColor={meta.color}
-            />
-          </div>
+          <RevealedSubmissionsPair
+            responseType={activity.response_type}
+            mySubmission={activity.my_submission}
+            partnerSubmission={activity.partner_submission ?? null}
+            partnerName={partnerName}
+            accentColor={meta.color}
+          />
         </>
       )}
 

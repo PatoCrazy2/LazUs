@@ -22,7 +22,7 @@ import { useTodayActivity } from '../hooks/useTodayActivity'
 import { ActivityInputs } from './ActivityInputs'
 import { CategoryBadge } from './CategoryBadge'
 import { ENVELOPE_SEAL_SIZE_PX, SealedEnvelopeCard } from './SealedEnvelopeCard'
-import { SubmissionPreview } from './SubmissionPreview'
+import { RevealedSubmissionsPair } from './RevealedSubmissionsPair'
 
 type SealingPhase = 'idle' | 'loading' | 'contracting' | 'forming_envelope' | 'docked'
 
@@ -361,18 +361,14 @@ export function TodayActivityCard({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-1 gap-3">
-                        <SubmissionPreview
-                          label="Tú"
-                          submission={activity.my_submission}
-                          accentColor={meta.color}
-                        />
-                        <SubmissionPreview
-                          label={partnerName}
-                          submission={activity.partner_submission}
-                          accentColor={meta.color}
-                        />
-                      </div>
+                      <RevealedSubmissionsPair
+                        responseType={activity.response_type}
+                        mySubmission={activity.my_submission}
+                        partnerSubmission={activity.partner_submission}
+                        partnerName={partnerName}
+                        accentColor={meta.color}
+                        gapClassName="gap-3"
+                      />
                     </motion.div>
                   )}
                 </motion.section>
