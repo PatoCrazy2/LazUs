@@ -253,8 +253,8 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     )
     expect(lockedHtml).toContain('Mural LazUs')
     expect(lockedHtml).not.toContain('Periodo del álbum')
-    expect(lockedHtml).toContain('Faltan 23 días para desbloquear tu póster final y descargarlo')
-    expect(lockedHtml).toContain('Día 6 de 31')
+    expect(lockedHtml).toContain('Faltan 23d')
+    expect(lockedHtml).toContain('data-yope-hud="true"')
     expect(lockedHtml).toContain('data-yope-state="in-progress"')
     expect(lockedHtml).not.toContain('Descargar / Compartir PNG 9:16')
 
@@ -293,11 +293,12 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
       </QueryClientProvider>
     )
     expect(unlockedHtml).toContain('14 recuerdos · 8 fotos')
-    expect(unlockedHtml).toContain('2026')
+    expect(unlockedHtml).toContain('NOV 2026')
     expect(unlockedHtml).toContain('data-yope-state="unlocked"')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
+    expect(unlockedHtml).toContain('Compartir')
 
-    // Con mes actual bloqueado + mes pasado desbloqueado: muestra pills de ambos meses pero solo 1 mural a la vez
+    // Con mes actual bloqueado + mes pasado desbloqueado: usa dropdown único en HUD y 1 solo mural
     const combinedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MomentsGalleryView
@@ -315,7 +316,8 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
       </QueryClientProvider>
     )
     expect(combinedHtml).toContain('DIC 2026')
-    expect(combinedHtml).toContain('NOV 2026')
+    expect(combinedHtml).toContain('aria-haspopup="listbox"')
+    expect(combinedHtml).not.toContain('aria-label="Meses del mural"')
     expect(combinedHtml.match(/data-yope-wall="true"/g)).toHaveLength(1)
   })
 
@@ -335,11 +337,11 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     const inProgressHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MonthlyYopeWall
+          monthKey="2026-12"
           monthTitle="Diciembre de 2026"
           stampTop="DIC"
           stampBottom="2026"
           photos={photos}
-          categories={['memories', 'romance']}
           activitiesCount={4}
           photosCount={2}
           isUnlocked={false}
@@ -357,22 +359,23 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     )
 
     expect(inProgressHtml).toContain('data-yope-state="in-progress"')
+    expect(inProgressHtml).toContain('data-yope-hud="true"')
     expect(inProgressHtml).toContain('data-cutout-tile="true"')
     expect(inProgressHtml).toContain('touch-pan-y')
-    expect(inProgressHtml).toContain('Arrastra las siluetas para moverlas')
+    expect(inProgressHtml).not.toContain('Arrastra las siluetas para moverlas')
     expect(inProgressHtml).not.toContain('Editar mural')
-    expect(inProgressHtml).toContain('Faltan 20 días para desbloquear tu póster final y descargarlo')
+    expect(inProgressHtml).toContain('Faltan 20d')
     expect(inProgressHtml).not.toContain('Póster listo')
     expect(inProgressHtml).not.toContain('Descargar / Compartir PNG 9:16')
 
     const unlockedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MonthlyYopeWall
+          monthKey="2026-12"
           monthTitle="Diciembre de 2026"
           stampTop="DIC"
           stampBottom="2026"
           photos={photos}
-          categories={['memories', 'romance']}
           activitiesCount={12}
           photosCount={2}
           isUnlocked={true}
@@ -383,12 +386,12 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
 
     expect(unlockedHtml).toContain('data-yope-state="unlocked"')
     expect(unlockedHtml).toContain('data-cutout-tile="true"')
-    expect(unlockedHtml).toContain('Póster listo')
-    expect(unlockedHtml).toContain('DIC')
-    expect(unlockedHtml).toContain('2026')
+    expect(unlockedHtml).toContain('DIC 2026')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
-    expect(unlockedHtml).toContain('Reordenar')
+    expect(unlockedHtml).toContain('Compartir')
+    expect(unlockedHtml).toContain('aria-label="Reordenar composición del mural"')
     expect(unlockedHtml).not.toContain('Faltan')
+    expect(unlockedHtml).not.toContain('Póster listo')
   })
 
   it('planMonthlyYopeComposition garantiza tapiz base 100%, Painter Algorithm anti-caras, anclaje de bordes y overrides', () => {
