@@ -658,10 +658,10 @@ export function MonthlyYopeWall({
       backdropsBottomUp.length > 0 ? stepForIndex(backdropsBottomUp.length - 1) : -0.18
     const fgStartOffset = lastBackdropDelay + 0.18
 
-    const foregroundsBottomUp = placements
+    const foregroundsTopDown = placements
       .filter((p) => p.renderMode !== 'full')
-      .sort((a, b) => b.slot.cyPct - a.slot.cyPct)
-    foregroundsBottomUp.forEach((p, idx) => {
+      .sort((a, b) => a.slot.cyPct - b.slot.cyPct)
+    foregroundsTopDown.forEach((p, idx) => {
       map.set(p.id, fgStartOffset + stepForIndex(idx))
     })
 
@@ -863,11 +863,11 @@ export function MonthlyYopeWall({
                   >
                     <motion.div
                       className={`w-full h-full flex ${alignClass}`}
-                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.88, y: 30 }}
+                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.88, y: -18 }}
                       animate={
                         revealReady
                           ? { opacity: 1, scale: 1, y: 0 }
-                          : { opacity: 0, scale: 0.88, y: 30 }
+                          : { opacity: 0, scale: 0.88, y: -18 }
                       }
                       transition={
                         shouldReduceMotion
