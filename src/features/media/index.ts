@@ -3,11 +3,20 @@ export { pendingMediaStore } from './store/pending-media.store'
 export { compressImageToWebP, type CompressedImageResult } from './utils/image-compressor'
 export {
   renderWeeklyCollageCanvas,
+  renderMonthlyCollageCanvas,
   shareOrDownloadCollageImage,
   formatWeekRangeLabel,
+  formatMonthLabel,
+  formatMonthStampParts,
+  formatShortDateLabel,
+  extractWeeklyPhotoEntries,
+  extractFeaturedMusicHighlight,
+  computeMonthlyYopeSlots,
   COLLAGE_WIDTH,
   COLLAGE_HEIGHT,
   type CollageTheme,
+  type CollageRenderOptions,
+  type PolaroidSlot,
 } from './utils/collage-renderer'
 export { useVoiceRecorder, type RecordedVoiceNote } from './hooks/useVoiceRecorder'
 export {
