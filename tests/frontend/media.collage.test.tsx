@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MonthlyCollageItem, MonthlyCollageLockInfo, WeeklyCollageItem } from '../../shared'
 import {
+  LazUsModeOverlayContent,
   MomentsGalleryView,
   MonthlyYopeWall,
   computeMonthlyYopeSlots,
@@ -379,19 +380,47 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
           activitiesCount={12}
           photosCount={2}
           isUnlocked={true}
+          isFullScreen={true}
+          onCloseFullScreen={() => undefined}
           onExportPng={noop}
         />
       </QueryClientProvider>
     )
 
     expect(unlockedHtml).toContain('data-yope-state="unlocked"')
+    expect(unlockedHtml).toContain('data-yope-fullscreen="true"')
     expect(unlockedHtml).toContain('data-cutout-tile="true"')
     expect(unlockedHtml).toContain('DIC 2026')
+    expect(unlockedHtml).toContain('aria-label="Salir del modo LazUs"')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
     expect(unlockedHtml).toContain('Compartir')
     expect(unlockedHtml).toContain('aria-label="Reordenar composición del mural"')
     expect(unlockedHtml).not.toContain('Faltan')
     expect(unlockedHtml).not.toContain('Póster listo')
+
+    const onboardingInProgressHtml = renderToStaticMarkup(
+      <LazUsModeOverlayContent
+        onClose={() => undefined}
+        hasOnboarded={false}
+        isUnlockedHint={false}
+        onCompleteOnboarding={() => undefined}
+      />
+    )
+    expect(onboardingInProgressHtml).toContain('data-lazus-mode="true"')
+    expect(onboardingInProgressHtml).toContain('data-lazus-onboarding="true"')
+    expect(onboardingInProgressHtml).toContain('Explora tu mes')
+    expect(onboardingInProgressHtml).toContain('Explorar mural')
+
+    const onboardingUnlockedHtml = renderToStaticMarkup(
+      <LazUsModeOverlayContent
+        onClose={() => undefined}
+        hasOnboarded={false}
+        isUnlockedHint={true}
+        onCompleteOnboarding={() => undefined}
+      />
+    )
+    expect(onboardingUnlockedHtml).toContain('Comparte tu mes')
+    expect(onboardingUnlockedHtml).toContain('Ver y compartir')
   })
 
   it('planMonthlyYopeComposition garantiza tapiz base 100%, Painter Algorithm anti-caras, anclaje de bordes y overrides', () => {
