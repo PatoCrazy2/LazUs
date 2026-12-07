@@ -710,7 +710,7 @@ export function MonthlyYopeWall({
                 const canToggle = Boolean(asset?.hasSilhouette)
 
                 if (isBackdrop) {
-                  const enterDelay = backdropOrder * 0.05
+                  const enterDelay = backdropOrder * 0.11
                   backdropOrder += 1
 
                   return (
@@ -750,7 +750,7 @@ export function MonthlyYopeWall({
                             : { opacity: 0, scale: 0.92 }
                         }
                         transition={{
-                          duration: shouldReduceMotion ? 0 : 0.34,
+                          duration: shouldReduceMotion ? 0 : 0.48,
                           delay: shouldReduceMotion ? 0 : enterDelay,
                           ease: [0.22, 1, 0.36, 1],
                         }}
@@ -785,7 +785,7 @@ export function MonthlyYopeWall({
                   )
                 }
 
-                const fgEnterDelay = backdropCount * 0.05 + 0.08 + foregroundOrder * 0.07
+                const fgEnterDelay = backdropCount * 0.11 + 0.12 + foregroundOrder * 0.14
                 foregroundOrder += 1
 
                 const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
@@ -848,9 +848,9 @@ export function MonthlyYopeWall({
                           ? { duration: 0 }
                           : {
                               type: 'spring',
-                              stiffness: 320,
+                              stiffness: 230,
                               damping: 24,
-                              mass: 0.7,
+                              mass: 0.85,
                               delay: fgEnterDelay,
                             }
                       }
@@ -909,7 +909,9 @@ export function MonthlyYopeWall({
         <div
           ref={hudRef}
           data-yope-hud="true"
-          className={`pointer-events-none absolute inset-x-3.5 z-40 flex items-start justify-between gap-2 ${
+          className={`pointer-events-none absolute inset-x-3.5 z-40 flex items-start justify-between gap-2 transition-opacity duration-300 ${
+            revealReady ? 'opacity-100' : 'opacity-0'
+          } ${
             isFullScreen ? 'top-[calc(0.75rem+env(safe-area-inset-top,0px))]' : 'top-3'
           }`}
         >
@@ -1136,7 +1138,9 @@ export function MonthlyYopeWall({
               void onExportPng({ shuffleSeed, modeOverrides, positionOffsets })
             }
             aria-label="Descargar / Compartir PNG 9:16"
-            className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all active:scale-95 disabled:opacity-70 cursor-pointer ${
+            className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all duration-300 active:scale-95 disabled:opacity-70 cursor-pointer ${
+              revealReady ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+            } ${
               isFullScreen
                 ? 'bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] border-white/28 bg-white/16 hover:bg-white/24 text-white backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.45)]'
                 : 'bottom-3.5 border-white/90 bg-white/85 hover:bg-white/95 text-[var(--brand-text)] backdrop-blur-md shadow-md'
