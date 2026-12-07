@@ -189,7 +189,7 @@ export function FloatingBottomNav({ activeTab, onSelectTab }: FloatingBottomNavP
     <div
       aria-hidden={isKeyboardOpen || undefined}
       className={clsx(
-        'fixed bottom-0 inset-x-0 z-30 pb-safe pointer-events-none px-5 transition-all duration-200 ease-out',
+        'fixed bottom-0 inset-x-0 z-30 pb-[max(12px,calc(env(safe-area-inset-bottom,0px)-14px))] pointer-events-none px-5 transition-all duration-200 ease-out',
         isKeyboardOpen ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
       )}
     >
@@ -201,7 +201,7 @@ export function FloatingBottomNav({ activeTab, onSelectTab }: FloatingBottomNavP
         onPointerUp={(e) => finishDrag(e, true)}
         onPointerCancel={(e) => finishDrag(e, false)}
         className={clsx(
-          'liquid-crystal-card max-w-[336px] mx-auto mb-3.5 rounded-full p-1.5 grid grid-cols-3 gap-1 touch-none select-none',
+          'liquid-crystal-card max-w-[336px] mx-auto mb-0 rounded-full p-1.5 grid grid-cols-3 gap-1 touch-none select-none',
           isKeyboardOpen ? 'pointer-events-none' : 'pointer-events-auto'
         )}
       >

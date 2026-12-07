@@ -11,6 +11,7 @@ import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
 import {
   AppShellContext,
   FloatingBottomNav,
+  PwaUpdateToast,
   type AppNavTab,
 } from './components/layout'
 import { LiquidSilkBackdropHost, LiquidSilkBackground } from './components/ui'
@@ -328,6 +329,7 @@ export default function App() {
           <AppRouter />
           <AuthBurstHost />
           <GlobalPairingCelebrationHost />
+          <PwaUpdateToast />
         </LiquidSilkBackdropHost>
       </RealtimeProvider>
     </QueryClientProvider>
