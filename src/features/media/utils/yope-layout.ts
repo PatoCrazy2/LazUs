@@ -49,6 +49,7 @@ export interface YopePhotoMetaInput {
   id: string
   mediaKey: string
   hasSilhouette: boolean
+  coverage?: number | null
   touchesEdges?: CutoutEdgeTouch | null
 }
 
@@ -495,13 +496,20 @@ export function planMonthlyYopeComposition(
     }
   }
 
-  // 2. Completar el tapiz base al 100% usando algunas siluetas como foto completa si faltan fondos
-  // Preferir enviar al fondo las que tocan múltiples bordes (menos limpias flotando)
-  const sortedFlexible = [...flexibleSilhouettes].sort((a, b) => {
-    const edgeScore = (e?: CutoutEdgeTouch | null) =>
-      e ? Number(e.top) + Number(e.right) + Number(e.bottom) + Number(e.left) : 0
-    return edgeScore(b.touchesEdges) - edgeScore(a.touchesEdges)
-  })
+  // 2. Completar el tapiz base al 100% enviando primero fotos cortadas arriba (`top`) o en 3+ bordes;
+  //    el resto de siluetas limpias (personas, mascotas, manos, objetos) conservan el orden rotado
+  //    por `shuffleSeed` para que al pulsar "Reordenar" roten libremente entre frente y fondo.
+  const backdropPriorityTier = (item: YopePhotoMetaInput): number => {
+    const e = item.touchesEdges
+    if (!e) return 0
+    const edgeCount = Number(e.top) + Number(e.right) + Number(e.bottom) + Number(e.left)
+    if (e.top || edgeCount >= 3) return 1
+    return 0
+  }
+
+  const sortedFlexible = [...flexibleSilhouettes].sort(
+    (a, b) => backdropPriorityTier(b) - backdropPriorityTier(a)
+  )
 
   for (const item of sortedFlexible) {
     if (backdropItems.length < targetBackdropCount) {

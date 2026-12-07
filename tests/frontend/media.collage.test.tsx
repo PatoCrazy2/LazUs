@@ -428,5 +428,20 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     const bAfter = draggedEarly.find((p) => p.id === 'b')!
     expect(aAfter.slot.cyPct).toBeGreaterThan(bAfter.slot.cyPct)
     expect(aAfter.slot.zOrder).toBeGreaterThan(bAfter.slot.zOrder)
+
+    // Siluetas cortadas arriba (`top`) o en 3+ bordes van primero al fondo;
+    // el resto (perro, manos, retratos) conservan rotación libre para el frente sin quedar bloqueadas por coverage
+    const priorityItems = [
+      { id: 'bg-landscape', mediaKey: 'k0', hasSilhouette: false },
+      { id: 'dense-top', mediaKey: 'k1', hasSilhouette: true, coverage: 0.82, touchesEdges: { top: true, right: false, bottom: true, left: false } },
+      { id: 'three-edges', mediaKey: 'k2', hasSilhouette: true, coverage: 0.76, touchesEdges: { top: false, right: true, bottom: true, left: true } },
+      { id: 'hands-heart', mediaKey: 'k3', hasSilhouette: true, coverage: 0.34, touchesEdges: { top: false, right: true, bottom: false, left: true } },
+      { id: 'puppy', mediaKey: 'k4', hasSilhouette: true, coverage: 0.74, touchesEdges: { top: false, right: false, bottom: true, left: false } },
+      { id: 'matcha', mediaKey: 'k5', hasSilhouette: true, coverage: 0.38 },
+    ]
+    const priorityPlanned = planMonthlyYopeComposition(priorityItems, { shuffleSeed: 0, modeOverrides: {} })
+    expect(priorityPlanned.find((p) => p.id === 'dense-top')?.layer).toBe('backdrop')
+    expect(priorityPlanned.find((p) => p.id === 'three-edges')?.layer).toBe('backdrop')
+    expect(priorityPlanned.find((p) => p.id === 'puppy')?.layer).toBe('foreground')
   })
 })
