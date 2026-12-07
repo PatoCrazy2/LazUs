@@ -5,6 +5,7 @@ import type {
   WeeklyCollageHighlight,
   WeeklyCollageItem,
 } from '../../../../shared'
+import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
 import { mediaApi } from '../api/media.api'
 import {
   drawCategoryIconSticker,
@@ -29,6 +30,7 @@ export interface CollageRenderOptions {
   myName?: string
   partnerName?: string
   theme?: CollageTheme
+  silkPalette?: SilkThemePalette
 }
 
 export interface PolaroidSlot {
@@ -361,8 +363,7 @@ export async function renderWeeklyCollageCanvas(
   collage: WeeklyCollageItem,
   options: CollageRenderOptions = {}
 ): Promise<Blob> {
-  const theme = options.theme ?? 'light'
-  const palette = getCollagePalette(theme)
+  const palette = getCollagePalette(options.silkPalette ?? silkThemeStore.getPalette())
 
   const canvas = document.createElement('canvas')
   canvas.width = COLLAGE_WIDTH
@@ -401,7 +402,9 @@ export async function renderWeeklyCollageCanvas(
     'SEMANA',
     formatShortDateLabel(collage.week_start_date).toUpperCase(),
     6,
-    palette.isNight
+    false,
+    palette.accent,
+    palette.blushBg
   )
 
   // 3. Cargar fotos privadas de R2
@@ -502,10 +505,10 @@ export async function renderWeeklyCollageCanvas(
     cy: 1715,
     text: `♥ ${collage.activities_count} ${collage.activities_count === 1 ? 'recuerdo' : 'recuerdos'}`,
     angleDeg: -1.8,
-    bgStart: '#FF2E93',
-    bgEnd: '#8B5CF6',
+    bgStart: palette.silk.brandMagenta,
+    bgEnd: palette.silk.brandPink,
     fontSize: 24,
-    isNight: palette.isNight,
+    isNight: false,
   })
 
   drawFooter(ctx, 'Guardado en privado · Álbum semanal', palette)
@@ -527,8 +530,7 @@ export async function renderMonthlyCollageCanvas(
   collage: MonthlyCollageItem,
   options: CollageRenderOptions = {}
 ): Promise<Blob> {
-  const theme = options.theme ?? 'light'
-  const palette = getCollagePalette(theme)
+  const palette = getCollagePalette(options.silkPalette ?? silkThemeStore.getPalette())
 
   const canvas = document.createElement('canvas')
   canvas.width = COLLAGE_WIDTH
@@ -568,7 +570,9 @@ export async function renderMonthlyCollageCanvas(
     stamp.monthShort,
     stamp.year,
     6.5,
-    palette.isNight
+    false,
+    palette.accent,
+    palette.blushBg
   )
 
   // 3. Cargar hasta 12 fotos privadas del mes
@@ -626,10 +630,10 @@ export async function renderMonthlyCollageCanvas(
     cy: 1740,
     text: statsLabel,
     angleDeg: -1.5,
-    bgStart: '#FF2E93',
-    bgEnd: '#8B5CF6',
+    bgStart: palette.silk.brandMagenta,
+    bgEnd: palette.silk.brandPink,
     fontSize: 25,
-    isNight: palette.isNight,
+    isNight: false,
   })
 
   drawFooter(ctx, `Álbum privado · ${monthTitle}`, palette)

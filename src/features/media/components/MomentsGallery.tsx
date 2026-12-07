@@ -20,7 +20,6 @@ import {
   renderMonthlyCollageCanvas,
   renderWeeklyCollageCanvas,
   shareOrDownloadCollageImage,
-  type CollageTheme,
 } from '../utils/collage-renderer'
 import { AlbumScrapbookBoard } from './AlbumScrapbookBoard'
 
@@ -29,11 +28,11 @@ export type AlbumPeriod = 'weekly' | 'monthly'
 interface MomentsGalleryViewProps {
   collages: WeeklyCollageItem[]
   isLoading: boolean
-  onExportWeekly: (collage: WeeklyCollageItem, theme: CollageTheme) => Promise<void>
+  onExportWeekly: (collage: WeeklyCollageItem) => Promise<void>
   monthlyCollages?: MonthlyCollageItem[]
   currentMonthLock?: MonthlyCollageLockInfo | null
   isMonthlyLoading?: boolean
-  onExportMonthly?: (collage: MonthlyCollageItem, theme: CollageTheme) => Promise<void>
+  onExportMonthly?: (collage: MonthlyCollageItem) => Promise<void>
   initialPeriod?: AlbumPeriod
   exportingId: string | null
   feedbackMessage: string | null
@@ -153,7 +152,7 @@ export function MomentsGalleryView({
                     categories={categories}
                     activitiesCount={collage.activities_count}
                     isExporting={exportingId === collage.id}
-                    onExportPng={(theme) => onExportWeekly(collage, theme)}
+                    onExportPng={() => onExportWeekly(collage)}
                   />
                 </div>
               )
@@ -260,8 +259,8 @@ export function MomentsGalleryView({
                       categories={categories}
                       activitiesCount={collage.activities_count}
                       isExporting={exportingId === collage.id}
-                      onExportPng={(theme) =>
-                        onExportMonthly ? onExportMonthly(collage, theme) : Promise.resolve()
+                      onExportPng={() =>
+                        onExportMonthly ? onExportMonthly(collage) : Promise.resolve()
                       }
                     />
                   </div>
@@ -308,7 +307,7 @@ export function MomentsGallery() {
   const [feedback, setFeedback] = useState<string | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
 
-  const handleExportWeekly = async (collage: WeeklyCollageItem, theme: CollageTheme) => {
+  const handleExportWeekly = async (collage: WeeklyCollageItem) => {
     setExportingId(collage.id)
     setFeedback(null)
     setExportError(null)
@@ -317,7 +316,6 @@ export function MomentsGallery() {
       const blob = await renderWeeklyCollageCanvas(collage, {
         myName: user?.displayName,
         partnerName: partner?.display_name,
-        theme,
       })
       const outcome = await shareOrDownloadCollageImage({
         blob,
@@ -337,7 +335,7 @@ export function MomentsGallery() {
     }
   }
 
-  const handleExportMonthly = async (collage: MonthlyCollageItem, theme: CollageTheme) => {
+  const handleExportMonthly = async (collage: MonthlyCollageItem) => {
     setExportingId(collage.id)
     setFeedback(null)
     setExportError(null)
@@ -347,7 +345,6 @@ export function MomentsGallery() {
       const blob = await renderMonthlyCollageCanvas(collage, {
         myName: user?.displayName,
         partnerName: partner?.display_name,
-        theme,
       })
       const outcome = await shareOrDownloadCollageImage({
         blob,

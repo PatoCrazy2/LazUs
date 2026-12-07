@@ -8,7 +8,6 @@ import {
   Heart,
   HeartHandshake,
   ImageOff,
-  Moon,
   Music,
   Share2,
   Sparkles,
@@ -16,9 +15,8 @@ import {
 } from 'lucide-react'
 import { useState, type ComponentType } from 'react'
 import { ACTIVITY_CATEGORY_META, type ActivityCategory } from '../../../../shared'
-import { ChromeButton, GlassPanel } from '../../../components/ui'
+import { ChromeButton } from '../../../components/ui'
 import { useSignedMediaUrl } from '../hooks/useSignedMediaUrl'
-import type { CollageTheme } from '../utils/collage-renderer'
 
 export interface ScrapbookPhotoItem {
   id: string
@@ -35,7 +33,7 @@ interface AlbumScrapbookBoardProps {
   categories: ActivityCategory[]
   activitiesCount: number
   isExporting: boolean
-  onExportPng: (theme: CollageTheme) => Promise<void>
+  onExportPng: () => Promise<void>
 }
 
 const CATEGORY_ICON_MAP: Record<ActivityCategory, ComponentType<{ className?: string }>> = {
@@ -178,7 +176,7 @@ function DateStampDieCut({ top, bottom }: { top: string; bottom: string }) {
         boxShadow: '0 8px 18px rgba(15, 23, 42, 0.16)',
       }}
     >
-      <div className="rounded-[10px] bg-[#FFF5F9] border-[1.5px] border-dashed border-[var(--brand-magenta)] px-2.5 py-1 text-center leading-tight">
+      <div className="rounded-[10px] bg-[var(--brand-blush)]/75 border-[1.5px] border-dashed border-[var(--brand-magenta)] px-2.5 py-1 text-center leading-tight">
         <p className="text-[8px] font-extrabold tracking-[0.12em] uppercase text-[var(--brand-magenta)]">
           {top}
         </p>
@@ -235,7 +233,6 @@ export function AlbumScrapbookBoard({
   onExportPng,
 }: AlbumScrapbookBoardProps) {
   const [isExportOpen, setIsExportOpen] = useState(false)
-  const [exportTheme, setExportTheme] = useState<CollageTheme>('light')
 
   const angles = [-5, 4.2, -3.5, 4.8, -6, 3, -4.2, 5.2, -2.8, 3.8, -4.6, 2.6]
   const stickerAngles = [-8, 6, -5, 9, -7]
@@ -372,59 +369,22 @@ export function AlbumScrapbookBoard({
         )}
       </div>
 
-      {/* Barra flotante de descarga / compartido PNG al tocar las Polaroids */}
+      {/* Acción directa de descarga / compartido PNG al tocar las Polaroids */}
       {isExportOpen && (
-        <GlassPanel radius={22} padding="sm" className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-ui-soft font-medium text-[var(--brand-text-muted)]">
-              Fondo del PNG 9:16
-            </span>
-            <div className="glass-chip inline-flex items-center rounded-full p-0.5 text-[11px] font-ui-soft">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setExportTheme('light')
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full transition-all cursor-pointer ${
-                  exportTheme === 'light'
-                    ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-text)] font-semibold shadow-2xs'
-                    : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
-                }`}
-              >
-                <Sun className="w-3 h-3" />
-                <span>Claro</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setExportTheme('night')
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full transition-all cursor-pointer ${
-                  exportTheme === 'night'
-                    ? 'bg-[var(--brand-text)] text-white font-semibold shadow-2xs'
-                    : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
-                }`}
-              >
-                <Moon className="w-3 h-3" />
-                <span>Noche</span>
-              </button>
-            </div>
-          </div>
-
+        <div className="flex justify-center pt-1">
           <ChromeButton
             size="sm"
+            fullWidth={false}
             loading={isExporting}
             onClick={(e) => {
               e.stopPropagation()
-              void onExportPng(exportTheme)
+              void onExportPng()
             }}
             icon={<Share2 className="w-3.5 h-3.5 shrink-0" />}
           >
             {isExporting ? 'Preparando PNG...' : 'Descargar / Compartir PNG'}
           </ChromeButton>
-        </GlassPanel>
+        </div>
       )}
     </article>
   )

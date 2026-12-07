@@ -1,6 +1,14 @@
 import { ACTIVITY_CATEGORY_META, type ActivityCategory } from '../../../../shared'
+import { getSilkThemeById, type RgbTuple, type SilkThemePalette } from '../../../lib/silkThemeStore'
 
 export type CollageTheme = 'light' | 'night'
+
+function rgbTupleToRgba(rgb: RgbTuple, alpha = 1): string {
+  const r = Math.round(rgb[0] * 255)
+  const g = Math.round(rgb[1] * 255)
+  const b = Math.round(rgb[2] * 255)
+  return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
 
 export interface CollagePalette {
   isNight: boolean
@@ -12,49 +20,34 @@ export interface CollagePalette {
   mutedText: string
   accent: string
   accentSoft: string
+  blushBg: string
   cardBg: string
   cardBorder: string
   cardInnerHighlight: string
   shadowColor: string
   stickerShadow: string
+  silk: SilkThemePalette
 }
 
-export function getCollagePalette(theme: CollageTheme): CollagePalette {
-  const isNight = theme === 'night'
-  if (isNight) {
-    return {
-      isNight: true,
-      bgStart: '#0B0A12',
-      bgMid: '#141024',
-      bgEnd: '#0D0C16',
-      dotColor: 'rgba(255, 255, 255, 0.055)',
-      primaryText: '#FAFAFA',
-      mutedText: '#A1A1AA',
-      accent: '#FF4DA6',
-      accentSoft: 'rgba(255, 77, 166, 0.18)',
-      cardBg: 'rgba(26, 24, 38, 0.86)',
-      cardBorder: 'rgba(255, 255, 255, 0.14)',
-      cardInnerHighlight: 'rgba(255, 255, 255, 0.08)',
-      shadowColor: 'rgba(0, 0, 0, 0.48)',
-      stickerShadow: 'rgba(0, 0, 0, 0.52)',
-    }
-  }
-
+export function getCollagePalette(silkPalette?: SilkThemePalette): CollagePalette {
+  const silk = silkPalette ?? getSilkThemeById('rose')
   return {
     isNight: false,
-    bgStart: '#FFFDFB',
-    bgMid: '#FDF3F8',
-    bgEnd: '#F5F2FF',
-    dotColor: 'rgba(139, 92, 246, 0.075)',
+    bgStart: silk.themeColor,
+    bgMid: rgbTupleToRgba(silk.c3, 1),
+    bgEnd: rgbTupleToRgba(silk.c2, 1),
+    dotColor: 'rgba(255, 255, 255, 0.28)',
     primaryText: '#18181B',
-    mutedText: '#64748B',
-    accent: '#FF2E93',
-    accentSoft: 'rgba(255, 46, 147, 0.12)',
+    mutedText: '#475569',
+    accent: silk.brandMagenta,
+    accentSoft: silk.brandBlush,
+    blushBg: silk.brandBlush,
     cardBg: 'rgba(255, 255, 255, 0.88)',
     cardBorder: 'rgba(255, 255, 255, 0.96)',
-    cardInnerHighlight: 'rgba(255, 46, 147, 0.08)',
+    cardInnerHighlight: 'rgba(255, 255, 255, 0.45)',
     shadowColor: 'rgba(24, 24, 27, 0.16)',
     stickerShadow: 'rgba(24, 24, 27, 0.22)',
+    silk,
   }
 }
 
@@ -153,7 +146,7 @@ export function drawWrappedText(
 }
 
 /**
- * Fondo editorial Liquid Crystal con halos de seda y retícula de puntos sutil.
+ * Fondo Liquid Silk dinámico sincronizado con el tema activo del usuario en `silkThemeStore`.
  */
 export function drawCollageBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -161,55 +154,39 @@ export function drawCollageBackdrop(
   height: number,
   palette: CollagePalette
 ): void {
+  const { c0, c1, c2, c3 } = palette.silk
+
+  // Base seda diagonal usando c2 -> c1 -> c2 (igual que fallbackBackground del LiquidSilkBackground)
   const bg = ctx.createLinearGradient(0, 0, width, height)
-  bg.addColorStop(0, palette.bgStart)
-  bg.addColorStop(0.52, palette.bgMid)
-  bg.addColorStop(1, palette.bgEnd)
+  bg.addColorStop(0, rgbTupleToRgba(c3, 1))
+  bg.addColorStop(0.45, rgbTupleToRgba(c2, 1))
+  bg.addColorStop(1, rgbTupleToRgba(c1, 0.86))
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, width, height)
 
-  // Halos ambientales LazUs (rosa magenta, violeta seda y destello cromo azulado)
-  const glows = [
-    {
-      x: width * 0.16,
-      y: height * 0.11,
-      r: 620,
-      color: palette.isNight ? 'rgba(255, 46, 147, 0.25)' : 'rgba(255, 46, 147, 0.13)',
-    },
-    {
-      x: width * 0.88,
-      y: height * 0.42,
-      r: 560,
-      color: palette.isNight ? 'rgba(96, 165, 250, 0.17)' : 'rgba(147, 197, 253, 0.16)',
-    },
-    {
-      x: width * 0.78,
-      y: height * 0.87,
-      r: 680,
-      color: palette.isNight ? 'rgba(139, 92, 246, 0.26)' : 'rgba(139, 92, 246, 0.14)',
-    },
+  // Pliegues suaves tipo seda líquida (crestas perladas c3 + valles c0/c1)
+  const silkFolds = [
+    { x: width * 0.2, y: height * 0.18, r: 780, inner: rgbTupleToRgba(c3, 0.92), mid: rgbTupleToRgba(c2, 0.52) },
+    { x: width * 0.86, y: height * 0.36, r: 680, inner: rgbTupleToRgba(c1, 0.48), mid: rgbTupleToRgba(c0, 0.16) },
+    { x: width * 0.78, y: height * 0.74, r: 760, inner: rgbTupleToRgba(c3, 0.88), mid: rgbTupleToRgba(c2, 0.48) },
+    { x: width * 0.18, y: height * 0.88, r: 660, inner: rgbTupleToRgba(c0, 0.26), mid: rgbTupleToRgba(c1, 0.12) },
   ]
 
-  for (const g of glows) {
-    const grad = ctx.createRadialGradient(g.x, g.y, 30, g.x, g.y, g.r)
-    grad.addColorStop(0, g.color)
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  for (const fold of silkFolds) {
+    const grad = ctx.createRadialGradient(fold.x, fold.y, 40, fold.x, fold.y, fold.r)
+    grad.addColorStop(0, fold.inner)
+    grad.addColorStop(0.55, fold.mid)
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, width, height)
   }
 
-  // Retícula sutil tipo papel scrapbook
-  ctx.save()
-  ctx.fillStyle = palette.dotColor
-  const step = 36
-  for (let y = 32; y < height; y += step) {
-    for (let x = 32; x < width; x += step) {
-      ctx.beginPath()
-      ctx.arc(x, y, 1.5, 0, Math.PI * 2)
-      ctx.fill()
-    }
-  }
-  ctx.restore()
+  // Velo perlado superior para garantizar legibilidad de la cabecera sobre cualquier tema
+  const topVeil = ctx.createLinearGradient(0, 0, 0, 380)
+  topVeil.addColorStop(0, 'rgba(255, 255, 255, 0.56)')
+  topVeil.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  ctx.fillStyle = topVeil
+  ctx.fillRect(0, 0, width, 380)
 }
 
 /**
@@ -930,7 +907,9 @@ export function drawDateStampSticker(
   topLabel: string,
   bottomLabel: string,
   angleDeg = 7,
-  isNight = false
+  isNight = false,
+  accentColor = '#FF2E93',
+  blushBg = '#FFF5F9'
 ): void {
   ctx.save()
   ctx.translate(cx, cy)
@@ -951,18 +930,18 @@ export function drawDateStampSticker(
   ctx.restore()
 
   // Marco interior estilo sello de tinta moderna
-  ctx.fillStyle = '#FFF5F9'
+  ctx.fillStyle = blushBg
   drawRoundedRectPath(ctx, -w / 2, -h / 2, w, h, 16)
   ctx.fill()
 
-  ctx.strokeStyle = '#FF2E93'
+  ctx.strokeStyle = accentColor
   ctx.lineWidth = 3
   ctx.setLineDash([7, 5])
   drawRoundedRectPath(ctx, -w / 2 + 6, -h / 2 + 6, w - 12, h - 12, 12)
   ctx.stroke()
   ctx.setLineDash([])
 
-  ctx.fillStyle = '#FF2E93'
+  ctx.fillStyle = accentColor
   ctx.font = '800 18px system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
