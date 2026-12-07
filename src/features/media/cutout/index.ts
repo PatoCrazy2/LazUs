@@ -14,6 +14,7 @@ export {
   createOrganicDieCutFallback,
   downscaleImageBlob,
   hashSeedKey,
+  inspectCutoutPngMetadata,
   MAX_CUTOUT_DIMENSION,
   MAX_MASK_COVERAGE,
   MIN_MASK_COVERAGE,
@@ -23,6 +24,7 @@ export {
 } from './cutout-canvas'
 export type {
   CompactImageBlob,
+  CutoutEdgeTouch,
   CutoutMaskEvaluation,
   CutoutMode,
   SubjectCutoutProvider,

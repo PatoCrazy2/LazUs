@@ -7,11 +7,16 @@ import type {
 } from '../../../../shared'
 import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
 import { mediaApi } from '../api/media.api'
-import { fetchPrivatePhotoBlob, getOrCreateSubjectCutout } from '../cutout'
+import {
+  fetchPrivatePhotoBlob,
+  getOrCreateSubjectCutout,
+  type CutoutEdgeTouch,
+} from '../cutout'
 import {
   drawCategoryIconSticker,
   drawChromeHeartSticker,
   drawCollageBackdrop,
+  drawCoverImage,
   drawDateStampSticker,
   drawDieCutPillSticker,
   drawDieCutSilhouette,
@@ -22,7 +27,11 @@ import {
   type CollagePalette,
   type CollageTheme,
 } from './collage-stickers'
-import { computeMonthlyYopeWallSlots } from './yope-layout'
+import {
+  computeMonthlyYopeWallSlots,
+  planMonthlyYopeComposition,
+  type MonthlyWallLayoutPrefs,
+} from './yope-layout'
 
 export type { CollageTheme }
 
@@ -34,6 +43,7 @@ export interface CollageRenderOptions {
   partnerName?: string
   theme?: CollageTheme
   silkPalette?: SilkThemePalette
+  layoutPrefs?: MonthlyWallLayoutPrefs
 }
 
 export interface PolaroidSlot {
@@ -501,28 +511,40 @@ export async function renderMonthlyCollageCanvas(
   // 1. Fondo editorial Liquid Silk sincronizado con el tema activo
   drawCollageBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
 
-  // 2. Resolver hasta 12 recortes desde Dexie / cola secuencial (1 foto a la vez)
+  // 2. Resolver hasta 12 recortes + versiones completas desde Dexie / cola secuencial (1 foto a la vez)
   const photoItems = collage.photos.slice(0, 12)
-  const loadedCutouts: Array<{
+  const loadedEntries: Array<{
+    id: string
     photo: MonthlyCollageItem['photos'][number]
-    image: HTMLImageElement
-    isBackdrop: boolean
+    cutoutImage: HTMLImageElement
+    fullImage: HTMLImageElement
+    hasSilhouette: boolean
+    touchesEdges: CutoutEdgeTouch
   }> = []
 
-  for (const photo of photoItems) {
+  for (let i = 0; i < photoItems.length; i++) {
+    const photo = photoItems[i]!
     try {
       const cutout = await getOrCreateSubjectCutout({
         mediaKey: photo.media_key,
         loadSourceBlob: () => fetchPrivatePhotoBlob(photo.media_key),
       })
-      const img = await loadImageFromBlob(cutout.blob)
-      if (img) {
-        loadedCutouts.push({
-          photo,
-          image: img,
-          isBackdrop: cutout.mode === 'organic_fallback',
-        })
-      }
+      const cutoutImage = await loadImageFromBlob(cutout.blob)
+      if (!cutoutImage) continue
+
+      const fullImage =
+        cutout.fullBlob && cutout.fullBlob !== cutout.blob
+          ? (await loadImageFromBlob(cutout.fullBlob)) ?? cutoutImage
+          : cutoutImage
+
+      loadedEntries.push({
+        id: `${collage.id}-${i}-${photo.media_key}`,
+        photo,
+        cutoutImage,
+        fullImage,
+        hasSilhouette: cutout.mode === 'silhouette',
+        touchesEdges: cutout.touchesEdges,
+      })
     } catch {
       // Si una foto privada falla al descargarse, continuar con el resto del mural
     }
@@ -530,29 +552,92 @@ export async function renderMonthlyCollageCanvas(
 
   const categories = extractStickerCategories(collage.highlights, collage.top_categories, 5)
 
-  // 3. Mosaico Yope en 2 capas (tapiz rectangular de fondo + siluetas recortadas encima, sin contorno blanco)
-  if (loadedCutouts.length > 0) {
-    const slots = computeMonthlyYopeSlots(loadedCutouts.length)
-    const paired = loadedCutouts
-      .map((item, idx) => ({ item, slot: slots[idx]! }))
-      .sort((a, b) => {
-        const layerA = a.item.isBackdrop ? 0 : 1
-        const layerB = b.item.isBackdrop ? 0 : 1
-        if (layerA !== layerB) return layerA - layerB
-        return a.slot.zOrder - b.slot.zOrder
-      })
+  // 3. Mosaico Yope en 2 capas sincronizado 1:1 con la vista en vivo:
+  //    Capa base rectangular 100% cubierta + Siluetas frontales (Painter's Algorithm + anclaje de bordes)
+  if (loadedEntries.length > 0) {
+    const entryById = new Map(loadedEntries.map((e) => [e.id, e]))
+    const placements = planMonthlyYopeComposition(
+      loadedEntries.map((e) => ({
+        id: e.id,
+        mediaKey: e.photo.media_key,
+        hasSilhouette: e.hasSilhouette,
+        touchesEdges: e.touchesEdges,
+      })),
+      options.layoutPrefs
+    )
 
-    for (const { item, slot } of paired) {
-      drawDieCutSilhouette(ctx, {
-        cx: slot.cx,
-        cy: slot.cy,
-        maxWidth: item.isBackdrop ? Math.round(slot.width * 1.15) : slot.width,
-        maxHeight: item.isBackdrop ? Math.round(slot.height * 1.12) : slot.height,
-        angleDeg: slot.angleDeg,
-        image: item.image,
-        borderWidth: 0,
-      })
+    const wallTopY = 235
+    const wallHeight = 1380
+    const wallBottomY = wallTopY + wallHeight
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, wallTopY, COLLAGE_WIDTH, wallHeight)
+    ctx.clip()
+
+    const ordered = [...placements].sort((a, b) => a.slot.zOrder - b.slot.zOrder)
+
+    for (const placement of ordered) {
+      const entry = entryById.get(placement.id)
+      if (!entry) continue
+      const { slot } = placement
+
+      const boxW = Math.round((slot.widthPct / 100) * COLLAGE_WIDTH)
+      const boxH = Math.round((slot.maxHeightPct / 100) * wallHeight)
+
+      if (placement.renderMode === 'full') {
+        const cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
+        const cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate((slot.angleDeg * Math.PI) / 180)
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.22)'
+        ctx.shadowBlur = 18
+        ctx.shadowOffsetX = 0
+        ctx.shadowOffsetY = 8
+        drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 6)
+        ctx.restore()
+      } else {
+        const img = entry.cutoutImage
+        const natW = Math.max(1, img.naturalWidth || img.width)
+        const natH = Math.max(1, img.naturalHeight || img.height)
+        const scale = Math.min(boxW / natW, boxH / natH)
+        const drawW = Math.round(natW * scale)
+        const drawH = Math.round(natH * scale)
+
+        let cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
+        let cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
+
+        // Mismo anclaje de bordes que MonthlyYopeWall para cero cortes flotando
+        if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
+          cy = Math.round(wallBottomY - drawH / 2 + 8)
+        } else if (
+          slot.anchor === 'right-edge' &&
+          entry.touchesEdges.right &&
+          !entry.touchesEdges.left
+        ) {
+          cx = Math.round(COLLAGE_WIDTH - drawW / 2 + 8)
+        } else if (
+          slot.anchor === 'left-edge' &&
+          entry.touchesEdges.left &&
+          !entry.touchesEdges.right
+        ) {
+          cx = Math.round(drawW / 2 - 8)
+        }
+
+        drawDieCutSilhouette(ctx, {
+          cx,
+          cy,
+          maxWidth: boxW,
+          maxHeight: boxH,
+          angleDeg: slot.angleDeg,
+          image: img,
+          borderWidth: 0,
+        })
+      }
     }
+
+    ctx.restore()
   } else {
     drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 820, 150, -6, palette.isNight)
     drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 + 230, 620, 56, 14, palette.isNight)
@@ -560,19 +645,19 @@ export async function renderMonthlyCollageCanvas(
   }
 
   // 4. Velo superior e inferior suave para mantener legibilidad sobre siluetas edge-to-edge
-  const topMist = ctx.createLinearGradient(0, 0, 0, 310)
+  const topMist = ctx.createLinearGradient(0, 0, 0, 280)
   topMist.addColorStop(0, palette.bgStart)
-  topMist.addColorStop(0.65, 'rgba(255, 255, 255, 0.72)')
+  topMist.addColorStop(0.75, 'rgba(255, 255, 255, 0.72)')
   topMist.addColorStop(1, 'rgba(255, 255, 255, 0)')
   ctx.fillStyle = topMist
-  ctx.fillRect(0, 0, COLLAGE_WIDTH, 310)
+  ctx.fillRect(0, 0, COLLAGE_WIDTH, 280)
 
-  const bottomMist = ctx.createLinearGradient(0, COLLAGE_HEIGHT - 360, 0, COLLAGE_HEIGHT)
+  const bottomMist = ctx.createLinearGradient(0, COLLAGE_HEIGHT - 340, 0, COLLAGE_HEIGHT)
   bottomMist.addColorStop(0, 'rgba(255, 255, 255, 0)')
-  bottomMist.addColorStop(0.55, 'rgba(255, 255, 255, 0.72)')
+  bottomMist.addColorStop(0.55, 'rgba(255, 255, 255, 0.76)')
   bottomMist.addColorStop(1, palette.bgEnd)
   ctx.fillStyle = bottomMist
-  ctx.fillRect(0, COLLAGE_HEIGHT - 360, COLLAGE_WIDTH, 360)
+  ctx.fillRect(0, COLLAGE_HEIGHT - 340, COLLAGE_WIDTH, 340)
 
   // 5. Cabecera del mes + sello postal die-cut
   const padX = 76
@@ -612,8 +697,8 @@ export async function renderMonthlyCollageCanvas(
   drawCategoryIconRow(ctx, categories, 1615, 50, palette.isNight)
 
   const statsLabel =
-    loadedCutouts.length > 0
-      ? `♥ ${collage.activities_count} recuerdos · ${loadedCutouts.length} fotos`
+    loadedEntries.length > 0
+      ? `♥ ${collage.activities_count} recuerdos · ${loadedEntries.length} fotos`
       : `♥ ${collage.activities_count} recuerdos este mes`
 
   drawDieCutPillSticker(ctx, {

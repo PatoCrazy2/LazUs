@@ -63,12 +63,21 @@ export interface LocalPendingMedia {
 
 export type LocalCutoutMode = 'silhouette' | 'organic_fallback'
 
+export interface LocalCutoutEdgeTouch {
+  top: boolean
+  right: boolean
+  bottom: boolean
+  left: boolean
+}
+
 export interface LocalSubjectCutout {
   mediaKey: string
   blob: Blob
+  fullBlob?: Blob
   mode: LocalCutoutMode
   width: number
   height: number
+  touchesEdges?: LocalCutoutEdgeTouch
   createdAt: number
 }
 
@@ -120,6 +129,20 @@ db.version(3).stores({
 
 // v4: invalida recortes previos con contorno/óvalo para regenerar con limpieza alfa y capa base rectangular
 db.version(4)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
+// v5: añade fullBlob compacto + touchesEdges para composición Yope de 2 capas y alternancia instantánea
+db.version(5)
   .stores({
     profile: 'id, email',
     couple: 'id',

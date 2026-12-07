@@ -1,6 +1,7 @@
-import type { LocalCutoutMode } from '../../../db'
+import type { LocalCutoutEdgeTouch, LocalCutoutMode } from '../../../db'
 
 export type CutoutMode = LocalCutoutMode
+export type CutoutEdgeTouch = LocalCutoutEdgeTouch
 
 /**
  * Contrato desacoplado de extracción de silueta del sujeto principal.
@@ -21,9 +22,11 @@ export interface SubjectCutoutProvider {
 export interface SubjectCutoutResult {
   mediaKey: string
   blob: Blob
+  fullBlob?: Blob
   mode: CutoutMode
   width: number
   height: number
+  touchesEdges: CutoutEdgeTouch
   fromCache: boolean
 }
 
@@ -39,4 +42,5 @@ export interface CutoutMaskEvaluation {
   blob: Blob | null
   width: number
   height: number
+  touchesEdges: CutoutEdgeTouch
 }

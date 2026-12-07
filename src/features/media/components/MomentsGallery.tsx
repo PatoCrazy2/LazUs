@@ -21,6 +21,7 @@ import {
   renderWeeklyCollageCanvas,
   shareOrDownloadCollageImage,
 } from '../utils/collage-renderer'
+import type { MonthlyWallLayoutPrefs } from '../utils/yope-layout'
 import { AlbumScrapbookBoard } from './AlbumScrapbookBoard'
 import { MonthlyYopeWall } from './MonthlyYopeWall'
 
@@ -33,7 +34,10 @@ interface MomentsGalleryViewProps {
   monthlyCollages?: MonthlyCollageItem[]
   currentMonthLock?: MonthlyCollageLockInfo | null
   isMonthlyLoading?: boolean
-  onExportMonthly?: (collage: MonthlyCollageItem) => Promise<void>
+  onExportMonthly?: (
+    collage: MonthlyCollageItem,
+    layoutPrefs?: MonthlyWallLayoutPrefs
+  ) => Promise<void>
   initialPeriod?: AlbumPeriod
   exportingId: string | null
   feedbackMessage: string | null
@@ -224,8 +228,8 @@ export function MomentsGalleryView({
                     photosCount={collage.photos_count}
                     isUnlocked={true}
                     isExporting={exportingId === collage.id}
-                    onExportPng={() =>
-                      onExportMonthly ? onExportMonthly(collage) : Promise.resolve()
+                    onExportPng={(layoutPrefs) =>
+                      onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
                     }
                   />
                 </div>
@@ -299,7 +303,10 @@ export function MomentsGallery() {
     }
   }
 
-  const handleExportMonthly = async (collage: MonthlyCollageItem) => {
+  const handleExportMonthly = async (
+    collage: MonthlyCollageItem,
+    layoutPrefs?: MonthlyWallLayoutPrefs
+  ) => {
     setExportingId(collage.id)
     setFeedback(null)
     setExportError(null)
@@ -309,6 +316,7 @@ export function MomentsGallery() {
       const blob = await renderMonthlyCollageCanvas(collage, {
         myName: user?.displayName,
         partnerName: partner?.display_name,
+        layoutPrefs,
       })
       const outcome = await shareOrDownloadCollageImage({
         blob,

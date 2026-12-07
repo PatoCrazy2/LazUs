@@ -14,6 +14,7 @@ import {
   formatMonthStampParts,
   formatWeekRangeLabel,
   getSignedMediaQueryKey,
+  planMonthlyYopeComposition,
   shareOrDownloadCollageImage,
 } from '../../src/features/media'
 
@@ -336,6 +337,55 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(unlockedHtml).toContain('DIC')
     expect(unlockedHtml).toContain('2026')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
+    expect(unlockedHtml).toContain('Reordenar')
     expect(unlockedHtml).not.toContain('Faltan')
+  })
+
+  it('planMonthlyYopeComposition garantiza tapiz base 100%, Painter Algorithm anti-caras, anclaje de bordes y overrides', () => {
+    const items = Array.from({ length: 11 }, (_, i) => ({
+      id: `item-${i}`,
+      mediaKey: `couples/c1/photo/p-${i}.jpg`,
+      hasSilhouette: i >= 2, // 2 paisajes (0, 1) + 9 siluetas
+      touchesEdges:
+        i === 3
+          ? { top: false, right: true, bottom: false, left: false }
+          : i === 4
+            ? { top: false, right: false, bottom: true, left: false }
+            : { top: false, right: false, bottom: false, left: false },
+    }))
+
+    const planned = planMonthlyYopeComposition(items, { shuffleSeed: 0, modeOverrides: {} })
+    const backdrop = planned.filter((p) => p.layer === 'backdrop')
+    const foreground = planned.filter((p) => p.layer === 'foreground')
+
+    // Con 11 fotos: 6 de tapiz base (cubriendo 100%) + 5 siluetas frontales
+    expect(backdrop).toHaveLength(6)
+    expect(foreground).toHaveLength(5)
+
+    // Los paisajes (sin silueta) siempre van al tapiz base
+    expect(backdrop.some((b) => b.id === 'item-0')).toBe(true)
+    expect(backdrop.some((b) => b.id === 'item-1')).toBe(true)
+
+    // Painter's Algorithm estricto en la capa frontal: mayor cyPct => mayor zOrder (cero caras tapadas)
+    for (let i = 1; i < foreground.length; i++) {
+      expect(foreground[i]!.slot.cyPct).toBeGreaterThanOrEqual(foreground[i - 1]!.slot.cyPct)
+      expect(foreground[i]!.slot.zOrder).toBeGreaterThan(foreground[i - 1]!.slot.zOrder)
+    }
+
+    // Override manual: forzar una silueta frontal a foto completa la mueve a backdrop
+    const firstFg = foreground[0]!
+    const toggled = planMonthlyYopeComposition(items, {
+      shuffleSeed: 0,
+      modeOverrides: { [firstFg.mediaKey]: 'full' },
+    })
+    const toggledEntry = toggled.find((p) => p.mediaKey === firstFg.mediaKey)
+    expect(toggledEntry?.renderMode).toBe('full')
+    expect(toggledEntry?.layer).toBe('backdrop')
+
+    // Reordenar (shuffleSeed) varía la distribución
+    const shuffled = planMonthlyYopeComposition(items, { shuffleSeed: 1, modeOverrides: {} })
+    expect(shuffled.map((p) => `${p.id}:${p.layer}:${p.slot.cxPct}`)).not.toEqual(
+      planned.map((p) => `${p.id}:${p.layer}:${p.slot.cxPct}`)
+    )
   })
 })

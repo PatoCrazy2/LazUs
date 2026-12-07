@@ -1,4 +1,15 @@
-import type { CompactImageBlob, CutoutMaskEvaluation } from './subject-cutout.types'
+import type {
+  CompactImageBlob,
+  CutoutEdgeTouch,
+  CutoutMaskEvaluation,
+} from './subject-cutout.types'
+
+const EMPTY_EDGE_TOUCH: CutoutEdgeTouch = {
+  top: false,
+  right: false,
+  bottom: false,
+  left: false,
+}
 
 /**
  * Resolución máxima para segmentación client-side:
@@ -163,12 +174,26 @@ export async function validateAndTrimCutoutPng(
   const maxDimension = options?.maxDimension ?? MAX_CUTOUT_DIMENSION
 
   if (typeof document === 'undefined') {
-    return { valid: true, coverage: 0.5, blob: pngBlob, width: maxDimension, height: maxDimension }
+    return {
+      valid: true,
+      coverage: 0.5,
+      blob: pngBlob,
+      width: maxDimension,
+      height: maxDimension,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+    }
   }
 
   const decoded = await decodeBlobToResource(pngBlob)
   if (!decoded || decoded.width <= 0 || decoded.height <= 0) {
-    return { valid: false, coverage: 0, blob: null, width: 0, height: 0 }
+    return {
+      valid: false,
+      coverage: 0,
+      blob: null,
+      width: 0,
+      height: 0,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+    }
   }
 
   const canvas = document.createElement('canvas')
@@ -178,7 +203,14 @@ export async function validateAndTrimCutoutPng(
   if (!ctx) {
     decoded.release()
     releaseCanvas(canvas)
-    return { valid: false, coverage: 0, blob: null, width: 0, height: 0 }
+    return {
+      valid: false,
+      coverage: 0,
+      blob: null,
+      width: 0,
+      height: 0,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+    }
   }
 
   try {
@@ -192,8 +224,17 @@ export async function validateAndTrimCutoutPng(
     let maxX = -1
     let maxY = -1
 
+    // Conteo de píxeles opacos en los 4 bordes originales para detectar cortes rectos
+    const edgeBand = Math.max(2, Math.round(Math.min(width, height) * 0.012))
+    let topEdgePixels = 0
+    let bottomEdgePixels = 0
+    let leftEdgePixels = 0
+    let rightEdgePixels = 0
+
     for (let y = 0; y < height; y++) {
       const rowOffset = y * width * 4
+      const onTop = y < edgeBand
+      const onBottom = y >= height - edgeBand
       for (let x = 0; x < width; x++) {
         const alphaIdx = rowOffset + x * 4 + 3
         const rawAlpha = data[alphaIdx] ?? 0
@@ -214,6 +255,10 @@ export async function validateAndTrimCutoutPng(
           if (x > maxX) maxX = x
           if (y < minY) minY = y
           if (y > maxY) maxY = y
+          if (onTop) topEdgePixels += 1
+          if (onBottom) bottomEdgePixels += 1
+          if (x < edgeBand) leftEdgePixels += 1
+          if (x >= width - edgeBand) rightEdgePixels += 1
         }
       }
     }
@@ -223,6 +268,15 @@ export async function validateAndTrimCutoutPng(
     const totalPixels = width * height
     const coverage = totalPixels > 0 ? opaqueCount / totalPixels : 0
 
+    const minHorizSpan = width * edgeBand * 0.1
+    const minVertSpan = height * edgeBand * 0.1
+    const touchesEdges: CutoutEdgeTouch = {
+      top: topEdgePixels >= minHorizSpan,
+      bottom: bottomEdgePixels >= minHorizSpan,
+      left: leftEdgePixels >= minVertSpan,
+      right: rightEdgePixels >= minVertSpan,
+    }
+
     if (
       opaqueCount === 0 ||
       maxX < minX ||
@@ -230,21 +284,29 @@ export async function validateAndTrimCutoutPng(
       coverage < minCoverage ||
       coverage > maxCoverage
     ) {
-      return { valid: false, coverage, blob: null, width: 0, height: 0 }
+      return { valid: false, coverage, blob: null, width: 0, height: 0, touchesEdges }
     }
 
     const boxW = maxX - minX + 1
     const boxH = maxY - minY + 1
-    const pad = Math.max(8, Math.round(Math.max(boxW, boxH) * TRIM_PADDING_RATIO))
+    const pad = Math.max(4, Math.round(Math.max(boxW, boxH) * TRIM_PADDING_RATIO))
 
-    const rawOutW = boxW + pad * 2
-    const rawOutH = boxH + pad * 2
+    // Si la silueta está cortada contra un borde original, no añadir margen transparente en ese lado
+    // para que se pueda anclar limpia y pegada al borde del mural.
+    const padTop = touchesEdges.top ? 0 : pad
+    const padBottom = touchesEdges.bottom ? 0 : pad
+    const padLeft = touchesEdges.left ? 0 : pad
+    const padRight = touchesEdges.right ? 0 : pad
+
+    const rawOutW = boxW + padLeft + padRight
+    const rawOutH = boxH + padTop + padBottom
     const scale =
       Math.max(rawOutW, rawOutH) > maxDimension ? maxDimension / Math.max(rawOutW, rawOutH) : 1
 
     const outW = Math.max(1, Math.round(rawOutW * scale))
     const outH = Math.max(1, Math.round(rawOutH * scale))
-    const scaledPad = Math.round(pad * scale)
+    const scaledPadLeft = Math.round(padLeft * scale)
+    const scaledPadTop = Math.round(padTop * scale)
     const scaledBoxW = Math.max(1, Math.round(boxW * scale))
     const scaledBoxH = Math.max(1, Math.round(boxH * scale))
 
@@ -254,16 +316,26 @@ export async function validateAndTrimCutoutPng(
     const outCtx = outCanvas.getContext('2d')
     if (!outCtx) {
       releaseCanvas(outCanvas)
-      return { valid: true, coverage, blob: pngBlob, width, height }
+      return { valid: true, coverage, blob: pngBlob, width, height, touchesEdges }
     }
 
     try {
       outCtx.imageSmoothingEnabled = true
       outCtx.imageSmoothingQuality = 'high'
-      outCtx.drawImage(canvas, minX, minY, boxW, boxH, scaledPad, scaledPad, scaledBoxW, scaledBoxH)
+      outCtx.drawImage(
+        canvas,
+        minX,
+        minY,
+        boxW,
+        boxH,
+        scaledPadLeft,
+        scaledPadTop,
+        scaledBoxW,
+        scaledBoxH
+      )
       const trimmed = await canvasToBlob(outCanvas, 'image/png')
       if (!trimmed) {
-        return { valid: true, coverage, blob: pngBlob, width, height }
+        return { valid: true, coverage, blob: pngBlob, width, height, touchesEdges }
       }
       return {
         valid: true,
@@ -271,9 +343,87 @@ export async function validateAndTrimCutoutPng(
         blob: trimmed,
         width: outW,
         height: outH,
+        touchesEdges,
       }
     } finally {
       releaseCanvas(outCanvas)
+    }
+  } finally {
+    decoded.release()
+    releaseCanvas(canvas)
+  }
+}
+
+/**
+ * Inspecciona rápidamente un PNG ya recortado para conocer dimensiones y qué bordes toca.
+ */
+export async function inspectCutoutPngMetadata(
+  pngBlob: Blob,
+  fallbackDimension: number = MAX_CUTOUT_DIMENSION
+): Promise<{ width: number; height: number; touchesEdges: CutoutEdgeTouch }> {
+  if (typeof document === 'undefined') {
+    return {
+      width: fallbackDimension,
+      height: fallbackDimension,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+    }
+  }
+
+  const decoded = await decodeBlobToResource(pngBlob)
+  if (!decoded || decoded.width <= 0 || decoded.height <= 0) {
+    return {
+      width: fallbackDimension,
+      height: fallbackDimension,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+    }
+  }
+
+  const canvas = document.createElement('canvas')
+  canvas.width = decoded.width
+  canvas.height = decoded.height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) {
+    decoded.release()
+    releaseCanvas(canvas)
+    return {
+      width: decoded.width,
+      height: decoded.height,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+    }
+  }
+
+  try {
+    ctx.drawImage(decoded.source, 0, 0)
+    const { data, width, height } = ctx.getImageData(0, 0, decoded.width, decoded.height)
+    const edgeBand = Math.max(2, Math.round(Math.min(width, height) * 0.015))
+    let topPx = 0
+    let bottomPx = 0
+    let leftPx = 0
+    let rightPx = 0
+
+    for (let y = 0; y < height; y++) {
+      const rowOffset = y * width * 4
+      for (let x = 0; x < width; x++) {
+        if ((data[rowOffset + x * 4 + 3] ?? 0) >= ALPHA_FOREGROUND_THRESHOLD) {
+          if (y < edgeBand) topPx += 1
+          if (y >= height - edgeBand) bottomPx += 1
+          if (x < edgeBand) leftPx += 1
+          if (x >= width - edgeBand) rightPx += 1
+        }
+      }
+    }
+
+    const minHoriz = width * edgeBand * 0.08
+    const minVert = height * edgeBand * 0.08
+    return {
+      width,
+      height,
+      touchesEdges: {
+        top: topPx >= minHoriz,
+        bottom: bottomPx >= minHoriz,
+        left: leftPx >= minVert,
+        right: rightPx >= minVert,
+      },
     }
   } finally {
     decoded.release()

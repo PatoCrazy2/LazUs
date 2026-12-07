@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react'
 import {
   fetchPrivatePhotoBlob,
   getOrCreateSubjectCutout,
+  type CutoutEdgeTouch,
   type CutoutMode,
 } from '../cutout'
 
 export interface UseSubjectCutoutState {
   cutoutUrl: string | null
+  fullUrl: string | null
   mode: CutoutMode | null
+  hasSilhouette: boolean
+  touchesEdges: CutoutEdgeTouch | null
   width: number | null
   height: number | null
   isLoading: boolean
@@ -15,11 +19,12 @@ export interface UseSubjectCutoutState {
 }
 
 /**
- * Hook React para resolver el recorte PNG transparente de una foto privada (`mediaKey`).
+ * Hook React para resolver el recorte PNG transparente y la versión completa compacta
+ * de una foto privada (`mediaKey`).
  *
  * - Lee primero de Dexie (carga instantánea y soporte offline sin pedir URL firmada).
  * - En miss de caché, encola el procesamiento secuencial (1 foto a la vez) y libera
- *   el ObjectURL al desmontar para evitar fugas de memoria en iOS Safari.
+ *   todos los ObjectURLs al desmontar para evitar fugas de memoria en iOS Safari.
  */
 export function useSubjectCutout(
   mediaKey: string | null | undefined,
@@ -30,7 +35,10 @@ export function useSubjectCutout(
 
   const [state, setState] = useState<UseSubjectCutoutState>({
     cutoutUrl: null,
+    fullUrl: null,
     mode: null,
+    hasSilhouette: false,
+    touchesEdges: null,
     width: null,
     height: null,
     isLoading: enabled,
@@ -43,7 +51,8 @@ export function useSubjectCutout(
     }
 
     let cancelled = false
-    let createdObjectUrl: string | null = null
+    let createdCutoutUrl: string | null = null
+    let createdFullUrl: string | null = null
 
     void getOrCreateSubjectCutout({
       mediaKey,
@@ -51,10 +60,18 @@ export function useSubjectCutout(
     })
       .then((result) => {
         if (cancelled) return
-        createdObjectUrl = URL.createObjectURL(result.blob)
+        createdCutoutUrl = URL.createObjectURL(result.blob)
+        createdFullUrl =
+          result.fullBlob && result.fullBlob !== result.blob
+            ? URL.createObjectURL(result.fullBlob)
+            : createdCutoutUrl
+
         setState({
-          cutoutUrl: createdObjectUrl,
+          cutoutUrl: createdCutoutUrl,
+          fullUrl: createdFullUrl,
           mode: result.mode,
+          hasSilhouette: result.mode === 'silhouette',
+          touchesEdges: result.touchesEdges,
           width: result.width,
           height: result.height,
           isLoading: false,
@@ -65,7 +82,10 @@ export function useSubjectCutout(
         if (cancelled) return
         setState({
           cutoutUrl: null,
+          fullUrl: null,
           mode: null,
+          hasSilhouette: false,
+          touchesEdges: null,
           width: null,
           height: null,
           isLoading: false,
@@ -75,8 +95,11 @@ export function useSubjectCutout(
 
     return () => {
       cancelled = true
-      if (createdObjectUrl) {
-        URL.revokeObjectURL(createdObjectUrl)
+      if (createdCutoutUrl) {
+        URL.revokeObjectURL(createdCutoutUrl)
+      }
+      if (createdFullUrl && createdFullUrl !== createdCutoutUrl) {
+        URL.revokeObjectURL(createdFullUrl)
       }
     }
   }, [enabled, mediaKey, knownSignedUrl])
@@ -84,7 +107,10 @@ export function useSubjectCutout(
   if (!enabled || !mediaKey) {
     return {
       cutoutUrl: null,
+      fullUrl: null,
       mode: null,
+      hasSilhouette: false,
+      touchesEdges: null,
       width: null,
       height: null,
       isLoading: false,

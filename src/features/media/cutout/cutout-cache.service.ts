@@ -2,10 +2,23 @@ import { db } from '../../../db'
 import { mediaApi } from '../api/media.api'
 import {
   createOrganicDieCutFallback,
+  downscaleImageBlob,
+  inspectCutoutPngMetadata,
   MAX_CUTOUT_DIMENSION,
   readImageBlobDimensions,
 } from './cutout-canvas'
-import type { SubjectCutoutProvider, SubjectCutoutResult } from './subject-cutout.types'
+import type {
+  CutoutEdgeTouch,
+  SubjectCutoutProvider,
+  SubjectCutoutResult,
+} from './subject-cutout.types'
+
+const DEFAULT_EDGE_TOUCH: CutoutEdgeTouch = {
+  top: false,
+  right: false,
+  bottom: false,
+  left: false,
+}
 import { WebSubjectCutoutProvider } from './web-subject-cutout.provider'
 
 export const MAX_CACHED_CUTOUTS = 48
@@ -81,9 +94,11 @@ export async function getCachedSubjectCutout(
     return {
       mediaKey: cached.mediaKey,
       blob: cached.blob,
+      fullBlob: cached.fullBlob ?? cached.blob,
       mode: cached.mode,
       width: cached.width,
       height: cached.height,
+      touchesEdges: cached.touchesEdges ?? { ...DEFAULT_EDGE_TOUCH },
       fromCache: true,
     }
   } catch {
@@ -159,11 +174,12 @@ export async function getOrCreateSubjectCutout(
       }
 
       const sourceBlob = await loadSourceBlob()
+      const compactFull = await downscaleImageBlob(sourceBlob, MAX_CUTOUT_DIMENSION)
       const selectedProvider = provider ?? activeProvider
 
       let extractedBlob: Blob | null = null
       try {
-        extractedBlob = await selectedProvider.extractSubjectCutout(sourceBlob)
+        extractedBlob = await selectedProvider.extractSubjectCutout(compactFull.blob)
       } catch {
         extractedBlob = null
       }
@@ -172,13 +188,21 @@ export async function getOrCreateSubjectCutout(
       let mode: SubjectCutoutResult['mode']
       let width: number
       let height: number
+      let touchesEdges: CutoutEdgeTouch = { ...DEFAULT_EDGE_TOUCH }
 
       if (extractedBlob && extractedBlob.size > 0) {
-        const dims = await readDimensions(extractedBlob, MAX_CUTOUT_DIMENSION)
+        if (params.readDimensions) {
+          const dims = await readDimensions(extractedBlob, MAX_CUTOUT_DIMENSION)
+          width = dims.width
+          height = dims.height
+        } else {
+          const meta = await inspectCutoutPngMetadata(extractedBlob, MAX_CUTOUT_DIMENSION)
+          width = meta.width
+          height = meta.height
+          touchesEdges = meta.touchesEdges
+        }
         finalBlob = extractedBlob
         mode = 'silhouette'
-        width = dims.width
-        height = dims.height
       } else {
         const fallback = await createFallback(sourceBlob, mediaKey, MAX_CUTOUT_DIMENSION)
         finalBlob = fallback.blob
@@ -191,9 +215,11 @@ export async function getOrCreateSubjectCutout(
         await db.subject_cutouts.put({
           mediaKey,
           blob: finalBlob,
+          fullBlob: compactFull.blob,
           mode,
           width,
           height,
+          touchesEdges,
           createdAt: Date.now(),
         })
         await evictOldestCutoutsIfNeeded(maxCachedEntries)
@@ -204,9 +230,11 @@ export async function getOrCreateSubjectCutout(
       return {
         mediaKey,
         blob: finalBlob,
+        fullBlob: compactFull.blob,
         mode,
         width,
         height,
+        touchesEdges,
         fromCache: false,
       }
     })

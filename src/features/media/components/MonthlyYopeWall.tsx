@@ -1,8 +1,18 @@
-import { Camera, ImageOff, Lock, Share2, Sparkles } from 'lucide-react'
+import { Camera, ImageOff, Lock, Share2, Shuffle, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
 import { ChromeButton } from '../../../components/ui'
-import { useSubjectCutout } from '../hooks/useSubjectCutout'
-import { computeMonthlyYopeWallSlots, type YopeWallSlot } from '../utils/yope-layout'
+import {
+  fetchPrivatePhotoBlob,
+  getOrCreateSubjectCutout,
+  type CutoutEdgeTouch,
+  type CutoutMode,
+} from '../cutout'
+import {
+  planMonthlyYopeComposition,
+  type MonthlyWallLayoutPrefs,
+  type PlannedYopePlacement,
+} from '../utils/yope-layout'
 import {
   CategoryIconDieCut,
   ChromeHeartDieCutBadge,
@@ -26,73 +36,160 @@ export interface MonthlyYopeWallProps {
   isUnlocked: boolean
   lockInfo?: MonthlyCollageLockInfo | null
   isExporting?: boolean
-  onExportPng?: () => Promise<void>
+  onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs) => Promise<void>
+}
+
+interface ResolvedPhotoAsset {
+  cutoutUrl: string
+  fullUrl: string
+  mode: CutoutMode
+  hasSilhouette: boolean
+  touchesEdges: CutoutEdgeTouch
 }
 
 /**
- * Sombra natural suave para siluetas recortadas flotando sobre el mural estilo Yope
+ * Sombra natural suave para siluetas recortadas flotando sobre el tapiz Yope
  * (sin contorno blanco artificial).
  */
-const SILHOUETTE_DEPTH_FILTER = 'drop-shadow(0 8px 16px rgba(15, 23, 42, 0.28))'
+const SILHOUETTE_DEPTH_FILTER = 'drop-shadow(0 8px 16px rgba(15, 23, 42, 0.30))'
 
-function YopeCutoutTile({
-  photo,
-  slot,
-}: {
-  photo: MonthlyYopePhotoItem
-  slot: YopeWallSlot
-}) {
-  const { cutoutUrl, mode, isLoading, error } = useSubjectCutout(photo.mediaKey)
-  const isBackdropTile = mode === 'organic_fallback'
-  // 2 capas: paisajes/escenas completas forman el tapiz base; siluetas flotan encima
-  const effectiveZIndex = isBackdropTile ? slot.zOrder : 20 + slot.zOrder
+/**
+ * Resuelve todos los recortes visibles del mural de forma secuencial (1 foto a la vez)
+ * leyendo primero desde Dexie y limpiando todos los ObjectURLs al desmontar.
+ */
+function useMonthlyWallAssets(photos: MonthlyYopePhotoItem[]) {
+  const mediaKeysSignature = photos.map((p) => p.mediaKey).join('|')
+  const [assets, setAssets] = useState<Record<string, ResolvedPhotoAsset>>({})
+  const [failedKeys, setFailedKeys] = useState<Record<string, boolean>>({})
 
-  return (
-    <div
-      data-cutout-tile="true"
-      data-cutout-mode={mode ?? 'loading'}
-      data-cutout-scale={slot.scale}
-      className="absolute flex items-center justify-center select-none pointer-events-none transition-transform duration-500 ease-out"
-      style={{
+  useEffect(() => {
+    if (photos.length === 0) return
+
+    let cancelled = false
+    const createdUrls: string[] = []
+    const uniqueKeys = Array.from(new Set(photos.map((p) => p.mediaKey)))
+
+    const run = async () => {
+      for (const mediaKey of uniqueKeys) {
+        if (cancelled) return
+        try {
+          const result = await getOrCreateSubjectCutout({
+            mediaKey,
+            loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey),
+          })
+          if (cancelled) return
+
+          const cutoutUrl = URL.createObjectURL(result.blob)
+          createdUrls.push(cutoutUrl)
+
+          let fullUrl = cutoutUrl
+          if (result.fullBlob && result.fullBlob !== result.blob) {
+            fullUrl = URL.createObjectURL(result.fullBlob)
+            createdUrls.push(fullUrl)
+          }
+
+          setAssets((prev) => ({
+            ...prev,
+            [mediaKey]: {
+              cutoutUrl,
+              fullUrl,
+              mode: result.mode,
+              hasSilhouette: result.mode === 'silhouette',
+              touchesEdges: result.touchesEdges,
+            },
+          }))
+        } catch {
+          if (cancelled) return
+          setFailedKeys((prev) => ({ ...prev, [mediaKey]: true }))
+        }
+      }
+    }
+
+    void run()
+
+    return () => {
+      cancelled = true
+      for (const url of createdUrls) {
+        URL.revokeObjectURL(url)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaKeysSignature])
+
+  return { assets, failedKeys }
+}
+
+function getForegroundPositionStyle(
+  placement: PlannedYopePlacement,
+  touchesEdges?: CutoutEdgeTouch | null
+): {
+  containerStyle: React.CSSProperties
+  alignClass: string
+} {
+  const { slot } = placement
+  const touchesBottom = Boolean(touchesEdges?.bottom)
+  const touchesLeft = Boolean(touchesEdges?.left)
+  const touchesRight = Boolean(touchesEdges?.right)
+
+  // Anclaje directo al borde inferior para retratos cortados a la cintura (cero cortes flotando)
+  if (slot.anchor.startsWith('bottom') && touchesBottom) {
+    return {
+      containerStyle: {
         left: `${slot.cxPct}%`,
+        bottom: '-1%',
+        width: `${slot.widthPct}%`,
+        height: `${slot.maxHeightPct}%`,
+        zIndex: slot.zOrder,
+        transform: `translateX(-50%) rotate(${slot.angleDeg}deg)`,
+        transformOrigin: 'bottom center',
+      },
+      alignClass: 'items-end justify-center',
+    }
+  }
+
+  // Anclaje lateral derecho (ej. mano o taza entrando desde el borde derecho)
+  if (slot.anchor === 'right-edge' && touchesRight && !touchesLeft) {
+    return {
+      containerStyle: {
+        right: '-1%',
         top: `${slot.cyPct}%`,
-        width: `${isBackdropTile ? Math.min(92, Math.round(slot.widthPct * 1.15)) : slot.widthPct}%`,
-        height: `${isBackdropTile ? Math.min(62, Math.round(slot.maxHeightPct * 1.12)) : slot.maxHeightPct}%`,
-        zIndex: effectiveZIndex,
-        transform: `translate(-50%, -50%) rotate(${slot.angleDeg}deg)`,
-      }}
-    >
-      {isLoading ? (
-        <div
-          aria-label="Preparando recorte"
-          className="w-[74%] h-[78%] rounded-2xl bg-white/40 border border-white/65 backdrop-blur-xs animate-pulse shadow-sm"
-        />
-      ) : error || !cutoutUrl ? (
-        <div className="w-12 h-12 rounded-full bg-white/75 border border-white flex items-center justify-center text-slate-400 shadow-xs">
-          <ImageOff className="w-4 h-4" />
-        </div>
-      ) : isBackdropTile ? (
-        <img
-          src={cutoutUrl}
-          alt={`Recuerdo ${photo.dateLabel}`}
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-          className="w-full h-full object-cover rounded-[4px] select-none shadow-[0_8px_22px_rgba(15,23,42,0.22)]"
-        />
-      ) : (
-        <img
-          src={cutoutUrl}
-          alt={`Recuerdo ${photo.dateLabel}`}
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-          className="max-w-full max-h-full w-auto h-auto object-contain select-none"
-          style={{ filter: SILHOUETTE_DEPTH_FILTER }}
-        />
-      )}
-    </div>
-  )
+        width: `${slot.widthPct}%`,
+        height: `${slot.maxHeightPct}%`,
+        zIndex: slot.zOrder,
+        transform: `translateY(-50%) rotate(${slot.angleDeg}deg)`,
+        transformOrigin: 'center right',
+      },
+      alignClass: 'items-center justify-end',
+    }
+  }
+
+  // Anclaje lateral izquierdo (ej. objeto entrando desde el borde izquierdo)
+  if (slot.anchor === 'left-edge' && touchesLeft && !touchesRight) {
+    return {
+      containerStyle: {
+        left: '-1%',
+        top: `${slot.cyPct}%`,
+        width: `${slot.widthPct}%`,
+        height: `${slot.maxHeightPct}%`,
+        zIndex: slot.zOrder,
+        transform: `translateY(-50%) rotate(${slot.angleDeg}deg)`,
+        transformOrigin: 'center left',
+      },
+      alignClass: 'items-center justify-start',
+    }
+  }
+
+  return {
+    containerStyle: {
+      left: `${slot.cxPct}%`,
+      top: `${slot.cyPct}%`,
+      width: `${slot.widthPct}%`,
+      height: `${slot.maxHeightPct}%`,
+      zIndex: slot.zOrder,
+      transform: `translate(-50%, -50%) rotate(${slot.angleDeg}deg)`,
+    },
+    alignClass: 'items-center justify-center',
+  }
 }
 
 export function MonthlyYopeWall({
@@ -108,18 +205,47 @@ export function MonthlyYopeWall({
   isExporting = false,
   onExportPng,
 }: MonthlyYopeWallProps) {
-  const visiblePhotos = photos.slice(0, 12)
-  const slots = computeMonthlyYopeWallSlots(visiblePhotos.length)
+  const visiblePhotos = useMemo(() => photos.slice(0, 12), [photos])
+  const [shuffleSeed, setShuffleSeed] = useState(0)
+  const [modeOverrides, setModeOverrides] = useState<Record<string, 'silhouette' | 'full'>>({})
+
+  const { assets, failedKeys } = useMonthlyWallAssets(visiblePhotos)
   const stickerAngles = [-9, 6, -5, 8, -7]
 
-  const stageHeightClass =
+  const placements = useMemo(() => {
+    const metaInputs = visiblePhotos.map((photo) => {
+      const asset = assets[photo.mediaKey]
+      return {
+        id: photo.id,
+        mediaKey: photo.mediaKey,
+        hasSilhouette: asset ? asset.hasSilhouette : true,
+        touchesEdges: asset?.touchesEdges ?? null,
+      }
+    })
+    return planMonthlyYopeComposition(metaInputs, { shuffleSeed, modeOverrides })
+  }, [visiblePhotos, assets, shuffleSeed, modeOverrides])
+
+  const photoById = useMemo(
+    () => new Map(visiblePhotos.map((p) => [p.id, p])),
+    [visiblePhotos]
+  )
+
+  const handleTogglePhotoMode = (mediaKey: string, currentMode: 'silhouette' | 'full') => {
+    const asset = assets[mediaKey]
+    if (!asset?.hasSilhouette) return
+    const nextMode: 'silhouette' | 'full' = currentMode === 'silhouette' ? 'full' : 'silhouette'
+    setModeOverrides((prev) => ({
+      ...prev,
+      [mediaKey]: nextMode,
+    }))
+  }
+
+  const stageSizeClass =
     visiblePhotos.length === 0
       ? 'min-h-[220px]'
-      : visiblePhotos.length <= 2
-        ? 'min-h-[320px] sm:min-h-[380px]'
-        : visiblePhotos.length <= 6
-          ? 'min-h-[400px] sm:min-h-[460px]'
-          : 'min-h-[470px] sm:min-h-[540px]'
+      : visiblePhotos.length <= 3
+        ? 'min-h-[340px] sm:min-h-[390px]'
+        : 'aspect-[9/14] w-[calc(100%+2rem)] sm:w-[calc(100%+2.5rem)]'
 
   const progressPct = lockInfo
     ? Math.min(
@@ -151,7 +277,7 @@ export function MonthlyYopeWall({
       className="w-full space-y-3 py-2"
     >
       {/* Cabecera ligera sobre LiquidSilkBackground */}
-      <div className="flex items-center justify-between gap-3 px-1">
+      <div className="flex items-center justify-between gap-2 px-1">
         <div>
           <h4 className="font-brand-tagline text-[16px] font-bold tracking-[-0.015em] text-[var(--brand-text)]">
             {monthTitle}
@@ -159,14 +285,28 @@ export function MonthlyYopeWall({
           <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">{subtitle}</p>
         </div>
 
-        {isUnlocked ? (
-          <DateStampDieCut top={stampTop} bottom={stampBottom} />
-        ) : (
-          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-full border bg-white/75 text-[var(--brand-text-muted)] border-white/90 shadow-2xs">
-            <Lock className="w-3 h-3 text-[var(--brand-magenta)]" />
-            <span>En progreso</span>
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {visiblePhotos.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => setShuffleSeed((s) => s + 1)}
+              className="inline-flex items-center gap-1 text-[10px] font-ui-soft font-semibold px-2.5 py-1.5 rounded-full border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text)] shadow-2xs transition-all active:scale-95 cursor-pointer"
+              title="Reordenar composición del mural"
+            >
+              <Shuffle className="w-3 h-3 text-[var(--brand-magenta)]" />
+              <span>Reordenar</span>
+            </button>
+          )}
+
+          {isUnlocked ? (
+            <DateStampDieCut top={stampTop} bottom={stampBottom} />
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-full border bg-white/75 text-[var(--brand-text-muted)] border-white/90 shadow-2xs">
+              <Lock className="w-3 h-3 text-[var(--brand-magenta)]" />
+              <span>En progreso</span>
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Aviso sutil durante el mes mientras el mural crece foto a foto */}
@@ -192,9 +332,9 @@ export function MonthlyYopeWall({
         </div>
       )}
 
-      {/* Lienzo Mural Yope edge-to-edge (cubre todo el ancho, sin Polaroids) */}
+      {/* Lienzo Mural Yope edge-to-edge en proporción compacta 9:14 (2 capas: tapiz 100% + siluetas encima) */}
       <div
-        className={`relative -mx-4 sm:-mx-5 overflow-hidden ${stageHeightClass} flex items-center justify-center`}
+        className={`relative -mx-4 sm:-mx-5 overflow-hidden ${stageSizeClass} flex items-center justify-center`}
       >
         {visiblePhotos.length === 0 ? (
           <div className="mx-6 w-full max-w-xs rounded-[28px] border border-white/80 bg-white/45 backdrop-blur-md px-5 py-7 text-center space-y-2 shadow-xs">
@@ -210,17 +350,121 @@ export function MonthlyYopeWall({
           </div>
         ) : (
           <>
-            {visiblePhotos.map((photo, idx) => (
-              <YopeCutoutTile key={photo.id} photo={photo} slot={slots[idx]!} />
-            ))}
+            {placements.map((placement) => {
+              const photo = photoById.get(placement.id)
+              if (!photo) return null
+              const asset = assets[placement.mediaKey]
+              const failed = Boolean(failedKeys[placement.mediaKey])
+              const isBackdrop = placement.renderMode === 'full'
+              const canToggle = Boolean(asset?.hasSilhouette)
+
+              if (isBackdrop) {
+                return (
+                  <button
+                    key={placement.id}
+                    type="button"
+                    data-cutout-tile="true"
+                    data-cutout-mode="full"
+                    data-cutout-layer="backdrop"
+                    data-cutout-scale={placement.slot.scale}
+                    disabled={!canToggle}
+                    onClick={() => handleTogglePhotoMode(placement.mediaKey, 'full')}
+                    aria-label={
+                      canToggle
+                        ? `Recuerdo ${photo.dateLabel} (toca para cambiar a silueta)`
+                        : `Recuerdo ${photo.dateLabel}`
+                    }
+                    className={`absolute flex items-center justify-center select-none border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
+                      canToggle ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
+                    }`}
+                    style={{
+                      left: `${placement.slot.cxPct}%`,
+                      top: `${placement.slot.cyPct}%`,
+                      width: `${placement.slot.widthPct}%`,
+                      height: `${placement.slot.maxHeightPct}%`,
+                      zIndex: placement.slot.zOrder,
+                      transform: `translate(-50%, -50%) rotate(${placement.slot.angleDeg}deg)`,
+                    }}
+                  >
+                    {!asset && !failed ? (
+                      <div
+                        aria-label="Preparando foto"
+                        className="w-full h-full bg-white/35 backdrop-blur-xs animate-pulse"
+                      />
+                    ) : failed || !asset ? (
+                      <div className="w-full h-full bg-white/50 flex items-center justify-center text-slate-400">
+                        <ImageOff className="w-5 h-5" />
+                      </div>
+                    ) : (
+                      <img
+                        src={asset.fullUrl}
+                        alt={`Recuerdo ${photo.dateLabel}`}
+                        loading="lazy"
+                        decoding="async"
+                        draggable={false}
+                        className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)]"
+                      />
+                    )}
+                  </button>
+                )
+              }
+
+              const { containerStyle, alignClass } = getForegroundPositionStyle(
+                placement,
+                asset?.touchesEdges
+              )
+
+              return (
+                <button
+                  key={placement.id}
+                  type="button"
+                  data-cutout-tile="true"
+                  data-cutout-mode={asset ? asset.mode : 'loading'}
+                  data-cutout-layer="foreground"
+                  data-cutout-scale={placement.slot.scale}
+                  disabled={!canToggle}
+                  onClick={() => handleTogglePhotoMode(placement.mediaKey, 'silhouette')}
+                  aria-label={
+                    canToggle
+                      ? `Silueta ${photo.dateLabel} (toca para ver foto completa)`
+                      : `Recuerdo ${photo.dateLabel}`
+                  }
+                  className={`absolute flex ${alignClass} select-none border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
+                    canToggle ? 'cursor-pointer active:scale-95' : 'pointer-events-none'
+                  }`}
+                  style={containerStyle}
+                >
+                  {!asset && !failed ? (
+                    <div
+                      aria-label="Preparando recorte"
+                      className="w-[70%] h-[74%] rounded-2xl bg-white/35 border border-white/60 backdrop-blur-xs animate-pulse shadow-sm"
+                    />
+                  ) : failed || !asset ? (
+                    <div className="w-12 h-12 rounded-full bg-white/75 border border-white flex items-center justify-center text-slate-400 shadow-xs">
+                      <ImageOff className="w-4 h-4" />
+                    </div>
+                  ) : (
+                    <img
+                      src={asset.cutoutUrl}
+                      alt={`Recuerdo ${photo.dateLabel}`}
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                      className="max-w-full max-h-full w-auto h-auto object-contain select-none"
+                      style={{ filter: SILHOUETTE_DEPTH_FILTER }}
+                    />
+                  )}
+                </button>
+              )
+            })}
 
             {/* Detalles finales revelados solo en los últimos 3 días del mes o meses pasados */}
             {isUnlocked && (
               <>
-                <ChromeHeartDieCutBadge className="absolute bottom-3 left-4 z-40 -rotate-12" />
+                <ChromeHeartDieCutBadge className="absolute bottom-3 left-3.5 z-40 -rotate-12" />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-3 right-4 z-40 inline-flex items-center gap-1 rounded-full bg-white/85 border border-white px-2.5 py-1 text-[10px] font-bold tracking-wide text-[var(--brand-magenta)] shadow-sm"
+                  className="pointer-events-none absolute top-3 right-3.5 z-40 inline-flex items-center gap-1 rounded-full bg-white/85 border border-white px-2.5 py-1 text-[10px] font-bold tracking-wide text-[var(--brand-magenta)] shadow-sm"
                 >
                   <Sparkles className="w-3 h-3" />
                   <span>Póster listo</span>
@@ -231,9 +475,15 @@ export function MonthlyYopeWall({
         )}
       </div>
 
+      {visiblePhotos.length >= 2 && (
+        <p className="text-center text-[10px] font-ui-soft text-[var(--brand-text-muted)]/75 px-2">
+          Toca cualquier foto para alternar entre silueta y foto completa
+        </p>
+      )}
+
       {/* Stickers de categorías + botón Descargar / Compartir PNG 9:16 (solo desbloqueado) */}
       {isUnlocked && (
-        <div className="space-y-3 pt-1">
+        <div className="space-y-3 pt-0.5">
           {categories.length > 0 && (
             <div className="flex items-center justify-center gap-2.5 flex-wrap px-2">
               {categories.slice(0, 5).map((cat, idx) => (
@@ -253,7 +503,7 @@ export function MonthlyYopeWall({
                 size="md"
                 fullWidth={false}
                 loading={isExporting}
-                onClick={() => void onExportPng()}
+                onClick={() => void onExportPng({ shuffleSeed, modeOverrides })}
                 icon={<Share2 className="w-4 h-4 shrink-0" />}
                 className="px-5"
               >

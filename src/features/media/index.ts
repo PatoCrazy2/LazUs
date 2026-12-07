@@ -40,6 +40,12 @@ export {
 } from './components/MonthlyYopeWall'
 export {
   computeMonthlyYopeWallSlots,
+  planMonthlyYopeComposition,
+  type MonthlyWallLayoutPrefs,
+  type PlannedYopePlacement,
+  type YopeLayerRole,
+  type YopePhotoMetaInput,
+  type YopeSlotAnchor,
   type YopeSlotScale,
   type YopeWallSlot,
 } from './utils/yope-layout'
@@ -52,6 +58,7 @@ export {
   getCachedSubjectCutout,
   getOrCreateSubjectCutout,
   getSubjectCutoutProvider,
+  inspectCutoutPngMetadata,
   MAX_CACHED_CUTOUTS,
   MAX_CUTOUT_DIMENSION,
   resetSubjectCutoutProvider,
@@ -60,6 +67,7 @@ export {
   validateAndTrimCutoutPng,
   WebSubjectCutoutProvider,
   type CompactImageBlob,
+  type CutoutEdgeTouch,
   type CutoutMaskEvaluation,
   type CutoutMode,
   type GetOrCreateSubjectCutoutParams,
