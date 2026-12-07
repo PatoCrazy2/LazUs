@@ -98,6 +98,7 @@ export async function getCachedSubjectCutout(
       mode: cached.mode,
       width: cached.width,
       height: cached.height,
+      coverage: cached.coverage,
       touchesEdges: cached.touchesEdges ?? { ...DEFAULT_EDGE_TOUCH },
       fromCache: true,
     }
@@ -188,6 +189,7 @@ export async function getOrCreateSubjectCutout(
       let mode: SubjectCutoutResult['mode']
       let width: number
       let height: number
+      let coverage: number | undefined
       let touchesEdges: CutoutEdgeTouch = { ...DEFAULT_EDGE_TOUCH }
 
       if (extractedBlob && extractedBlob.size > 0) {
@@ -199,6 +201,7 @@ export async function getOrCreateSubjectCutout(
           const meta = await inspectCutoutPngMetadata(extractedBlob, MAX_CUTOUT_DIMENSION)
           width = meta.width
           height = meta.height
+          coverage = meta.coverage
           touchesEdges = meta.touchesEdges
         }
         finalBlob = extractedBlob
@@ -209,6 +212,7 @@ export async function getOrCreateSubjectCutout(
         mode = 'organic_fallback'
         width = fallback.width
         height = fallback.height
+        coverage = 1
       }
 
       try {
@@ -219,6 +223,7 @@ export async function getOrCreateSubjectCutout(
           mode,
           width,
           height,
+          coverage,
           touchesEdges,
           createdAt: Date.now(),
         })
@@ -234,6 +239,7 @@ export async function getOrCreateSubjectCutout(
         mode,
         width,
         height,
+        coverage,
         touchesEdges,
         fromCache: false,
       }

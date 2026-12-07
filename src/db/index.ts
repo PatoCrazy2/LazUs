@@ -77,6 +77,7 @@ export interface LocalSubjectCutout {
   mode: LocalCutoutMode
   width: number
   height: number
+  coverage?: number
   touchesEdges?: LocalCutoutEdgeTouch
   createdAt: number
 }
@@ -143,6 +144,20 @@ db.version(4)
 
 // v5: añade fullBlob compacto + touchesEdges para composición Yope de 2 capas y alternancia instantánea
 db.version(5)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
+// v6: guarda densidad alfa (`coverage`) para priorizar siluetas compactas en la capa frontal
+db.version(6)
   .stores({
     profile: 'id, email',
     couple: 'id',

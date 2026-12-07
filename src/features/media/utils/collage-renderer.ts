@@ -519,6 +519,7 @@ export async function renderMonthlyCollageCanvas(
     cutoutImage: HTMLImageElement
     fullImage: HTMLImageElement
     hasSilhouette: boolean
+    coverage?: number
     touchesEdges: CutoutEdgeTouch
   }> = []
 
@@ -543,6 +544,7 @@ export async function renderMonthlyCollageCanvas(
         cutoutImage,
         fullImage,
         hasSilhouette: cutout.mode === 'silhouette',
+        coverage: cutout.coverage,
         touchesEdges: cutout.touchesEdges,
       })
     } catch {
@@ -561,6 +563,7 @@ export async function renderMonthlyCollageCanvas(
         id: e.id,
         mediaKey: e.photo.media_key,
         hasSilhouette: e.hasSilhouette,
+        coverage: e.coverage ?? null,
         touchesEdges: e.touchesEdges,
       })),
       options.layoutPrefs

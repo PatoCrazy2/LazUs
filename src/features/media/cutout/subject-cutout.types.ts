@@ -26,6 +26,7 @@ export interface SubjectCutoutResult {
   mode: CutoutMode
   width: number
   height: number
+  coverage?: number
   touchesEdges: CutoutEdgeTouch
   fromCache: boolean
 }

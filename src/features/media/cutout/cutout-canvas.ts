@@ -355,16 +355,17 @@ export async function validateAndTrimCutoutPng(
 }
 
 /**
- * Inspecciona rápidamente un PNG ya recortado para conocer dimensiones y qué bordes toca.
+ * Inspecciona rápidamente un PNG ya recortado para conocer dimensiones, cobertura alfa y qué bordes toca.
  */
 export async function inspectCutoutPngMetadata(
   pngBlob: Blob,
   fallbackDimension: number = MAX_CUTOUT_DIMENSION
-): Promise<{ width: number; height: number; touchesEdges: CutoutEdgeTouch }> {
+): Promise<{ width: number; height: number; coverage: number; touchesEdges: CutoutEdgeTouch }> {
   if (typeof document === 'undefined') {
     return {
       width: fallbackDimension,
       height: fallbackDimension,
+      coverage: 0.5,
       touchesEdges: { ...EMPTY_EDGE_TOUCH },
     }
   }
@@ -374,6 +375,7 @@ export async function inspectCutoutPngMetadata(
     return {
       width: fallbackDimension,
       height: fallbackDimension,
+      coverage: 0.5,
       touchesEdges: { ...EMPTY_EDGE_TOUCH },
     }
   }
@@ -388,6 +390,7 @@ export async function inspectCutoutPngMetadata(
     return {
       width: decoded.width,
       height: decoded.height,
+      coverage: 0.5,
       touchesEdges: { ...EMPTY_EDGE_TOUCH },
     }
   }
@@ -396,6 +399,7 @@ export async function inspectCutoutPngMetadata(
     ctx.drawImage(decoded.source, 0, 0)
     const { data, width, height } = ctx.getImageData(0, 0, decoded.width, decoded.height)
     const edgeBand = Math.max(2, Math.round(Math.min(width, height) * 0.015))
+    let opaquePx = 0
     let topPx = 0
     let bottomPx = 0
     let leftPx = 0
@@ -405,6 +409,7 @@ export async function inspectCutoutPngMetadata(
       const rowOffset = y * width * 4
       for (let x = 0; x < width; x++) {
         if ((data[rowOffset + x * 4 + 3] ?? 0) >= ALPHA_FOREGROUND_THRESHOLD) {
+          opaquePx += 1
           if (y < edgeBand) topPx += 1
           if (y >= height - edgeBand) bottomPx += 1
           if (x < edgeBand) leftPx += 1
@@ -415,9 +420,11 @@ export async function inspectCutoutPngMetadata(
 
     const minHoriz = width * edgeBand * 0.08
     const minVert = height * edgeBand * 0.08
+    const totalPx = Math.max(1, width * height)
     return {
       width,
       height,
+      coverage: opaquePx / totalPx,
       touchesEdges: {
         top: topPx >= minHoriz,
         bottom: bottomPx >= minHoriz,

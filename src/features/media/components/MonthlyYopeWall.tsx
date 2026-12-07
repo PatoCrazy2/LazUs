@@ -45,6 +45,7 @@ interface ResolvedPhotoAsset {
   fullUrl: string
   mode: CutoutMode
   hasSilhouette: boolean
+  coverage?: number
   touchesEdges: CutoutEdgeTouch
 }
 
@@ -96,6 +97,7 @@ function useMonthlyWallAssets(photos: MonthlyYopePhotoItem[]) {
               fullUrl,
               mode: result.mode,
               hasSilhouette: result.mode === 'silhouette',
+              coverage: result.coverage,
               touchesEdges: result.touchesEdges,
             },
           }))
@@ -240,6 +242,7 @@ export function MonthlyYopeWall({
         id: photo.id,
         mediaKey: photo.mediaKey,
         hasSilhouette: asset ? asset.hasSilhouette : true,
+        coverage: asset?.coverage ?? null,
         touchesEdges: asset?.touchesEdges ?? null,
       }
     })
