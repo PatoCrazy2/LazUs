@@ -1,13 +1,17 @@
 import {
+  MonthlyCollageListResponseSchema,
   RequestUploadUrlResponseSchema,
   RequestViewUrlResponseSchema,
   SaveRenderedCollageResponseSchema,
+  SaveRenderedMonthlyCollageResponseSchema,
   WeeklyCollageListResponseSchema,
   type MediaKind,
+  type MonthlyCollageListResponse,
   type RequestUploadUrlInput,
   type RequestUploadUrlResponse,
   type RequestViewUrlResponse,
   type SaveRenderedCollageResponse,
+  type SaveRenderedMonthlyCollageResponse,
   type WeeklyCollageListResponse,
 } from '../../../../shared'
 
@@ -149,5 +153,48 @@ export const mediaApi = {
     }
 
     return SaveRenderedCollageResponseSchema.parse(await res.json())
+  },
+
+  async listMonthlyCollages(): Promise<MonthlyCollageListResponse> {
+    const res = await fetch('/api/media/collages/monthly', {
+      method: 'GET',
+      credentials: 'include',
+    })
+
+    if (!res.ok) {
+      throw new MediaApiError(
+        await parseErrorMessage(res, 'No se pudieron cargar los collages mensuales'),
+        res.status
+      )
+    }
+
+    return MonthlyCollageListResponseSchema.parse(await res.json())
+  },
+
+  async saveRenderedMonthlyCollage(
+    collageId: string,
+    mediaKey: string
+  ): Promise<SaveRenderedMonthlyCollageResponse> {
+    const res = await fetch(
+      `/api/media/collages/monthly/${encodeURIComponent(collageId)}/render`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          media_key: mediaKey,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      }
+    )
+
+    if (!res.ok) {
+      throw new MediaApiError(
+        await parseErrorMessage(res, 'No se pudo guardar el collage mensual renderizado'),
+        res.status
+      )
+    }
+
+    return SaveRenderedMonthlyCollageResponseSchema.parse(await res.json())
   },
 }

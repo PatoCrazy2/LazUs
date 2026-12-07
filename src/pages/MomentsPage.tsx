@@ -33,7 +33,8 @@ export function MomentsPage() {
               Sus recuerdos vivirán aquí
             </h1>
             <p className="font-ui-soft text-sm leading-relaxed text-[var(--brand-text-muted)]/85">
-              Vincula a tu pareja para empezar a guardar sus retos revelados y collages semanales.
+              Vincula a tu pareja para empezar a guardar sus retos revelados y su álbum semanal y
+              mensual.
             </p>
           </div>
           <ChromeButton onClick={openPairingModal}>Vincular pareja ahora</ChromeButton>
@@ -83,7 +84,7 @@ export function MomentsPage() {
             )}
           >
             <Images className="w-3.5 h-3.5" />
-            <span>Álbum semanal</span>
+            <span>Álbum</span>
           </button>
         </div>
       </div>
