@@ -439,4 +439,37 @@ describe('Feature Activities - Hito 3 (Catálogo 3 Ejes & Zero-Leak Blind Reveal
     )
     expect(invalidRes.status).toBe(400)
   })
+
+  it('8. Cadencia semanal de fotos: garantiza exactamente 1 prompt con foto L-V y 1 S-D sin repetir', async () => {
+    const { userA } = await createPairedCouple('cadence')
+    const db = getDb(env.DATABASE_URL)
+
+    // Semana ISO completa: Lunes 2026-11-02 a Domingo 2026-11-08 (sin fechas especiales)
+    const weekDates = [
+      '2026-11-02T15:00:00Z', // Lunes
+      '2026-11-03T15:00:00Z', // Martes
+      '2026-11-04T15:00:00Z', // Miércoles
+      '2026-11-05T15:00:00Z', // Jueves
+      '2026-11-06T15:00:00Z', // Viernes
+      '2026-11-07T15:00:00Z', // Sábado
+      '2026-11-08T15:00:00Z', // Domingo
+    ]
+
+    const results = []
+    for (const iso of weekDates) {
+      const service = new ActivitiesService(db, () => new Date(iso))
+      const activity = await service.getOrCreateTodayActivity(userA.userId)
+      results.push(activity)
+    }
+
+    const isPhoto = (rt: string) => rt === 'photo_only' || rt === 'both'
+    const weekdayPhotoCount = results.slice(0, 5).filter((a) => isPhoto(a.response_type)).length
+    const weekendPhotoCount = results.slice(5, 7).filter((a) => isPhoto(a.response_type)).length
+
+    expect(weekdayPhotoCount).toBe(1)
+    expect(weekendPhotoCount).toBe(1)
+
+    const uniquePrompts = new Set(results.map((r) => r.prompt))
+    expect(uniquePrompts.size).toBe(7)
+  })
 })

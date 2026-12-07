@@ -37,6 +37,8 @@ const ENABLED_HITO3_RESPONSE_TYPES: ActivityResponseType[] = [
   'scale',
   'prediction',
   'music',
+  'photo_only',
+  'both',
 ]
 
 export interface CoupleActivityContext {

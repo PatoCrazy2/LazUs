@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MonthlyCollageItem, MonthlyCollageLockInfo, WeeklyCollageItem } from '../../shared'
 import {
   MomentsGalleryView,
+  MonthlyYopeWall,
   computeMonthlyYopeSlots,
+  computeMonthlyYopeWallSlots,
   extractFeaturedMusicHighlight,
   extractStickerCategories,
   extractWeeklyPhotoEntries,
@@ -267,5 +269,73 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(unlockedHtml).toContain('2026')
     expect(unlockedHtml).toContain('data-yope-state="unlocked"')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
+  })
+
+  it('renderiza MonthlyYopeWall en construcción desde el día 1 y desbloquea detalles finales al cierre del mes', () => {
+    const queryClient = new QueryClient()
+    const noop = async () => undefined
+
+    const wallSlots = computeMonthlyYopeWallSlots(12)
+    expect(wallSlots).toHaveLength(12)
+    expect(wallSlots.every((s) => s.cxPct >= 0 && s.cxPct <= 100)).toBe(true)
+
+    const photos = [
+      { id: 'p1', mediaKey: 'couples/c1/photo/yope-1.webp', dateLabel: '3 dic' },
+      { id: 'p2', mediaKey: 'couples/c1/photo/yope-2.webp', dateLabel: '6 dic' },
+    ]
+
+    const inProgressHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={photos}
+          categories={['memories', 'romance']}
+          activitiesCount={4}
+          photosCount={2}
+          isUnlocked={false}
+          lockInfo={{
+            month_key: '2026-12',
+            is_unlocked: false,
+            days_remaining: 20,
+            unlocks_on: '2026-12-29',
+            current_day: 9,
+            days_in_month: 31,
+          }}
+          onExportPng={noop}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(inProgressHtml).toContain('data-yope-state="in-progress"')
+    expect(inProgressHtml).toContain('data-cutout-tile="true"')
+    expect(inProgressHtml).toContain('Faltan 20 días para desbloquear tu póster final y descargarlo')
+    expect(inProgressHtml).not.toContain('Póster listo')
+    expect(inProgressHtml).not.toContain('Descargar / Compartir PNG 9:16')
+
+    const unlockedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={photos}
+          categories={['memories', 'romance']}
+          activitiesCount={12}
+          photosCount={2}
+          isUnlocked={true}
+          onExportPng={noop}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(unlockedHtml).toContain('data-yope-state="unlocked"')
+    expect(unlockedHtml).toContain('data-cutout-tile="true"')
+    expect(unlockedHtml).toContain('Póster listo')
+    expect(unlockedHtml).toContain('DIC')
+    expect(unlockedHtml).toContain('2026')
+    expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
+    expect(unlockedHtml).not.toContain('Faltan')
   })
 })

@@ -138,6 +138,31 @@ function buildValidSubmissionBody(activity: any, clientMutationId: string, secre
           },
         },
       }
+    case 'photo_only':
+      return {
+        client_mutation_id: clientMutationId,
+        activity_id: activity.id,
+        media_key: `couples/${activity.couple_id}/photo/${secretTag}.webp`,
+        payload: {
+          type: 'photo',
+          width: 1080,
+          height: 1350,
+          mime_type: 'image/webp',
+        },
+      }
+    case 'both':
+      return {
+        client_mutation_id: clientMutationId,
+        activity_id: activity.id,
+        content: `Texto secreto ${secretTag}`,
+        media_key: `couples/${activity.couple_id}/photo/${secretTag}.webp`,
+        payload: {
+          type: 'photo',
+          width: 1080,
+          height: 1350,
+          mime_type: 'image/webp',
+        },
+      }
     default:
       return {
         client_mutation_id: clientMutationId,
