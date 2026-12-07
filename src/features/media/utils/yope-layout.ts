@@ -1,3 +1,5 @@
+export type YopeSlotScale = 'hero' | 'medium' | 'accent'
+
 export interface YopeWallSlot {
   /** Centro horizontal en porcentaje (0–100) del lienzo edge-to-edge */
   cxPct: number
@@ -7,92 +9,104 @@ export interface YopeWallSlot {
   widthPct: number
   /** Alto máximo objetivo en porcentaje del alto del área visual */
   maxHeightPct: number
-  /** Rotación suave estilo sticker */
+  /** Rotación suave estilo collage editorial */
   angleDeg: number
-  /** Orden de superposición (mayor queda al frente) */
+  /** Orden de superposición dentro de su capa (mayor queda al frente) */
   zOrder: number
+  /** Jerarquía visual para variar escalas (hero, medium, accent) */
+  scale: YopeSlotScale
 }
 
 /**
- * Calcula una composición curada estilo Yope para 1 a 12 siluetas recortadas,
- * encimadas y cubriendo edge-to-edge el ancho completo de la pantalla/lienzo.
+ * Calcula una composición densa y multi-escala estilo Yope (1 a 12 fotos):
+ * combina piezas Hero grandes, Medianas y Acento compactas con solapamiento real (20%–35%)
+ * cubriendo edge-to-edge sin huecos de cuadrícula uniforme.
  *
  * Compartida entre el mural interactivo (`MonthlyYopeWall`) y el exportador PNG 9:16
- * (`renderMonthlyCollageCanvas`) para garantizar fidelidad visual 1:1.
+ * (`renderMonthlyCollageCanvas`) para mantener fidelidad visual 1:1.
  */
 export function computeMonthlyYopeWallSlots(photoCount: number): YopeWallSlot[] {
   const count = Math.max(0, Math.min(12, photoCount))
   if (count === 0) return []
 
   if (count === 1) {
-    return [{ cxPct: 50, cyPct: 51, widthPct: 78, maxHeightPct: 72, angleDeg: -2.2, zOrder: 1 }]
+    return [
+      { cxPct: 50, cyPct: 50, widthPct: 84, maxHeightPct: 78, angleDeg: -1.8, zOrder: 1, scale: 'hero' },
+    ]
   }
 
   if (count === 2) {
     return [
-      { cxPct: 30, cyPct: 36, widthPct: 64, maxHeightPct: 54, angleDeg: -6.2, zOrder: 1 },
-      { cxPct: 71, cyPct: 62, widthPct: 66, maxHeightPct: 56, angleDeg: 5.4, zOrder: 2 },
+      { cxPct: 33, cyPct: 39, widthPct: 74, maxHeightPct: 60, angleDeg: -4.5, zOrder: 1, scale: 'hero' },
+      { cxPct: 68, cyPct: 61, widthPct: 66, maxHeightPct: 54, angleDeg: 4.0, zOrder: 2, scale: 'medium' },
     ]
   }
 
   if (count === 3) {
     return [
-      { cxPct: 24, cyPct: 30, widthPct: 58, maxHeightPct: 46, angleDeg: -7.0, zOrder: 1 },
-      { cxPct: 77, cyPct: 34, widthPct: 58, maxHeightPct: 46, angleDeg: 6.2, zOrder: 2 },
-      { cxPct: 50, cyPct: 68, widthPct: 66, maxHeightPct: 50, angleDeg: -2.4, zOrder: 3 },
+      { cxPct: 26, cyPct: 31, widthPct: 64, maxHeightPct: 52, angleDeg: -5.2, zOrder: 1, scale: 'medium' },
+      { cxPct: 76, cyPct: 35, widthPct: 58, maxHeightPct: 46, angleDeg: 4.8, zOrder: 2, scale: 'accent' },
+      { cxPct: 48, cyPct: 67, widthPct: 76, maxHeightPct: 58, angleDeg: -1.8, zOrder: 3, scale: 'hero' },
     ]
   }
 
   if (count === 4) {
     return [
-      { cxPct: 23, cyPct: 28, widthPct: 58, maxHeightPct: 44, angleDeg: -6.5, zOrder: 1 },
-      { cxPct: 77, cyPct: 30, widthPct: 58, maxHeightPct: 44, angleDeg: 5.5, zOrder: 2 },
-      { cxPct: 25, cyPct: 71, widthPct: 58, maxHeightPct: 44, angleDeg: 4.2, zOrder: 3 },
-      { cxPct: 75, cyPct: 69, widthPct: 60, maxHeightPct: 46, angleDeg: -4.8, zOrder: 4 },
+      { cxPct: 26, cyPct: 29, widthPct: 68, maxHeightPct: 52, angleDeg: -4.2, zOrder: 1, scale: 'hero' },
+      { cxPct: 77, cyPct: 28, widthPct: 54, maxHeightPct: 44, angleDeg: 4.6, zOrder: 2, scale: 'medium' },
+      { cxPct: 28, cyPct: 71, widthPct: 52, maxHeightPct: 44, angleDeg: 3.2, zOrder: 3, scale: 'accent' },
+      { cxPct: 71, cyPct: 68, widthPct: 70, maxHeightPct: 54, angleDeg: -3.4, zOrder: 4, scale: 'hero' },
     ]
   }
 
   if (count <= 6) {
     const base: YopeWallSlot[] = [
-      { cxPct: 21, cyPct: 24, widthPct: 54, maxHeightPct: 40, angleDeg: -7.2, zOrder: 1 },
-      { cxPct: 79, cyPct: 26, widthPct: 54, maxHeightPct: 40, angleDeg: 6.4, zOrder: 2 },
-      { cxPct: 20, cyPct: 60, widthPct: 54, maxHeightPct: 40, angleDeg: 4.8, zOrder: 3 },
-      { cxPct: 81, cyPct: 62, widthPct: 54, maxHeightPct: 40, angleDeg: -5.6, zOrder: 4 },
-      { cxPct: 50, cyPct: 45, widthPct: 56, maxHeightPct: 44, angleDeg: -1.8, zOrder: 6 },
-      { cxPct: 50, cyPct: 81, widthPct: 56, maxHeightPct: 40, angleDeg: 3.2, zOrder: 5 },
+      { cxPct: 24, cyPct: 24, widthPct: 64, maxHeightPct: 48, angleDeg: -4.8, zOrder: 1, scale: 'hero' },
+      { cxPct: 78, cyPct: 24, widthPct: 56, maxHeightPct: 44, angleDeg: 4.2, zOrder: 2, scale: 'medium' },
+      { cxPct: 22, cyPct: 64, widthPct: 56, maxHeightPct: 46, angleDeg: 3.6, zOrder: 3, scale: 'medium' },
+      { cxPct: 80, cyPct: 66, widthPct: 58, maxHeightPct: 46, angleDeg: -4.2, zOrder: 4, scale: 'medium' },
+      { cxPct: 51, cyPct: 46, widthPct: 66, maxHeightPct: 52, angleDeg: -1.6, zOrder: 6, scale: 'hero' },
+      { cxPct: 50, cyPct: 82, widthPct: 46, maxHeightPct: 38, angleDeg: 2.8, zOrder: 5, scale: 'accent' },
     ]
     return base.slice(0, count)
   }
 
   if (count <= 9) {
     const base: YopeWallSlot[] = [
-      { cxPct: 16, cyPct: 18, widthPct: 48, maxHeightPct: 34, angleDeg: -7.4, zOrder: 1 },
-      { cxPct: 52, cyPct: 16, widthPct: 48, maxHeightPct: 34, angleDeg: 3.4, zOrder: 2 },
-      { cxPct: 86, cyPct: 20, widthPct: 48, maxHeightPct: 34, angleDeg: 6.8, zOrder: 3 },
-      { cxPct: 14, cyPct: 49, widthPct: 48, maxHeightPct: 35, angleDeg: 5.2, zOrder: 4 },
-      { cxPct: 86, cyPct: 51, widthPct: 48, maxHeightPct: 35, angleDeg: -5.4, zOrder: 5 },
-      { cxPct: 50, cyPct: 48, widthPct: 54, maxHeightPct: 38, angleDeg: -2.0, zOrder: 9 },
-      { cxPct: 18, cyPct: 81, widthPct: 48, maxHeightPct: 34, angleDeg: -4.8, zOrder: 6 },
-      { cxPct: 52, cyPct: 82, widthPct: 48, maxHeightPct: 34, angleDeg: 4.0, zOrder: 7 },
-      { cxPct: 85, cyPct: 80, widthPct: 48, maxHeightPct: 34, angleDeg: -6.2, zOrder: 8 },
+      { cxPct: 20, cyPct: 20, widthPct: 62, maxHeightPct: 46, angleDeg: -4.6, zOrder: 1, scale: 'hero' },
+      { cxPct: 58, cyPct: 18, widthPct: 48, maxHeightPct: 36, angleDeg: 2.8, zOrder: 2, scale: 'accent' },
+      { cxPct: 85, cyPct: 24, widthPct: 56, maxHeightPct: 44, angleDeg: 5.0, zOrder: 3, scale: 'medium' },
+      { cxPct: 18, cyPct: 52, widthPct: 54, maxHeightPct: 42, angleDeg: 3.8, zOrder: 4, scale: 'medium' },
+      { cxPct: 84, cyPct: 56, widthPct: 62, maxHeightPct: 46, angleDeg: -4.0, zOrder: 5, scale: 'hero' },
+      { cxPct: 50, cyPct: 49, widthPct: 66, maxHeightPct: 50, angleDeg: -1.8, zOrder: 9, scale: 'hero' },
+      { cxPct: 22, cyPct: 82, widthPct: 58, maxHeightPct: 42, angleDeg: -3.2, zOrder: 6, scale: 'medium' },
+      { cxPct: 54, cyPct: 84, widthPct: 46, maxHeightPct: 36, angleDeg: 3.4, zOrder: 7, scale: 'accent' },
+      { cxPct: 84, cyPct: 83, widthPct: 52, maxHeightPct: 38, angleDeg: -4.8, zOrder: 8, scale: 'medium' },
     ]
     return base.slice(0, count)
   }
 
-  // 10 a 12 siluetas: tapiz Yope edge-to-edge completo cubriendo toda la pantalla
+  // 10 a 12 fotos: tapiz denso multi-escala estilo Yope (Hero + Medio + Acento con solapamiento real)
   const base12: YopeWallSlot[] = [
-    { cxPct: 14, cyPct: 14, widthPct: 46, maxHeightPct: 30, angleDeg: -7.5, zOrder: 1 },
-    { cxPct: 50, cyPct: 12, widthPct: 46, maxHeightPct: 30, angleDeg: 2.8, zOrder: 2 },
-    { cxPct: 86, cyPct: 15, widthPct: 46, maxHeightPct: 30, angleDeg: 6.8, zOrder: 3 },
-    { cxPct: 12, cyPct: 38, widthPct: 46, maxHeightPct: 31, angleDeg: 5.4, zOrder: 4 },
-    { cxPct: 88, cyPct: 40, widthPct: 46, maxHeightPct: 31, angleDeg: -5.8, zOrder: 5 },
-    { cxPct: 49, cyPct: 36, widthPct: 52, maxHeightPct: 34, angleDeg: -2.4, zOrder: 11 },
-    { cxPct: 14, cyPct: 63, widthPct: 46, maxHeightPct: 31, angleDeg: -5.2, zOrder: 6 },
-    { cxPct: 86, cyPct: 65, widthPct: 46, maxHeightPct: 31, angleDeg: 4.8, zOrder: 7 },
-    { cxPct: 51, cyPct: 62, widthPct: 52, maxHeightPct: 34, angleDeg: 2.2, zOrder: 12 },
-    { cxPct: 16, cyPct: 86, widthPct: 46, maxHeightPct: 30, angleDeg: 4.2, zOrder: 8 },
-    { cxPct: 50, cyPct: 88, widthPct: 48, maxHeightPct: 30, angleDeg: -3.4, zOrder: 9 },
-    { cxPct: 85, cyPct: 86, widthPct: 46, maxHeightPct: 30, angleDeg: -6.0, zOrder: 10 },
+    // Fila superior (sangrado edge-to-edge con contraste de escala)
+    { cxPct: 18, cyPct: 18, widthPct: 64, maxHeightPct: 46, angleDeg: -4.5, zOrder: 1, scale: 'hero' },
+    { cxPct: 55, cyPct: 15, widthPct: 44, maxHeightPct: 34, angleDeg: 2.6, zOrder: 3, scale: 'accent' },
+    { cxPct: 86, cyPct: 19, widthPct: 56, maxHeightPct: 42, angleDeg: 4.8, zOrder: 2, scale: 'medium' },
+
+    // Banda media-alta (muy encimada)
+    { cxPct: 16, cyPct: 44, widthPct: 54, maxHeightPct: 40, angleDeg: 3.8, zOrder: 4, scale: 'medium' },
+    { cxPct: 51, cyPct: 40, widthPct: 68, maxHeightPct: 48, angleDeg: -2.0, zOrder: 11, scale: 'hero' },
+    { cxPct: 86, cyPct: 45, widthPct: 58, maxHeightPct: 44, angleDeg: -4.2, zOrder: 5, scale: 'medium' },
+
+    // Banda media-baja (cubre costuras entre filas)
+    { cxPct: 22, cyPct: 68, widthPct: 60, maxHeightPct: 44, angleDeg: -3.8, zOrder: 6, scale: 'medium' },
+    { cxPct: 54, cyPct: 66, widthPct: 46, maxHeightPct: 36, angleDeg: 2.4, zOrder: 12, scale: 'accent' },
+    { cxPct: 84, cyPct: 69, widthPct: 50, maxHeightPct: 38, angleDeg: 4.2, zOrder: 7, scale: 'accent' },
+
+    // Banda inferior (ancla visual con pieza Hero central-izquierda y acentos)
+    { cxPct: 18, cyPct: 88, widthPct: 56, maxHeightPct: 40, angleDeg: 3.2, zOrder: 8, scale: 'medium' },
+    { cxPct: 53, cyPct: 87, widthPct: 68, maxHeightPct: 46, angleDeg: -2.4, zOrder: 10, scale: 'hero' },
+    { cxPct: 86, cyPct: 88, widthPct: 54, maxHeightPct: 38, angleDeg: -4.6, zOrder: 9, scale: 'medium' },
   ]
 
   return base12.slice(0, count)

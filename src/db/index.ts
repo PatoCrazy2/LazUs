@@ -118,6 +118,20 @@ db.version(3).stores({
   subject_cutouts: 'mediaKey, createdAt',
 })
 
+// v4: invalida recortes previos con contorno/óvalo para regenerar con limpieza alfa y capa base rectangular
+db.version(4)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
 // Purgar todos los datos locales vinculados a la sesión anterior al cerrar o cambiar de cuenta
 export async function clearLocalSessionData(): Promise<void> {
   await Promise.all([

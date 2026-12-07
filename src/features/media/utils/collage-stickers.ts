@@ -1297,8 +1297,8 @@ export interface DieCutSilhouetteOptions {
 }
 
 /**
- * Dibuja una silueta PNG transparente con contorno blanco die-cut estilo sticker iOS / Yope
- * y sombra suave flotante sobre el lienzo Canvas 2D, liberando los buffers temporales al finalizar.
+ * Dibuja una silueta PNG transparente estilo Yope (sin contorno blanco por defecto,
+ * con sombra suave de profundidad) o con contorno blanco opcional si `borderWidth > 0`.
  */
 export function drawDieCutSilhouette(
   ctx: CanvasRenderingContext2D,
@@ -1311,20 +1311,35 @@ export function drawDieCutSilhouette(
     maxHeight,
     angleDeg,
     image,
-    borderWidth = 14,
+    borderWidth = 0,
     borderColor = '#FFFFFF',
-    shadowColor = 'rgba(15, 23, 42, 0.24)',
+    shadowColor = 'rgba(15, 23, 42, 0.28)',
   } = options
 
   const natW = Math.max(1, image.naturalWidth || image.width)
   const natH = Math.max(1, image.naturalHeight || image.height)
 
-  // Ajustar proporcionalmente dentro del slot dejando margen para el borde blanco die-cut
+  // Ajustar proporcionalmente dentro del slot
   const innerMaxW = Math.max(40, maxWidth - borderWidth * 2)
   const innerMaxH = Math.max(40, maxHeight - borderWidth * 2)
   const scale = Math.min(innerMaxW / natW, innerMaxH / natH)
   const drawW = Math.max(1, Math.round(natW * scale))
   const drawH = Math.max(1, Math.round(natH * scale))
+
+  if (borderWidth <= 0) {
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate((angleDeg * Math.PI) / 180)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.shadowColor = shadowColor
+    ctx.shadowBlur = 24
+    ctx.shadowOffsetX = 0
+    ctx.shadowOffsetY = 12
+    ctx.drawImage(image, -drawW / 2, -drawH / 2, drawW, drawH)
+    ctx.restore()
+    return
+  }
 
   const pad = Math.ceil(borderWidth + 4)
   const offW = drawW + pad * 2

@@ -208,8 +208,8 @@ export function extractStickerCategories(
  */
 export function computeMonthlyYopeSlots(photoCount: number): PolaroidSlot[] {
   const wallSlots = computeMonthlyYopeWallSlots(photoCount)
-  const wallTopY = 235
-  const wallHeight = 1365
+  const wallTopY = 205
+  const wallHeight = 1430
 
   return wallSlots.map((slot) => ({
     cx: Math.round((slot.cxPct / 100) * COLLAGE_WIDTH),
@@ -501,11 +501,12 @@ export async function renderMonthlyCollageCanvas(
   // 1. Fondo editorial Liquid Silk sincronizado con el tema activo
   drawCollageBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
 
-  // 2. Resolver hasta 12 siluetas recortadas desde Dexie / cola secuencial (1 foto a la vez)
+  // 2. Resolver hasta 12 recortes desde Dexie / cola secuencial (1 foto a la vez)
   const photoItems = collage.photos.slice(0, 12)
   const loadedCutouts: Array<{
     photo: MonthlyCollageItem['photos'][number]
     image: HTMLImageElement
+    isBackdrop: boolean
   }> = []
 
   for (const photo of photoItems) {
@@ -516,7 +517,11 @@ export async function renderMonthlyCollageCanvas(
       })
       const img = await loadImageFromBlob(cutout.blob)
       if (img) {
-        loadedCutouts.push({ photo, image: img })
+        loadedCutouts.push({
+          photo,
+          image: img,
+          isBackdrop: cutout.mode === 'organic_fallback',
+        })
       }
     } catch {
       // Si una foto privada falla al descargarse, continuar con el resto del mural
@@ -525,24 +530,27 @@ export async function renderMonthlyCollageCanvas(
 
   const categories = extractStickerCategories(collage.highlights, collage.top_categories, 5)
 
-  // 3. Mosaico Yope edge-to-edge de siluetas con borde blanco die-cut (sin Polaroids)
+  // 3. Mosaico Yope en 2 capas (tapiz rectangular de fondo + siluetas recortadas encima, sin contorno blanco)
   if (loadedCutouts.length > 0) {
     const slots = computeMonthlyYopeSlots(loadedCutouts.length)
     const paired = loadedCutouts
       .map((item, idx) => ({ item, slot: slots[idx]! }))
-      .sort((a, b) => a.slot.zOrder - b.slot.zOrder)
-
-    const borderWidth = loadedCutouts.length <= 4 ? 16 : loadedCutouts.length <= 8 ? 14 : 12
+      .sort((a, b) => {
+        const layerA = a.item.isBackdrop ? 0 : 1
+        const layerB = b.item.isBackdrop ? 0 : 1
+        if (layerA !== layerB) return layerA - layerB
+        return a.slot.zOrder - b.slot.zOrder
+      })
 
     for (const { item, slot } of paired) {
       drawDieCutSilhouette(ctx, {
         cx: slot.cx,
         cy: slot.cy,
-        maxWidth: slot.width,
-        maxHeight: slot.height,
+        maxWidth: item.isBackdrop ? Math.round(slot.width * 1.15) : slot.width,
+        maxHeight: item.isBackdrop ? Math.round(slot.height * 1.12) : slot.height,
         angleDeg: slot.angleDeg,
         image: item.image,
-        borderWidth,
+        borderWidth: 0,
       })
     }
   } else {

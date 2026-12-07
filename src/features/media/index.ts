@@ -38,7 +38,11 @@ export {
   type MonthlyYopePhotoItem,
   type MonthlyYopeWallProps,
 } from './components/MonthlyYopeWall'
-export { computeMonthlyYopeWallSlots, type YopeWallSlot } from './utils/yope-layout'
+export {
+  computeMonthlyYopeWallSlots,
+  type YopeSlotScale,
+  type YopeWallSlot,
+} from './utils/yope-layout'
 export { useSubjectCutout, type UseSubjectCutoutState } from './hooks/useSubjectCutout'
 export {
   clearSubjectCutoutCache,

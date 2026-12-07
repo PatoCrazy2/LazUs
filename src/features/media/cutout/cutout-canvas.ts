@@ -9,7 +9,9 @@ export const MAX_CUTOUT_DIMENSION = 600
 export const MIN_MASK_COVERAGE = 0.05
 export const MAX_MASK_COVERAGE = 0.92
 const ALPHA_FOREGROUND_THRESHOLD = 128
-const TRIM_PADDING_RATIO = 0.06
+const ALPHA_NOISE_CUTOFF = 42
+const ALPHA_OPAQUE_RAMP_END = 220
+const TRIM_PADDING_RATIO = 0.03
 
 interface DecodedImageResource {
   source: CanvasImageSource
@@ -193,8 +195,20 @@ export async function validateAndTrimCutoutPng(
     for (let y = 0; y < height; y++) {
       const rowOffset = y * width * 4
       for (let x = 0; x < width; x++) {
-        const alpha = data[rowOffset + x * 4 + 3] ?? 0
-        if (alpha >= ALPHA_FOREGROUND_THRESHOLD) {
+        const alphaIdx = rowOffset + x * 4 + 3
+        const rawAlpha = data[alphaIdx] ?? 0
+        // Limpiar píxeles fantasma de alfa bajo para evitar halos borrosos en los bordes
+        let cleanAlpha = rawAlpha
+        if (rawAlpha < ALPHA_NOISE_CUTOFF) {
+          cleanAlpha = 0
+        } else if (rawAlpha < ALPHA_OPAQUE_RAMP_END) {
+          cleanAlpha = Math.round(
+            ((rawAlpha - ALPHA_NOISE_CUTOFF) / (ALPHA_OPAQUE_RAMP_END - ALPHA_NOISE_CUTOFF)) * 255
+          )
+        }
+        data[alphaIdx] = cleanAlpha
+
+        if (cleanAlpha >= ALPHA_FOREGROUND_THRESHOLD) {
           opaqueCount += 1
           if (x < minX) minX = x
           if (x > maxX) maxX = x
@@ -203,6 +217,8 @@ export async function validateAndTrimCutoutPng(
         }
       }
     }
+
+    ctx.putImageData(imageData, 0, 0)
 
     const totalPixels = width * height
     const coverage = totalPixels > 0 ? opaqueCount / totalPixels : 0
@@ -330,13 +346,14 @@ export function traceOrganicBlobPath(
 }
 
 /**
- * Fallback orgánico die-cut para paisajes, escenas sin sujeto aislado o dispositivos
+ * Fallback limpio para paisajes, escenas sin sujeto aislado o dispositivos
  * donde la segmentación WASM no esté disponible.
- * Produce un PNG transparente recortado en forma orgánica suave listo para el borde die-cut.
+ * Produce una foto rectangular sin marco (con esquinas mínimamente suavizadas)
+ * que funciona como capa base del mural estilo Yope detrás de las siluetas recortadas.
  */
 export async function createOrganicDieCutFallback(
   sourceBlob: Blob,
-  seedKey: string,
+  _seedKey: string,
   maxDimension: number = MAX_CUTOUT_DIMENSION
 ): Promise<CompactImageBlob> {
   if (typeof document === 'undefined') {
@@ -364,36 +381,20 @@ export async function createOrganicDieCutFallback(
   }
 
   try {
-    const variant = hashSeedKey(seedKey)
-    const padX = Math.round(outW * 0.05)
-    const padY = Math.round(outH * 0.05)
-    const rx = (outW - padX * 2) / 2
-    const ry = (outH - padY * 2) / 2
-
+    const r = Math.min(8, Math.round(Math.min(outW, outH) * 0.015))
     ctx.save()
-    traceOrganicBlobPath(ctx, outW / 2, outH / 2, rx, ry, variant)
+    ctx.beginPath()
+    ctx.moveTo(r, 0)
+    ctx.arcTo(outW, 0, outW, outH, r)
+    ctx.arcTo(outW, outH, 0, outH, r)
+    ctx.arcTo(0, outH, 0, 0, r)
+    ctx.arcTo(0, 0, outW, 0, r)
+    ctx.closePath()
     ctx.clip()
-
-    // Cover fit centrado para llenar la silueta orgánica sin bandas vacías
-    const srcRatio = decoded.width / decoded.height
-    const dstRatio = outW / outH
-    let drawW = outW
-    let drawH = outH
-    let drawX = 0
-    let drawY = 0
-    if (srcRatio > dstRatio) {
-      drawH = outH
-      drawW = outH * srcRatio
-      drawX = (outW - drawW) / 2
-    } else {
-      drawW = outW
-      drawH = outW / srcRatio
-      drawY = (outH - drawH) / 2
-    }
 
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(decoded.source, drawX, drawY, drawW, drawH)
+    ctx.drawImage(decoded.source, 0, 0, outW, outH)
     ctx.restore()
 
     const outBlob = await canvasToBlob(canvas, 'image/png')

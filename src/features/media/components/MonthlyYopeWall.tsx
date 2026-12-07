@@ -30,20 +30,10 @@ export interface MonthlyYopeWallProps {
 }
 
 /**
- * Contorno blanco die-cut estilo sticker iOS / Yope alrededor de la silueta alfa del PNG.
- * Acelerado por GPU en iOS Safari sin recorte de bounding-box.
+ * Sombra natural suave para siluetas recortadas flotando sobre el mural estilo Yope
+ * (sin contorno blanco artificial).
  */
-const DIE_CUT_SILHOUETTE_FILTER = [
-  'drop-shadow(2.5px 0 0 #ffffff)',
-  'drop-shadow(-2.5px 0 0 #ffffff)',
-  'drop-shadow(0 2.5px 0 #ffffff)',
-  'drop-shadow(0 -2.5px 0 #ffffff)',
-  'drop-shadow(2px 2px 0 #ffffff)',
-  'drop-shadow(-2px 2px 0 #ffffff)',
-  'drop-shadow(2px -2px 0 #ffffff)',
-  'drop-shadow(-2px -2px 0 #ffffff)',
-  'drop-shadow(0 12px 18px rgba(15, 23, 42, 0.22))',
-].join(' ')
+const SILHOUETTE_DEPTH_FILTER = 'drop-shadow(0 8px 16px rgba(15, 23, 42, 0.28))'
 
 function YopeCutoutTile({
   photo,
@@ -53,30 +43,43 @@ function YopeCutoutTile({
   slot: YopeWallSlot
 }) {
   const { cutoutUrl, mode, isLoading, error } = useSubjectCutout(photo.mediaKey)
+  const isBackdropTile = mode === 'organic_fallback'
+  // 2 capas: paisajes/escenas completas forman el tapiz base; siluetas flotan encima
+  const effectiveZIndex = isBackdropTile ? slot.zOrder : 20 + slot.zOrder
 
   return (
     <div
       data-cutout-tile="true"
       data-cutout-mode={mode ?? 'loading'}
+      data-cutout-scale={slot.scale}
       className="absolute flex items-center justify-center select-none pointer-events-none transition-transform duration-500 ease-out"
       style={{
         left: `${slot.cxPct}%`,
         top: `${slot.cyPct}%`,
-        width: `${slot.widthPct}%`,
-        height: `${slot.maxHeightPct}%`,
-        zIndex: slot.zOrder,
+        width: `${isBackdropTile ? Math.min(92, Math.round(slot.widthPct * 1.15)) : slot.widthPct}%`,
+        height: `${isBackdropTile ? Math.min(62, Math.round(slot.maxHeightPct * 1.12)) : slot.maxHeightPct}%`,
+        zIndex: effectiveZIndex,
         transform: `translate(-50%, -50%) rotate(${slot.angleDeg}deg)`,
       }}
     >
       {isLoading ? (
         <div
           aria-label="Preparando recorte"
-          className="w-[74%] h-[78%] rounded-[42%_58%_52%_48%/48%_44%_56%_52%] bg-white/55 border-2 border-white/85 backdrop-blur-xs animate-pulse shadow-md"
+          className="w-[74%] h-[78%] rounded-2xl bg-white/40 border border-white/65 backdrop-blur-xs animate-pulse shadow-sm"
         />
       ) : error || !cutoutUrl ? (
         <div className="w-12 h-12 rounded-full bg-white/75 border border-white flex items-center justify-center text-slate-400 shadow-xs">
           <ImageOff className="w-4 h-4" />
         </div>
+      ) : isBackdropTile ? (
+        <img
+          src={cutoutUrl}
+          alt={`Recuerdo ${photo.dateLabel}`}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          className="w-full h-full object-cover rounded-[4px] select-none shadow-[0_8px_22px_rgba(15,23,42,0.22)]"
+        />
       ) : (
         <img
           src={cutoutUrl}
@@ -85,7 +88,7 @@ function YopeCutoutTile({
           decoding="async"
           draggable={false}
           className="max-w-full max-h-full w-auto h-auto object-contain select-none"
-          style={{ filter: DIE_CUT_SILHOUETTE_FILTER }}
+          style={{ filter: SILHOUETTE_DEPTH_FILTER }}
         />
       )}
     </div>
@@ -113,10 +116,10 @@ export function MonthlyYopeWall({
     visiblePhotos.length === 0
       ? 'min-h-[220px]'
       : visiblePhotos.length <= 2
-        ? 'min-h-[340px] sm:min-h-[400px]'
+        ? 'min-h-[320px] sm:min-h-[380px]'
         : visiblePhotos.length <= 6
-          ? 'min-h-[430px] sm:min-h-[500px]'
-          : 'min-h-[520px] sm:min-h-[600px]'
+          ? 'min-h-[400px] sm:min-h-[460px]'
+          : 'min-h-[470px] sm:min-h-[540px]'
 
   const progressPct = lockInfo
     ? Math.min(
@@ -214,10 +217,10 @@ export function MonthlyYopeWall({
             {/* Detalles finales revelados solo en los últimos 3 días del mes o meses pasados */}
             {isUnlocked && (
               <>
-                <ChromeHeartDieCutBadge className="absolute bottom-3 left-4 z-30 -rotate-12" />
+                <ChromeHeartDieCutBadge className="absolute bottom-3 left-4 z-40 -rotate-12" />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-3 right-4 z-30 inline-flex items-center gap-1 rounded-full bg-white/85 border border-white px-2.5 py-1 text-[10px] font-bold tracking-wide text-[var(--brand-magenta)] shadow-sm"
+                  className="pointer-events-none absolute top-3 right-4 z-40 inline-flex items-center gap-1 rounded-full bg-white/85 border border-white px-2.5 py-1 text-[10px] font-bold tracking-wide text-[var(--brand-magenta)] shadow-sm"
                 >
                   <Sparkles className="w-3 h-3" />
                   <span>Póster listo</span>
