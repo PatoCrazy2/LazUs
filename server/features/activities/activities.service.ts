@@ -88,6 +88,7 @@ export class ActivitiesService {
 
       const selectedPrompt = await this.repo.selectNextPromptForCouple(
         coupleCtx.coupleId,
+        logicalDate,
         mmDd,
         isAnniversary,
         coupleCtx.maxRomanceIntensity

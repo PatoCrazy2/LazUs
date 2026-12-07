@@ -29,6 +29,7 @@ import {
   ActivityNotFoundError,
   ActivityValidationError,
 } from './activities.errors'
+import { evaluateWeeklyPhotoCadence, isPhotoResponseType } from './prompt-cadence'
 
 const ENABLED_HITO3_RESPONSE_TYPES: ActivityResponseType[] = [
   'text_only',
@@ -84,6 +85,7 @@ export class ActivitiesRepository {
 
   async selectNextPromptForCouple(
     coupleId: string,
+    logicalDate: string,
     mmDd: string,
     isAnniversary: boolean,
     maxRomanceIntensity: number
@@ -112,12 +114,13 @@ export class ActivitiesRepository {
       }
     }
 
-    // 2. Obtener historial de prompts ya usados por la pareja y última categoría
+    // 2. Obtener historial de prompts ya usados por la pareja, última categoría y cadencia semanal de fotos
     const pastActivities = await this.db
       .select({
         promptId: dailyActivities.promptId,
         category: dailyActivities.category,
         logicalDate: dailyActivities.logicalDate,
+        responseType: dailyActivities.responseType,
       })
       .from(dailyActivities)
       .where(eq(dailyActivities.coupleId, coupleId))
@@ -128,6 +131,31 @@ export class ActivitiesRepository {
       .map((a) => a.promptId)
       .filter((id): id is string => Boolean(id))
 
+    const photoPreference = evaluateWeeklyPhotoCadence(logicalDate, pastActivities)
+
+    const pickWithCategoryPreference = <
+      T extends { category: ActivityCategory; responseType: ActivityResponseType },
+    >(
+      pool: T[]
+    ): T | null => {
+      if (pool.length === 0) return null
+      const diffCat = lastCategory ? pool.filter((p) => p.category !== lastCategory) : pool
+      const candidates = diffCat.length > 0 ? diffCat : pool
+      return candidates[Math.floor(Math.random() * candidates.length)] ?? null
+    }
+
+    const filterByPhotoPreference = <T extends { responseType: ActivityResponseType }>(
+      pool: T[]
+    ): T[] => {
+      if (photoPreference === 'prefer') {
+        return pool.filter((p) => isPhotoResponseType(p.responseType))
+      }
+      if (photoPreference === 'avoid') {
+        return pool.filter((p) => !isPhotoResponseType(p.responseType))
+      }
+      return pool
+    }
+
     const baseConditions = [
       eq(activityPrompts.isActive, true),
       isNull(activityPrompts.specialDate),
@@ -135,55 +163,46 @@ export class ActivitiesRepository {
       lte(activityPrompts.intensity, maxRomanceIntensity),
     ]
 
-    if (usedPromptIds.length > 0) {
-      baseConditions.push(notInArray(activityPrompts.id, usedPromptIds))
+    const unusedConditions =
+      usedPromptIds.length > 0
+        ? [...baseConditions, notInArray(activityPrompts.id, usedPromptIds)]
+        : baseConditions
+
+    const unusedPrompts = await this.db
+      .select()
+      .from(activityPrompts)
+      .where(and(...unusedConditions))
+
+    if (unusedPrompts.length > 0) {
+      const preferredUnused = filterByPhotoPreference(unusedPrompts)
+      const chosen = pickWithCategoryPreference(
+        preferredUnused.length > 0 ? preferredUnused : unusedPrompts
+      )
+      if (chosen) return chosen
     }
 
-    // Preferir categoría distinta a la del día anterior
-    if (lastCategory) {
-      const freshCategoryPrompts = await this.db
-        .select()
-        .from(activityPrompts)
-        .where(and(...baseConditions, ne(activityPrompts.category, lastCategory)))
-
-      if (freshCategoryPrompts.length > 0) {
-        const idx = Math.floor(Math.random() * freshCategoryPrompts.length)
-        return freshCategoryPrompts[idx]
-      }
-    }
-
-    const anyUnusedPrompts = await this.db
+    // 3. Fallback si se agotó el catálogo (o todos los prompts con foto):
+    // reciclar evitando los últimos 14 prompts usados y respetando cadencia/categoría.
+    const allEligible = await this.db
       .select()
       .from(activityPrompts)
       .where(and(...baseConditions))
 
-    if (anyUnusedPrompts.length > 0) {
-      const idx = Math.floor(Math.random() * anyUnusedPrompts.length)
-      return anyUnusedPrompts[idx]
+    if (allEligible.length === 0) {
+      return null
     }
 
-    // 3. Fallback si la pareja completó todo el catálogo: reciclar evitando la categoría de ayer
-    const fallbackConditions = [
-      eq(activityPrompts.isActive, true),
-      isNull(activityPrompts.specialDate),
-      inArray(activityPrompts.responseType, ENABLED_HITO3_RESPONSE_TYPES),
-      lte(activityPrompts.intensity, maxRomanceIntensity),
-    ]
+    const recentIds = new Set(usedPromptIds.slice(0, 14))
+    const nonRecent = allEligible.filter((p) => !recentIds.has(p.id))
+    const recyclePool = nonRecent.length > 0 ? nonRecent : allEligible
 
-    const allEligible = await this.db
-      .select()
-      .from(activityPrompts)
-      .where(and(...fallbackConditions))
-
-    if (allEligible.length > 0) {
-      const diffCat = lastCategory
-        ? allEligible.filter((p) => p.category !== lastCategory)
-        : allEligible
-      const pool = diffCat.length > 0 ? diffCat : allEligible
-      return pool[Math.floor(Math.random() * pool.length)]
-    }
-
-    return null
+    const preferredRecycled = filterByPhotoPreference(recyclePool)
+    return (
+      pickWithCategoryPreference(preferredRecycled) ??
+      pickWithCategoryPreference(recyclePool) ??
+      allEligible[0] ??
+      null
+    )
   }
 
   async createOrGetDailyActivity(params: {
