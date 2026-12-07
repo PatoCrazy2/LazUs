@@ -7,12 +7,14 @@ import type {
 } from '../../../../shared'
 import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
 import { mediaApi } from '../api/media.api'
+import { fetchPrivatePhotoBlob, getOrCreateSubjectCutout } from '../cutout'
 import {
   drawCategoryIconSticker,
   drawChromeHeartSticker,
   drawCollageBackdrop,
   drawDateStampSticker,
   drawDieCutPillSticker,
+  drawDieCutSilhouette,
   drawGlossyPolaroid,
   drawSparkleSticker,
   drawWrappedText,
@@ -20,6 +22,7 @@ import {
   type CollagePalette,
   type CollageTheme,
 } from './collage-stickers'
+import { computeMonthlyYopeWallSlots } from './yope-layout'
 
 export type { CollageTheme }
 
@@ -200,88 +203,42 @@ export function extractStickerCategories(
 }
 
 /**
- * Calcula los slots curados estilo Yope para el Collage Mensual (1 a 12 fotos)
- * dentro del lienzo 1080×1920, garantizando superposición armónica sin recortes feos.
+ * Calcula los slots curados edge-to-edge estilo Yope para el Mural Mensual (1 a 12 siluetas)
+ * dentro del lienzo 1080×1920, garantizando superposición armónica a pantalla completa.
  */
 export function computeMonthlyYopeSlots(photoCount: number): PolaroidSlot[] {
-  const count = Math.max(0, Math.min(12, photoCount))
-  if (count === 0) return []
+  const wallSlots = computeMonthlyYopeWallSlots(photoCount)
+  const wallTopY = 235
+  const wallHeight = 1365
 
-  if (count === 1) {
-    return [{ cx: 540, cy: 860, width: 690, height: 825, angleDeg: -2.2, showTape: true, zOrder: 1 }]
+  return wallSlots.map((slot) => ({
+    cx: Math.round((slot.cxPct / 100) * COLLAGE_WIDTH),
+    cy: Math.round(wallTopY + (slot.cyPct / 100) * wallHeight),
+    width: Math.round((slot.widthPct / 100) * COLLAGE_WIDTH),
+    height: Math.round((slot.maxHeightPct / 100) * wallHeight),
+    angleDeg: slot.angleDeg,
+    showTape: false,
+    zOrder: slot.zOrder,
+  }))
+}
+
+async function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement | null> {
+  if (typeof URL === 'undefined' || !URL.createObjectURL || typeof Image === 'undefined') {
+    return null
   }
-
-  if (count === 2) {
-    return [
-      { cx: 345, cy: 710, width: 495, height: 595, angleDeg: -5.2, showTape: true, zOrder: 1 },
-      { cx: 735, cy: 1015, width: 495, height: 595, angleDeg: 4.6, showTape: true, zOrder: 2 },
-    ]
-  }
-
-  if (count === 3) {
-    return [
-      { cx: 300, cy: 595, width: 430, height: 516, angleDeg: -6.2, showTape: true, zOrder: 1 },
-      { cx: 780, cy: 640, width: 430, height: 516, angleDeg: 5.4, showTape: true, zOrder: 2 },
-      { cx: 540, cy: 1085, width: 465, height: 558, angleDeg: -1.8, showTape: true, zOrder: 3 },
-    ]
-  }
-
-  if (count === 4) {
-    return [
-      { cx: 315, cy: 585, width: 440, height: 528, angleDeg: -5.0, showTape: true, zOrder: 1 },
-      { cx: 760, cy: 615, width: 440, height: 528, angleDeg: 4.5, showTape: false, zOrder: 2 },
-      { cx: 325, cy: 1105, width: 440, height: 528, angleDeg: 3.4, showTape: false, zOrder: 3 },
-      { cx: 755, cy: 1085, width: 440, height: 528, angleDeg: -4.2, showTape: true, zOrder: 4 },
-    ]
-  }
-
-  if (count <= 6) {
-    const base: PolaroidSlot[] = [
-      { cx: 295, cy: 520, width: 395, height: 474, angleDeg: -6.0, showTape: true, zOrder: 1 },
-      { cx: 775, cy: 535, width: 395, height: 474, angleDeg: 5.2, showTape: false, zOrder: 2 },
-      { cx: 270, cy: 950, width: 385, height: 462, angleDeg: 4.0, showTape: false, zOrder: 3 },
-      { cx: 790, cy: 965, width: 385, height: 462, angleDeg: -4.8, showTape: true, zOrder: 4 },
-      { cx: 535, cy: 745, width: 415, height: 498, angleDeg: -1.6, showTape: true, zOrder: 6 },
-      { cx: 540, cy: 1265, width: 410, height: 492, angleDeg: 2.8, showTape: false, zOrder: 5 },
-    ]
-    return base.slice(0, count)
-  }
-
-  if (count <= 9) {
-    const grid9: PolaroidSlot[] = [
-      { cx: 230, cy: 465, width: 334, height: 402, angleDeg: -6.8, showTape: true, zOrder: 1 },
-      { cx: 545, cy: 445, width: 340, height: 408, angleDeg: 2.5, showTape: false, zOrder: 3 },
-      { cx: 855, cy: 475, width: 334, height: 402, angleDeg: 6.2, showTape: true, zOrder: 2 },
-
-      { cx: 220, cy: 860, width: 336, height: 404, angleDeg: 4.6, showTape: false, zOrder: 4 },
-      { cx: 540, cy: 845, width: 368, height: 442, angleDeg: -2.2, showTape: true, zOrder: 9 },
-      { cx: 860, cy: 870, width: 336, height: 404, angleDeg: -5.4, showTape: false, zOrder: 5 },
-
-      { cx: 235, cy: 1255, width: 334, height: 402, angleDeg: -4.2, showTape: false, zOrder: 6 },
-      { cx: 545, cy: 1270, width: 344, height: 412, angleDeg: 3.1, showTape: true, zOrder: 8 },
-      { cx: 850, cy: 1250, width: 334, height: 402, angleDeg: 5.5, showTape: false, zOrder: 7 },
-    ]
-    return grid9.slice(0, count)
-  }
-
-  const grid12: PolaroidSlot[] = [
-    { cx: 225, cy: 425, width: 314, height: 376, angleDeg: -7.2, showTape: true, zOrder: 1 },
-    { cx: 540, cy: 410, width: 320, height: 384, angleDeg: 2.2, showTape: false, zOrder: 3 },
-    { cx: 855, cy: 430, width: 314, height: 376, angleDeg: 6.5, showTape: true, zOrder: 2 },
-
-    { cx: 215, cy: 735, width: 316, height: 378, angleDeg: 4.8, showTape: false, zOrder: 4 },
-    { cx: 540, cy: 720, width: 338, height: 406, angleDeg: -2.4, showTape: true, zOrder: 11 },
-    { cx: 865, cy: 740, width: 316, height: 378, angleDeg: -5.6, showTape: false, zOrder: 5 },
-
-    { cx: 220, cy: 1050, width: 316, height: 378, angleDeg: -5.2, showTape: false, zOrder: 6 },
-    { cx: 540, cy: 1040, width: 334, height: 400, angleDeg: 3.4, showTape: false, zOrder: 12 },
-    { cx: 860, cy: 1055, width: 316, height: 378, angleDeg: 5.1, showTape: true, zOrder: 7 },
-
-    { cx: 230, cy: 1360, width: 314, height: 376, angleDeg: 3.8, showTape: false, zOrder: 8 },
-    { cx: 545, cy: 1375, width: 322, height: 386, angleDeg: -3.0, showTape: true, zOrder: 10 },
-    { cx: 850, cy: 1355, width: 314, height: 376, angleDeg: -6.2, showTape: false, zOrder: 9 },
-  ]
-  return grid12.slice(0, count)
+  const objectUrl = URL.createObjectURL(blob)
+  return await new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+      resolve(img)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      resolve(null)
+    }
+    img.src = objectUrl
+  })
 }
 
 async function loadImageFromSignedMediaKey(mediaKey: string): Promise<HTMLImageElement | null> {
@@ -523,8 +480,9 @@ export async function renderWeeklyCollageCanvas(
 }
 
 /**
- * Renderiza el PNG 9:16 (1080×1920) del Álbum Mensual (estilo Yope):
- * Mosaico superpuesto de hasta 12 Polaroids brillantes + stickers die-cut de ícono de categoría + sello de fecha.
+ * Renderiza el PNG 9:16 (1080×1920) del Mural Mensual tipo Yope (sin Polaroids):
+ * Siluetas recortadas con contorno blanco die-cut encimadas edge-to-edge sobre la paleta activa
+ * de `silkThemeStore` + sello del mes, corazón cromado y stickers die-cut de categorías.
  */
 export async function renderMonthlyCollageCanvas(
   collage: MonthlyCollageItem,
@@ -540,14 +498,79 @@ export async function renderMonthlyCollageCanvas(
     throw new Error('No se pudo inicializar Canvas 2D para generar el collage mensual')
   }
 
-  // 1. Fondo editorial Liquid Crystal
+  // 1. Fondo editorial Liquid Silk sincronizado con el tema activo
   drawCollageBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
 
-  // 2. Cabecera del mes + sello postal die-cut
+  // 2. Resolver hasta 12 siluetas recortadas desde Dexie / cola secuencial (1 foto a la vez)
+  const photoItems = collage.photos.slice(0, 12)
+  const loadedCutouts: Array<{
+    photo: MonthlyCollageItem['photos'][number]
+    image: HTMLImageElement
+  }> = []
+
+  for (const photo of photoItems) {
+    try {
+      const cutout = await getOrCreateSubjectCutout({
+        mediaKey: photo.media_key,
+        loadSourceBlob: () => fetchPrivatePhotoBlob(photo.media_key),
+      })
+      const img = await loadImageFromBlob(cutout.blob)
+      if (img) {
+        loadedCutouts.push({ photo, image: img })
+      }
+    } catch {
+      // Si una foto privada falla al descargarse, continuar con el resto del mural
+    }
+  }
+
+  const categories = extractStickerCategories(collage.highlights, collage.top_categories, 5)
+
+  // 3. Mosaico Yope edge-to-edge de siluetas con borde blanco die-cut (sin Polaroids)
+  if (loadedCutouts.length > 0) {
+    const slots = computeMonthlyYopeSlots(loadedCutouts.length)
+    const paired = loadedCutouts
+      .map((item, idx) => ({ item, slot: slots[idx]! }))
+      .sort((a, b) => a.slot.zOrder - b.slot.zOrder)
+
+    const borderWidth = loadedCutouts.length <= 4 ? 16 : loadedCutouts.length <= 8 ? 14 : 12
+
+    for (const { item, slot } of paired) {
+      drawDieCutSilhouette(ctx, {
+        cx: slot.cx,
+        cy: slot.cy,
+        maxWidth: slot.width,
+        maxHeight: slot.height,
+        angleDeg: slot.angleDeg,
+        image: item.image,
+        borderWidth,
+      })
+    }
+  } else {
+    drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 820, 150, -6, palette.isNight)
+    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 + 230, 620, 56, 14, palette.isNight)
+    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 - 230, 990, 44, -12, palette.isNight)
+  }
+
+  // 4. Velo superior e inferior suave para mantener legibilidad sobre siluetas edge-to-edge
+  const topMist = ctx.createLinearGradient(0, 0, 0, 310)
+  topMist.addColorStop(0, palette.bgStart)
+  topMist.addColorStop(0.65, 'rgba(255, 255, 255, 0.72)')
+  topMist.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  ctx.fillStyle = topMist
+  ctx.fillRect(0, 0, COLLAGE_WIDTH, 310)
+
+  const bottomMist = ctx.createLinearGradient(0, COLLAGE_HEIGHT - 360, 0, COLLAGE_HEIGHT)
+  bottomMist.addColorStop(0, 'rgba(255, 255, 255, 0)')
+  bottomMist.addColorStop(0.55, 'rgba(255, 255, 255, 0.72)')
+  bottomMist.addColorStop(1, palette.bgEnd)
+  ctx.fillStyle = bottomMist
+  ctx.fillRect(0, COLLAGE_HEIGHT - 360, COLLAGE_WIDTH, 360)
+
+  // 5. Cabecera del mes + sello postal die-cut
   const padX = 76
   ctx.fillStyle = palette.accent
   ctx.font = '700 24px system-ui, -apple-system, sans-serif'
-  ctx.fillText('LAZUS · ÁLBUM MENSUAL', padX, 114)
+  ctx.fillText('LAZUS · MURAL MENSUAL', padX, 114)
 
   const monthTitle = formatMonthLabel(collage.month_key)
   ctx.fillStyle = palette.primaryText
@@ -575,54 +598,14 @@ export async function renderMonthlyCollageCanvas(
     palette.blushBg
   )
 
-  // 3. Cargar hasta 12 fotos privadas del mes
-  const photoItems = collage.photos.slice(0, 12)
-  const loadedPhotoImages = await Promise.all(
-    photoItems.map((p) => loadImageFromSignedMediaKey(p.media_key))
-  )
-  const loadedPhotos = photoItems
-    .map((photo, idx) => ({ photo, image: loadedPhotoImages[idx] }))
-    .filter(
-      (entry): entry is { photo: MonthlyCollageItem['photos'][number]; image: HTMLImageElement } =>
-        Boolean(entry.image)
-    )
-
-  const categories = extractStickerCategories(collage.highlights, collage.top_categories, 5)
-
-  // 4. Mosaico Yope o composición pura de stickers si no hubo fotos
-  if (loadedPhotos.length > 0) {
-    const slots = computeMonthlyYopeSlots(loadedPhotos.length)
-    const paired = loadedPhotos
-      .map((item, idx) => ({ item, slot: slots[idx]! }))
-      .sort((a, b) => a.slot.zOrder - b.slot.zOrder)
-
-    for (const { item, slot } of paired) {
-      drawGlossyPolaroid(ctx, {
-        cx: slot.cx,
-        cy: slot.cy,
-        width: slot.width,
-        height: slot.height,
-        angleDeg: slot.angleDeg,
-        image: item.image,
-        dateLabel: formatShortDateLabel(item.photo.logical_date),
-        showTape: slot.showTape,
-        isNight: palette.isNight,
-      })
-    }
-  } else {
-    drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 780, 150, -6, palette.isNight)
-    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 + 230, 580, 56, 14, palette.isNight)
-    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 - 230, 950, 44, -12, palette.isNight)
-  }
-
-  // 5. Stickers die-cut de ícono de categoría + corazón cromado + conteo
+  // 6. Detalles finales: corazón cromado + destellos + stickers die-cut de categoría + conteo
   drawChromeHeartSticker(ctx, 132, 1605, 72, -12, palette.isNight)
   drawSparkleSticker(ctx, COLLAGE_WIDTH - 108, 286, 40, 16, palette.isNight)
   drawCategoryIconRow(ctx, categories, 1615, 50, palette.isNight)
 
   const statsLabel =
-    loadedPhotos.length > 0
-      ? `♥ ${collage.activities_count} recuerdos · ${loadedPhotos.length} fotos`
+    loadedCutouts.length > 0
+      ? `♥ ${collage.activities_count} recuerdos · ${loadedCutouts.length} fotos`
       : `♥ ${collage.activities_count} recuerdos este mes`
 
   drawDieCutPillSticker(ctx, {
@@ -636,11 +619,13 @@ export async function renderMonthlyCollageCanvas(
     isNight: false,
   })
 
-  drawFooter(ctx, `Álbum privado · ${monthTitle}`, palette)
+  drawFooter(ctx, `Mural privado · ${monthTitle}`, palette)
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((out) => resolve(out), 'image/png')
   )
+  canvas.width = 0
+  canvas.height = 0
   if (!blob) {
     throw new Error('No se pudo exportar la imagen PNG del collage mensual')
   }

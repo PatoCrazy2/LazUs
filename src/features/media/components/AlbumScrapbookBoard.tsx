@@ -145,7 +145,7 @@ function PolaroidPhotoTile({
   )
 }
 
-function ChromeHeartDieCutBadge({ className = '' }: { className?: string }) {
+export function ChromeHeartDieCutBadge({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
@@ -167,7 +167,7 @@ function ChromeHeartDieCutBadge({ className = '' }: { className?: string }) {
   )
 }
 
-function DateStampDieCut({ top, bottom }: { top: string; bottom: string }) {
+export function DateStampDieCut({ top, bottom }: { top: string; bottom: string }) {
   return (
     <div
       className="select-none shrink-0 rounded-[14px] bg-white p-[4px]"
@@ -186,7 +186,7 @@ function DateStampDieCut({ top, bottom }: { top: string; bottom: string }) {
   )
 }
 
-function CategoryIconDieCut({
+export function CategoryIconDieCut({
   category,
   rotateDeg,
 }: {

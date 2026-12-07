@@ -224,8 +224,10 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
         />
       </QueryClientProvider>
     )
-    expect(lockedHtml).toContain('Disponible en 23 días, al cierre del mes')
+    expect(lockedHtml).toContain('Faltan 23 días para desbloquear tu póster final y descargarlo')
     expect(lockedHtml).toContain('Día 6 de 31')
+    expect(lockedHtml).toContain('data-yope-state="in-progress"')
+    expect(lockedHtml).not.toContain('Descargar / Compartir PNG 9:16')
 
     const unlockedMonthly: MonthlyCollageItem = {
       id: '55555555-5555-4555-8555-555555555555',
@@ -263,6 +265,7 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     )
     expect(unlockedHtml).toContain('14 recuerdos · 8 fotos')
     expect(unlockedHtml).toContain('2026')
-    expect(unlockedHtml).toContain('Toca las fotos para descargarlas en PNG con stickers')
+    expect(unlockedHtml).toContain('data-yope-state="unlocked"')
+    expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
   })
 })

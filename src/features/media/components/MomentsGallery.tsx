@@ -1,4 +1,4 @@
-import { Calendar, Download, Images, Lock } from 'lucide-react'
+import { Calendar, Download, Images } from 'lucide-react'
 import { useState } from 'react'
 import type {
   MonthlyCollageItem,
@@ -22,6 +22,7 @@ import {
   shareOrDownloadCollageImage,
 } from '../utils/collage-renderer'
 import { AlbumScrapbookBoard } from './AlbumScrapbookBoard'
+import { MonthlyYopeWall } from './MonthlyYopeWall'
 
 export type AlbumPeriod = 'weekly' | 'monthly'
 
@@ -168,114 +169,77 @@ export function MomentsGalleryView({
           Cargando álbum mensual...
         </GlassPanel>
       ) : (
-        <div className="space-y-5">
-          {/* Estado bloqueado amable para el mes en curso (antes de los últimos 3 días) */}
-          {currentMonthLock && !currentMonthLock.is_unlocked && (
-            <GlassPanel as="article" radius={28} padding="md" className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-brand-tagline text-[15px] font-bold text-[var(--brand-text)]">
-                    {formatMonthLabel(currentMonthLock.month_key)}
-                  </p>
-                  <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/80">
-                    {lockedCurrentMonthItem
-                      ? `${lockedCurrentMonthItem.activities_count} ${
-                          lockedCurrentMonthItem.activities_count === 1 ? 'recuerdo' : 'recuerdos'
-                        } · ${lockedCurrentMonthItem.photos_count} ${
-                          lockedCurrentMonthItem.photos_count === 1 ? 'foto' : 'fotos'
-                        } acumuladas`
-                      : 'Guardando sus recuerdos del mes'}
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-full border bg-white/75 text-[var(--brand-text-muted)] border-white/90">
-                  <Lock className="w-3 h-3 text-[var(--brand-magenta)]" />
-                  <span>En camino</span>
-                </span>
+        <div className="space-y-6 divide-y divide-white/45">
+          {/* Mes en curso en construcción (crece foto a foto desde el día 1, sin Polaroids) */}
+          {currentMonthLock && !currentMonthLock.is_unlocked && (() => {
+            const monthLabel = formatMonthLabel(currentMonthLock.month_key)
+            const stamp = formatMonthStampParts(currentMonthLock.month_key)
+            const inProgressPhotos = (lockedCurrentMonthItem?.photos ?? []).slice(0, 12).map((p, idx) => ({
+              id: `${lockedCurrentMonthItem?.id ?? currentMonthLock.month_key}-${idx}-${p.media_key}`,
+              mediaKey: p.media_key,
+              dateLabel: formatShortDateLabel(p.logical_date),
+            }))
+
+            return (
+              <div className="pt-1">
+                <MonthlyYopeWall
+                  monthTitle={monthLabel}
+                  stampTop={stamp.monthShort}
+                  stampBottom={stamp.year}
+                  photos={inProgressPhotos}
+                  categories={[]}
+                  activitiesCount={lockedCurrentMonthItem?.activities_count ?? 0}
+                  photosCount={lockedCurrentMonthItem?.photos_count ?? inProgressPhotos.length}
+                  isUnlocked={false}
+                  lockInfo={currentMonthLock}
+                />
               </div>
+            )
+          })()}
 
-              <div className="rounded-2xl border border-white/80 bg-white/55 backdrop-blur-xs p-4 space-y-2.5 text-center">
-                <p className="font-brand-tagline text-xs font-bold text-[var(--brand-text)]">
-                  Disponible en {currentMonthLock.days_remaining}{' '}
-                  {currentMonthLock.days_remaining === 1 ? 'día' : 'días'}, al cierre del mes
-                </p>
-                <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
-                  Se desbloquea el {formatShortDateLabel(currentMonthLock.unlocks_on)} para mostrar
-                  su mosaico mensual tipo Yope con hasta 12 fotos y stickers.
-                </p>
-
-                <div className="pt-1 space-y-1">
-                  <div className="h-1.5 w-full rounded-full bg-[var(--brand-blush)]/70 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[var(--brand-magenta)] to-violet-500 transition-all"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.max(
-                            8,
-                            Math.round(
-                              (currentMonthLock.current_day /
-                                Math.max(1, currentMonthLock.days_in_month - 2)) *
-                                100
-                            )
-                          )
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="text-[10px] font-ui-soft text-[var(--brand-text-muted)]/75">
-                    Día {currentMonthLock.current_day} de {currentMonthLock.days_in_month}
-                  </p>
-                </div>
-              </div>
-            </GlassPanel>
-          )}
-
-          {/* Meses desbloqueados en vivo sobre la app */}
+          {/* Meses desbloqueados (últimos 3 días del mes o meses pasados): detalles finales + PNG 9:16 */}
           {unlockedMonthlyCollages.length > 0 ? (
-            <div className="space-y-6 divide-y divide-white/45">
-              {unlockedMonthlyCollages.map((collage) => {
-                const monthLabel = formatMonthLabel(collage.month_key)
-                const stamp = formatMonthStampParts(collage.month_key)
-                const categories = extractStickerCategories(
-                  collage.highlights,
-                  collage.top_categories,
-                  5
-                )
+            unlockedMonthlyCollages.map((collage) => {
+              const monthLabel = formatMonthLabel(collage.month_key)
+              const stamp = formatMonthStampParts(collage.month_key)
+              const categories = extractStickerCategories(
+                collage.highlights,
+                collage.top_categories,
+                5
+              )
 
-                return (
-                  <div key={collage.id} className="pt-2 first:pt-0">
-                    <AlbumScrapbookBoard
-                      title={monthLabel}
-                      subtitle={`${collage.activities_count} ${
-                        collage.activities_count === 1 ? 'recuerdo' : 'recuerdos'
-                      } · ${collage.photos_count} ${collage.photos_count === 1 ? 'foto' : 'fotos'}`}
-                      stampTop={stamp.monthShort}
-                      stampBottom={stamp.year}
-                      photos={collage.photos.slice(0, 12).map((p, idx) => ({
-                        id: `${collage.id}-${idx}-${p.media_key}`,
-                        mediaKey: p.media_key,
-                        dateLabel: formatShortDateLabel(p.logical_date),
-                      }))}
-                      categories={categories}
-                      activitiesCount={collage.activities_count}
-                      isExporting={exportingId === collage.id}
-                      onExportPng={() =>
-                        onExportMonthly ? onExportMonthly(collage) : Promise.resolve()
-                      }
-                    />
-                  </div>
-                )
-              })}
-            </div>
+              return (
+                <div key={collage.id} className="pt-4 first:pt-1">
+                  <MonthlyYopeWall
+                    monthTitle={monthLabel}
+                    stampTop={stamp.monthShort}
+                    stampBottom={stamp.year}
+                    photos={collage.photos.slice(0, 12).map((p, idx) => ({
+                      id: `${collage.id}-${idx}-${p.media_key}`,
+                      mediaKey: p.media_key,
+                      dateLabel: formatShortDateLabel(p.logical_date),
+                    }))}
+                    categories={categories}
+                    activitiesCount={collage.activities_count}
+                    photosCount={collage.photos_count}
+                    isUnlocked={true}
+                    isExporting={exportingId === collage.id}
+                    onExportPng={() =>
+                      onExportMonthly ? onExportMonthly(collage) : Promise.resolve()
+                    }
+                  />
+                </div>
+              )
+            })
           ) : !currentMonthLock || currentMonthLock.is_unlocked ? (
             <GlassPanel radius={26} padding="md" className="text-center space-y-1.5">
               <Calendar className="w-5 h-5 text-[var(--brand-magenta)] mx-auto opacity-80" />
               <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
-                Tu álbum mensual te espera
+                Tu mural mensual te espera
               </p>
               <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/80">
-                Al revelar recuerdos durante el mes, aquí aparecerá su mosaico mensual al cierre de
-                cada mes.
+                Al revelar fotos durante el mes, aquí aparecerá su mural tipo Yope listo para
+                compartir.
               </p>
             </GlassPanel>
           ) : null}
@@ -349,8 +313,8 @@ export function MomentsGallery() {
       const outcome = await shareOrDownloadCollageImage({
         blob,
         filename: `lazus-mes-${collage.month_key}.png`,
-        title: `Nuestro Álbum de ${label} · LazUs`,
-        text: `Nuestras Polaroids de ${label} ❤️`,
+        title: `Nuestro Mural de ${label} · LazUs`,
+        text: `Nuestro mural de ${label} ❤️`,
       })
       if (outcome === 'shared') {
         setFeedback('PNG mensual compartido ✨')

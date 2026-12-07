@@ -1283,3 +1283,116 @@ export function drawVinylDisc(
 
   ctx.restore()
 }
+
+export interface DieCutSilhouetteOptions {
+  cx: number
+  cy: number
+  maxWidth: number
+  maxHeight: number
+  angleDeg: number
+  image: HTMLImageElement
+  borderWidth?: number
+  borderColor?: string
+  shadowColor?: string
+}
+
+/**
+ * Dibuja una silueta PNG transparente con contorno blanco die-cut estilo sticker iOS / Yope
+ * y sombra suave flotante sobre el lienzo Canvas 2D, liberando los buffers temporales al finalizar.
+ */
+export function drawDieCutSilhouette(
+  ctx: CanvasRenderingContext2D,
+  options: DieCutSilhouetteOptions
+): void {
+  const {
+    cx,
+    cy,
+    maxWidth,
+    maxHeight,
+    angleDeg,
+    image,
+    borderWidth = 14,
+    borderColor = '#FFFFFF',
+    shadowColor = 'rgba(15, 23, 42, 0.24)',
+  } = options
+
+  const natW = Math.max(1, image.naturalWidth || image.width)
+  const natH = Math.max(1, image.naturalHeight || image.height)
+
+  // Ajustar proporcionalmente dentro del slot dejando margen para el borde blanco die-cut
+  const innerMaxW = Math.max(40, maxWidth - borderWidth * 2)
+  const innerMaxH = Math.max(40, maxHeight - borderWidth * 2)
+  const scale = Math.min(innerMaxW / natW, innerMaxH / natH)
+  const drawW = Math.max(1, Math.round(natW * scale))
+  const drawH = Math.max(1, Math.round(natH * scale))
+
+  const pad = Math.ceil(borderWidth + 4)
+  const offW = drawW + pad * 2
+  const offH = drawH + pad * 2
+
+  const maskCanvas = document.createElement('canvas')
+  maskCanvas.width = drawW
+  maskCanvas.height = drawH
+  const maskCtx = maskCanvas.getContext('2d')
+
+  const stickerCanvas = document.createElement('canvas')
+  stickerCanvas.width = offW
+  stickerCanvas.height = offH
+  const stickerCtx = stickerCanvas.getContext('2d')
+
+  if (!maskCtx || !stickerCtx) {
+    maskCanvas.width = 0
+    maskCanvas.height = 0
+    stickerCanvas.width = 0
+    stickerCanvas.height = 0
+    return
+  }
+
+  try {
+    // 1. Generar silueta blanca sólida a partir del canal alfa del recorte
+    maskCtx.imageSmoothingEnabled = true
+    maskCtx.imageSmoothingQuality = 'high'
+    maskCtx.drawImage(image, 0, 0, drawW, drawH)
+    maskCtx.globalCompositeOperation = 'source-in'
+    maskCtx.fillStyle = borderColor
+    maskCtx.fillRect(0, 0, drawW, drawH)
+
+    // 2. Dilatar el contorno blanco en 16 direcciones radiales para un borde die-cut uniforme
+    stickerCtx.imageSmoothingEnabled = true
+    stickerCtx.imageSmoothingQuality = 'high'
+    const steps = 16
+    for (let i = 0; i < steps; i++) {
+      const theta = (i / steps) * Math.PI * 2
+      const ox = Math.cos(theta) * borderWidth
+      const oy = Math.sin(theta) * borderWidth
+      stickerCtx.drawImage(maskCanvas, pad + ox, pad + oy)
+    }
+    // Anillo intermedio para evitar micro-huecos en bordes delgados
+    const innerSteps = 8
+    for (let i = 0; i < innerSteps; i++) {
+      const theta = (i / innerSteps) * Math.PI * 2
+      const ox = Math.cos(theta) * (borderWidth * 0.5)
+      const oy = Math.sin(theta) * (borderWidth * 0.5)
+      stickerCtx.drawImage(maskCanvas, pad + ox, pad + oy)
+    }
+
+    // 3. Estampar la silueta original a color encima del contorno blanco
+    stickerCtx.drawImage(image, pad, pad, drawW, drawH)
+
+    // 4. Pintar en el lienzo principal con rotación y sombra de elevación
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate((angleDeg * Math.PI) / 180)
+    ctx.shadowColor = shadowColor
+    ctx.shadowBlur = 28
+    ctx.shadowOffsetX = 0
+    ctx.shadowOffsetY = 14
+    ctx.drawImage(stickerCanvas, -offW / 2, -offH / 2, offW, offH)
+    ctx.restore()
+  } finally {
+    maskCanvas.width = 0
+    maskCanvas.height = 0
+    stickerCanvas.width = 0
+    stickerCanvas.height = 0
+  }
+}

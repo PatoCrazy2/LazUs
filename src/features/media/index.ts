@@ -33,6 +33,12 @@ export { PrivateMediaImage } from './components/PrivateMediaImage'
 export { PrivateVoicePlayer } from './components/PrivateVoicePlayer'
 export { MomentsGallery, MomentsGalleryView, type AlbumPeriod } from './components/MomentsGallery'
 export { AlbumScrapbookBoard, type ScrapbookPhotoItem } from './components/AlbumScrapbookBoard'
+export {
+  MonthlyYopeWall,
+  type MonthlyYopePhotoItem,
+  type MonthlyYopeWallProps,
+} from './components/MonthlyYopeWall'
+export { computeMonthlyYopeWallSlots, type YopeWallSlot } from './utils/yope-layout'
 export { useSubjectCutout, type UseSubjectCutoutState } from './hooks/useSubjectCutout'
 export {
   clearSubjectCutoutCache,
