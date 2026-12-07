@@ -1,7 +1,16 @@
-import { Camera, ImageOff, Lock, RotateCcw, Share2, Shuffle, Sparkles } from 'lucide-react'
+import {
+  Camera,
+  Check,
+  ChevronDown,
+  ImageOff,
+  Loader2,
+  Lock,
+  RotateCcw,
+  Share2,
+  Shuffle,
+} from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
-import { ChromeButton } from '../../../components/ui'
 import {
   fetchPrivatePhotoBlob,
   getOrCreateSubjectCutout,
@@ -14,11 +23,7 @@ import {
   type PlannedYopePlacement,
   type YopePositionOffset,
 } from '../utils/yope-layout'
-import {
-  CategoryIconDieCut,
-  ChromeHeartDieCutBadge,
-  DateStampDieCut,
-} from './AlbumScrapbookBoard'
+import { ChromeHeartDieCutBadge } from './AlbumScrapbookBoard'
 
 export interface MonthlyYopePhotoItem {
   id: string
@@ -237,11 +242,12 @@ export function MonthlyYopeWall({
   stampTop,
   stampBottom,
   photos,
-  categories = [],
   activitiesCount,
   photosCount,
   isUnlocked,
   lockInfo = null,
+  monthOptions = [],
+  onSelectMonth,
   isExporting = false,
   onExportPng,
 }: MonthlyYopeWallProps) {
@@ -258,7 +264,10 @@ export function MonthlyYopeWall({
     () => initialPrefs?.positionOffsets ?? {}
   )
   const [draggingMediaKey, setDraggingMediaKey] = useState<string | null>(null)
+  const [isMonthMenuOpen, setIsMonthMenuOpen] = useState(false)
+  const [isProgressOpen, setIsProgressOpen] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
+  const hudRef = useRef<HTMLDivElement>(null)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dragSessionRef = useRef<{
     mediaKey: string
@@ -320,8 +329,32 @@ export function MonthlyYopeWall({
     }
   }, [])
 
+  // Cerrar popovers del HUD al tocar fuera o presionar Escape
+  useEffect(() => {
+    if (!isMonthMenuOpen && !isProgressOpen) return
+
+    const onPointerDownOutside = (e: PointerEvent) => {
+      if (hudRef.current && !hudRef.current.contains(e.target as Node)) {
+        setIsMonthMenuOpen(false)
+        setIsProgressOpen(false)
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMonthMenuOpen(false)
+        setIsProgressOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', onPointerDownOutside)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDownOutside)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [isMonthMenuOpen, isProgressOpen])
+
   const { assets, failedKeys } = useMonthlyWallAssets(visiblePhotos)
-  const stickerAngles = [-9, 6, -5, 8, -7]
 
   const placements = useMemo(() => {
     const metaInputs = visiblePhotos.map((photo) => {
@@ -558,10 +591,10 @@ export function MonthlyYopeWall({
 
   const stageSizeClass =
     visiblePhotos.length === 0
-      ? 'min-h-[220px] w-[calc(100%+2.5rem)]'
+      ? 'min-h-[300px] w-[calc(100%+2.5rem)]'
       : visiblePhotos.length <= 3
-        ? 'min-h-[340px] sm:min-h-[390px] w-[calc(100%+2.5rem)]'
-        : 'aspect-[9/14] w-[calc(100%+2.5rem)]'
+        ? 'min-h-[420px] sm:min-h-[480px] w-[calc(100%+2.5rem)]'
+        : 'aspect-[9/15] w-[calc(100%+2.5rem)]'
 
   const progressPct = lockInfo
     ? Math.min(
@@ -586,297 +619,378 @@ export function MonthlyYopeWall({
       : `Faltan ${lockInfo.days_remaining} días para desbloquear tu póster final y descargarlo`
     : 'En progreso para el cierre del mes'
 
+  const canSwitchMonth = monthOptions.length > 1 && Boolean(onSelectMonth)
+  const activeShortMonth = `${stampTop} ${stampBottom}`
+  const compactRemaining = lockInfo
+    ? lockInfo.days_remaining === 1
+      ? 'Falta 1d'
+      : `Faltan ${lockInfo.days_remaining}d`
+    : 'En progreso'
+
   return (
     <article
       data-yope-wall="true"
       data-yope-state={isUnlocked ? 'unlocked' : 'in-progress'}
-      className="w-full space-y-3 py-1"
+      aria-label={`${monthTitle} · ${subtitle}`}
+      className="w-full"
     >
-      {/* Cabecera despejada (título + sello/estado) para respirar en 360–375px */}
-      <div className="flex items-center justify-between gap-3 px-1">
-        <div className="min-w-0">
-          <h4 className="font-brand-tagline text-[17px] font-bold tracking-[-0.015em] text-[var(--brand-text)] truncate">
-            {monthTitle}
-          </h4>
-          <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">{subtitle}</p>
-        </div>
-
-        <div className="shrink-0">
-          {isUnlocked ? (
-            <DateStampDieCut top={stampTop} bottom={stampBottom} />
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-full border bg-white/75 text-[var(--brand-text-muted)] border-white/90 shadow-2xs">
-              <Lock className="w-3 h-3 text-[var(--brand-magenta)]" />
-              <span>En progreso</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Acciones discretas del mural separadas del título para no apretar 360–375px */}
-      {visiblePhotos.length >= 2 && (
-        <div className="flex items-center justify-end gap-1.5 px-1">
-          {hasManualEdits && (
-            <button
-              type="button"
-              onClick={handleResetManualEdits}
-              className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-ui-soft font-medium border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text-muted)] shadow-2xs transition-all active:scale-95 cursor-pointer"
-              title="Restablecer posiciones y recortes"
-              aria-label="Restablecer posiciones y recortes"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Restablecer</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleShuffle}
-            className="inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 rounded-full text-[11px] font-ui-soft font-semibold border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text)] shadow-2xs transition-all active:scale-95 cursor-pointer"
-            title="Reordenar composición del mural"
-          >
-            <Shuffle className="w-3 h-3 text-[var(--brand-magenta)]" />
-            <span>Reordenar</span>
-          </button>
-        </div>
-      )}
-
-      {/* Aviso sutil durante el mes mientras el mural crece foto a foto */}
-      {!isUnlocked && lockInfo && (
-        <div className="rounded-2xl border border-white/80 bg-white/55 backdrop-blur-md px-3.5 py-2.5 space-y-2 shadow-2xs">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-[11px] font-ui-soft leading-snug text-[var(--brand-text)]/90">
-              <span className="font-semibold text-[var(--brand-magenta)]">En progreso</span>
-              {' · '}
-              {remainingLabel}
-            </p>
-            <span className="shrink-0 text-[10px] font-ui-soft font-semibold text-[var(--brand-text-muted)]/80">
-              Día {lockInfo.current_day} de {lockInfo.days_in_month}
-            </span>
-          </div>
-
-          <div className="h-1.5 w-full rounded-full bg-[var(--brand-blush)]/75 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[var(--brand-magenta)] to-violet-500 transition-all duration-500"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Lienzo Mural Yope edge-to-edge alineado al px-5 del main (2 capas: tapiz 100% + siluetas encima) */}
-      <div
-        ref={stageRef}
-        className={`relative -mx-5 overflow-hidden ${stageSizeClass} flex items-center justify-center touch-pan-y`}
-      >
-        {visiblePhotos.length === 0 ? (
-          <div className="mx-6 w-full max-w-xs rounded-[28px] border border-white/80 bg-white/45 backdrop-blur-md px-5 py-7 text-center space-y-2 shadow-xs">
-            <div className="mx-auto w-11 h-11 rounded-full bg-[var(--brand-blush)]/85 border border-white flex items-center justify-center text-[var(--brand-magenta)] shadow-2xs">
-              <Camera className="w-5 h-5" />
+      {/* Contenedor Canvas-First edge-to-edge: lienzo con overflow-hidden + HUD flotante encima */}
+      <div className={`relative -mx-5 ${stageSizeClass}`}>
+        {/* Lienzo Mural Yope (2 capas: tapiz 100% + siluetas encima) */}
+        <div
+          ref={stageRef}
+          className="relative w-full h-full overflow-hidden flex items-center justify-center touch-pan-y"
+        >
+          {visiblePhotos.length === 0 ? (
+            <div className="mx-6 w-full max-w-xs rounded-[28px] border border-white/80 bg-white/45 backdrop-blur-md px-5 py-7 text-center space-y-2 shadow-xs">
+              <div className="mx-auto w-11 h-11 rounded-full bg-[var(--brand-blush)]/85 border border-white flex items-center justify-center text-[var(--brand-magenta)] shadow-2xs">
+                <Camera className="w-5 h-5" />
+              </div>
+              <p className="font-brand-tagline text-xs font-bold text-[var(--brand-text)]">
+                Tu mural se arma foto a foto
+              </p>
+              <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
+                Cada reto con foto revelado aparecerá aquí recortado como sticker hasta llenar el
+                mes.
+              </p>
             </div>
-            <p className="font-brand-tagline text-xs font-bold text-[var(--brand-text)]">
-              Tu mural se arma foto a foto
-            </p>
-            <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
-              Cada reto con foto revelado aparecerá aquí recortado como sticker hasta llenar el mes.
-            </p>
-          </div>
-        ) : (
-          <>
-            {placements.map((placement) => {
-              const photo = photoById.get(placement.id)
-              if (!photo) return null
-              const asset = assets[placement.mediaKey]
-              const failed = Boolean(failedKeys[placement.mediaKey])
-              const isBackdrop = placement.renderMode === 'full'
-              const canToggle = Boolean(asset?.hasSilhouette)
+          ) : (
+            <>
+              {placements.map((placement) => {
+                const photo = photoById.get(placement.id)
+                if (!photo) return null
+                const asset = assets[placement.mediaKey]
+                const failed = Boolean(failedKeys[placement.mediaKey])
+                const isBackdrop = placement.renderMode === 'full'
+                const canToggle = Boolean(asset?.hasSilhouette)
 
-              if (isBackdrop) {
+                if (isBackdrop) {
+                  return (
+                    <button
+                      key={placement.id}
+                      type="button"
+                      data-cutout-tile="true"
+                      data-cutout-mode="full"
+                      data-cutout-layer="backdrop"
+                      data-cutout-scale={placement.slot.scale}
+                      disabled={!canToggle}
+                      onClick={() => handleTogglePhotoMode(placement.mediaKey, 'full')}
+                      onContextMenu={(e) => e.preventDefault()}
+                      aria-label={
+                        canToggle
+                          ? `Recuerdo ${photo.dateLabel} (toca para cambiar a silueta)`
+                          : `Recuerdo ${photo.dateLabel}`
+                      }
+                      className={`absolute flex items-center justify-center select-none touch-pan-y [-webkit-touch-callout:none] border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
+                        canToggle ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
+                      }`}
+                      style={{
+                        left: `${placement.slot.cxPct}%`,
+                        top: `${placement.slot.cyPct}%`,
+                        width: `${placement.slot.widthPct}%`,
+                        height: `${placement.slot.maxHeightPct}%`,
+                        zIndex: placement.slot.zOrder,
+                        transform: `translate(-50%, -50%) rotate(${placement.slot.angleDeg}deg)`,
+                      }}
+                    >
+                      {!asset && !failed ? (
+                        <div
+                          aria-label="Preparando foto"
+                          className="w-full h-full bg-white/35 backdrop-blur-xs animate-pulse"
+                        />
+                      ) : failed || !asset ? (
+                        <div className="w-full h-full bg-white/50 flex items-center justify-center text-slate-400">
+                          <ImageOff className="w-5 h-5" />
+                        </div>
+                      ) : (
+                        <img
+                          src={asset.fullUrl}
+                          alt={`Recuerdo ${photo.dateLabel}`}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                          className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)]"
+                        />
+                      )}
+                    </button>
+                  )
+                }
+
+                const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
+                const isDraggingThis = draggingMediaKey === placement.mediaKey
+                const { containerStyle, alignClass, objectPosClass } = getForegroundPositionStyle(
+                  placement,
+                  asset?.touchesEdges,
+                  hasManualOffset,
+                  isDraggingThis
+                )
+
                 return (
                   <button
                     key={placement.id}
                     type="button"
                     data-cutout-tile="true"
-                    data-cutout-mode="full"
-                    data-cutout-layer="backdrop"
+                    data-cutout-mode={asset ? asset.mode : 'loading'}
+                    data-cutout-layer="foreground"
                     data-cutout-scale={placement.slot.scale}
+                    data-cutout-active={isDraggingThis ? 'true' : 'false'}
                     disabled={!canToggle}
-                    onClick={() => handleTogglePhotoMode(placement.mediaKey, 'full')}
+                    onPointerDown={(e) => handleForegroundPointerDown(e, placement)}
+                    onPointerMove={handleForegroundPointerMove}
+                    onPointerUp={(e) => handleForegroundPointerEnd(e, placement.mediaKey, false)}
+                    onPointerCancel={(e) => handleForegroundPointerEnd(e, placement.mediaKey, true)}
                     onContextMenu={(e) => e.preventDefault()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        handleTogglePhotoMode(placement.mediaKey, 'silhouette')
+                      }
+                    }}
                     aria-label={
                       canToggle
-                        ? `Recuerdo ${photo.dateLabel} (toca para cambiar a silueta)`
+                        ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
                         : `Recuerdo ${photo.dateLabel}`
                     }
-                    className={`absolute flex items-center justify-center select-none touch-pan-y [-webkit-touch-callout:none] border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
-                      canToggle ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
+                    className={`absolute flex ${alignClass} select-none [-webkit-touch-callout:none] border-0 bg-transparent p-0 ${
+                      isDraggingThis
+                        ? 'touch-none cursor-grabbing'
+                        : canToggle
+                          ? 'touch-pan-y cursor-grab transition-transform duration-300 ease-out'
+                          : 'touch-pan-y pointer-events-none'
                     }`}
                     style={{
-                      left: `${placement.slot.cxPct}%`,
-                      top: `${placement.slot.cyPct}%`,
-                      width: `${placement.slot.widthPct}%`,
-                      height: `${placement.slot.maxHeightPct}%`,
-                      zIndex: placement.slot.zOrder,
-                      transform: `translate(-50%, -50%) rotate(${placement.slot.angleDeg}deg)`,
+                      ...containerStyle,
+                      zIndex: isDraggingThis ? 38 : containerStyle.zIndex,
                     }}
                   >
                     {!asset && !failed ? (
                       <div
-                        aria-label="Preparando foto"
-                        className="w-full h-full bg-white/35 backdrop-blur-xs animate-pulse"
+                        aria-label="Preparando recorte"
+                        className="w-[70%] h-[74%] rounded-2xl bg-white/35 border border-white/60 backdrop-blur-xs animate-pulse shadow-sm"
                       />
                     ) : failed || !asset ? (
-                      <div className="w-full h-full bg-white/50 flex items-center justify-center text-slate-400">
-                        <ImageOff className="w-5 h-5" />
+                      <div className="w-12 h-12 rounded-full bg-white/75 border border-white flex items-center justify-center text-slate-400 shadow-xs">
+                        <ImageOff className="w-4 h-4" />
                       </div>
                     ) : (
                       <img
-                        src={asset.fullUrl}
+                        src={asset.cutoutUrl}
                         alt={`Recuerdo ${photo.dateLabel}`}
                         loading="lazy"
                         decoding="async"
                         draggable={false}
-                        className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)]"
+                        className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter] duration-150 ease-out`}
+                        style={{
+                          filter: isDraggingThis
+                            ? SILHOUETTE_ACTIVE_FILTER
+                            : SILHOUETTE_DEPTH_FILTER,
+                        }}
                       />
                     )}
                   </button>
                 )
-              }
+              })}
 
-              const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
-              const isDraggingThis = draggingMediaKey === placement.mediaKey
-              const { containerStyle, alignClass, objectPosClass } = getForegroundPositionStyle(
-                placement,
-                asset?.touchesEdges,
-                hasManualOffset,
-                isDraggingThis
-              )
+              {/* Degradado superior sutil para legibilidad del HUD sobre cualquier foto */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-20 z-30 bg-gradient-to-b from-slate-950/28 via-slate-950/8 to-transparent"
+              />
+            </>
+          )}
+        </div>
 
-              return (
-                <button
-                  key={placement.id}
-                  type="button"
-                  data-cutout-tile="true"
-                  data-cutout-mode={asset ? asset.mode : 'loading'}
-                  data-cutout-layer="foreground"
-                  data-cutout-scale={placement.slot.scale}
-                  data-cutout-active={isDraggingThis ? 'true' : 'false'}
-                  disabled={!canToggle}
-                  onPointerDown={(e) => handleForegroundPointerDown(e, placement)}
-                  onPointerMove={handleForegroundPointerMove}
-                  onPointerUp={(e) => handleForegroundPointerEnd(e, placement.mediaKey, false)}
-                  onPointerCancel={(e) => handleForegroundPointerEnd(e, placement.mediaKey, true)}
-                  onContextMenu={(e) => e.preventDefault()}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      handleTogglePhotoMode(placement.mediaKey, 'silhouette')
-                    }
-                  }}
-                  aria-label={
-                    canToggle
-                      ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
-                      : `Recuerdo ${photo.dateLabel}`
-                  }
-                  className={`absolute flex ${alignClass} select-none [-webkit-touch-callout:none] border-0 bg-transparent p-0 ${
-                    isDraggingThis
-                      ? 'touch-none cursor-grabbing'
-                      : canToggle
-                        ? 'touch-pan-y cursor-grab transition-transform duration-300 ease-out'
-                        : 'touch-pan-y pointer-events-none'
+        {/* HUD flotante superior Liquid Crystal (mes + estado compacto a la izq, iconos de edición a la der) */}
+        <div
+          ref={hudRef}
+          data-yope-hud="true"
+          className="pointer-events-none absolute inset-x-3 top-3 z-40 flex items-start justify-between gap-2"
+        >
+          {/* Izquierda: Pill de mes (con dropdown si hay >1 mes) + badge compacto de progreso */}
+          <div className="pointer-events-auto relative flex items-center gap-1.5 min-w-0">
+            {canSwitchMonth ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMonthMenuOpen((prev) => !prev)
+                  setIsProgressOpen(false)
+                }}
+                aria-haspopup="listbox"
+                aria-expanded={isMonthMenuOpen}
+                aria-label={`Cambiar mes del mural (${monthTitle})`}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 rounded-full border border-white/85 bg-white/78 hover:bg-white/92 backdrop-blur-md text-[11px] font-brand-tagline font-bold tracking-[0.01em] text-[var(--brand-text)] shadow-sm transition-all active:scale-95 cursor-pointer"
+              >
+                <span>{activeShortMonth}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-[var(--brand-magenta)] transition-transform duration-150 ${
+                    isMonthMenuOpen ? 'rotate-180' : ''
                   }`}
-                  style={{
-                    ...containerStyle,
-                    zIndex: isDraggingThis ? 38 : containerStyle.zIndex,
-                  }}
-                >
-                  {!asset && !failed ? (
-                    <div
-                      aria-label="Preparando recorte"
-                      className="w-[70%] h-[74%] rounded-2xl bg-white/35 border border-white/60 backdrop-blur-xs animate-pulse shadow-sm"
-                    />
-                  ) : failed || !asset ? (
-                    <div className="w-12 h-12 rounded-full bg-white/75 border border-white flex items-center justify-center text-slate-400 shadow-xs">
-                      <ImageOff className="w-4 h-4" />
-                    </div>
-                  ) : (
-                    <img
-                      src={asset.cutoutUrl}
-                      alt={`Recuerdo ${photo.dateLabel}`}
-                      loading="lazy"
-                      decoding="async"
-                      draggable={false}
-                      className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter] duration-150 ease-out`}
-                      style={{
-                        filter: isDraggingThis
-                          ? SILHOUETTE_ACTIVE_FILTER
-                          : SILHOUETTE_DEPTH_FILTER,
-                      }}
-                    />
-                  )}
-                </button>
-              )
-            })}
+                />
+              </button>
+            ) : (
+              <span
+                title={subtitle}
+                className="inline-flex items-center min-h-[34px] px-3 py-1 rounded-full border border-white/85 bg-white/78 backdrop-blur-md text-[11px] font-brand-tagline font-bold tracking-[0.01em] text-[var(--brand-text)] shadow-sm"
+              >
+                {activeShortMonth}
+              </span>
+            )}
 
-            {/* Detalles finales revelados solo en los últimos 3 días del mes o meses pasados */}
-            {isUnlocked && (
-              <>
-                <ChromeHeartDieCutBadge className="absolute bottom-3 left-3.5 z-40 -rotate-12" />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-3 right-3.5 z-40 inline-flex items-center gap-1 rounded-full bg-white/85 border border-white px-2.5 py-1 text-[10px] font-bold tracking-wide text-[var(--brand-magenta)] shadow-sm"
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>Póster listo</span>
+            {!isUnlocked && lockInfo && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsProgressOpen((prev) => !prev)
+                  setIsMonthMenuOpen(false)
+                }}
+                aria-expanded={isProgressOpen}
+                aria-label={remainingLabel}
+                className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-full border border-white/85 bg-white/78 hover:bg-white/92 backdrop-blur-md text-[10px] font-ui-soft font-semibold text-[var(--brand-text)] shadow-sm transition-all active:scale-95 cursor-pointer"
+              >
+                <Lock className="w-3 h-3 text-[var(--brand-magenta)] shrink-0" />
+                <span>{compactRemaining}</span>
+              </button>
+            )}
+
+            {/* Dropdown Liquid Crystal de meses */}
+            {isMonthMenuOpen && canSwitchMonth && (
+              <div
+                role="listbox"
+                aria-label="Seleccionar mes del mural"
+                className="absolute left-0 top-full mt-2 w-52 rounded-2xl border border-white/90 bg-white/90 backdrop-blur-xl p-1.5 shadow-lg space-y-0.5 z-50"
+              >
+                {monthOptions.map((option) => {
+                  const isSelected = option.monthKey === monthKey
+                  return (
+                    <button
+                      key={option.monthKey}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        setIsMonthMenuOpen(false)
+                        onSelectMonth?.(option.monthKey)
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs font-ui-soft transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold'
+                          : 'text-[var(--brand-text)] hover:bg-white/80 font-medium'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {option.shortLabel}
+                        {!option.isUnlocked && (
+                          <span className="ml-1.5 text-[10px] opacity-75">· En progreso</span>
+                        )}
+                      </span>
+                      {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {/* Popover compacto de progreso del mes */}
+            {isProgressOpen && !isUnlocked && lockInfo && (
+              <div
+                role="dialog"
+                aria-label="Progreso del mural mensual"
+                className="absolute left-0 top-full mt-2 w-64 rounded-2xl border border-white/90 bg-white/92 backdrop-blur-xl px-3.5 py-3 shadow-lg space-y-2 z-50"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10px] font-ui-soft">
+                  <span className="font-semibold text-[var(--brand-magenta)]">En progreso</span>
+                  <span className="font-semibold text-[var(--brand-text-muted)]">
+                    Día {lockInfo.current_day} de {lockInfo.days_in_month}
+                  </span>
                 </div>
-              </>
+                <div className="h-1.5 w-full rounded-full bg-[var(--brand-blush)]/75 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[var(--brand-magenta)] to-violet-500 transition-all duration-500"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <p className="text-[11px] font-ui-soft leading-snug text-[var(--brand-text)]/90">
+                  {remainingLabel}
+                </p>
+                <p className="text-[10px] font-ui-soft text-[var(--brand-text-muted)]/85">
+                  {subtitle}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Derecha: Cápsula Liquid Crystal con solo iconos para Reordenar y Restablecer */}
+          {visiblePhotos.length >= 2 && (
+            <div className="pointer-events-auto inline-flex items-center gap-0.5 p-0.5 rounded-full border border-white/85 bg-white/78 backdrop-blur-md shadow-sm">
+              {hasManualEdits && (
+                <button
+                  type="button"
+                  onClick={handleResetManualEdits}
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--brand-text-muted)] hover:bg-white/90 hover:text-[var(--brand-text)] transition-all active:scale-95 cursor-pointer"
+                  title="Restablecer posiciones y recortes"
+                  aria-label="Restablecer posiciones y recortes"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleShuffle}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--brand-magenta)] hover:bg-white/90 transition-all active:scale-95 cursor-pointer"
+                title="Reordenar composición del mural"
+                aria-label="Reordenar composición del mural"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Aviso efímero solo durante el arrastre de una silueta */}
+        {draggingMediaKey && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute bottom-3.5 left-1/2 -translate-x-1/2 z-40 rounded-full border border-white/85 bg-white/85 backdrop-blur-md px-3 py-1 text-[11px] font-ui-soft font-semibold text-[var(--brand-text)] shadow-sm"
+          >
+            Suelta para fijar
+          </div>
+        )}
+
+        {/* Detalles finales flotantes (solo cuando el mes está desbloqueado) */}
+        {isUnlocked && (
+          <>
+            {visiblePhotos.length > 0 && (
+              <ChromeHeartDieCutBadge className="pointer-events-none absolute bottom-3 left-3.5 z-40 -rotate-12" />
+            )}
+
+            {onExportPng && (
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={() =>
+                  void onExportPng({ shuffleSeed, modeOverrides, positionOffsets })
+                }
+                aria-label="Descargar / Compartir PNG 9:16"
+                className="absolute bottom-3 right-3.5 z-40 inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-full border border-white/90 bg-white/85 hover:bg-white/95 backdrop-blur-md text-xs font-ui-soft font-semibold text-[var(--brand-text)] shadow-md transition-all active:scale-95 disabled:opacity-70 cursor-pointer"
+              >
+                {isExporting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 text-[var(--brand-magenta)] animate-spin shrink-0" />
+                    <span>Generando...</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-3.5 h-3.5 text-[var(--brand-magenta)] shrink-0" />
+                    <span>Compartir</span>
+                  </>
+                )}
+              </button>
             )}
           </>
         )}
       </div>
-
-      {visiblePhotos.length >= 2 && (
-        <p className="text-center text-[10px] font-ui-soft text-[var(--brand-text-muted)]/75 px-2">
-          {draggingMediaKey
-            ? 'Suelta para fijar la silueta'
-            : 'Arrastra las siluetas para moverlas · toca cualquier foto para alternar'}
-        </p>
-      )}
-
-      {/* Stickers de categorías + botón Descargar / Compartir PNG 9:16 (solo desbloqueado) */}
-      {isUnlocked && (
-        <div className="space-y-3 pt-1 pb-2">
-          {categories.length > 0 && (
-            <div className="flex items-center justify-center gap-2.5 flex-wrap px-2">
-              {categories.slice(0, 5).map((cat, idx) => (
-                <CategoryIconDieCut
-                  key={cat}
-                  category={cat}
-                  rotateDeg={stickerAngles[idx % stickerAngles.length]!}
-                />
-              ))}
-            </div>
-          )}
-
-          {onExportPng && (
-            <div className="flex justify-center pt-0.5">
-              <ChromeButton
-                type="button"
-                size="md"
-                fullWidth={false}
-                loading={isExporting}
-                onClick={() =>
-                  void onExportPng({ shuffleSeed, modeOverrides, positionOffsets })
-                }
-                icon={<Share2 className="w-4 h-4 shrink-0" />}
-                className="px-5"
-              >
-                {isExporting ? 'Generando PNG 9:16...' : 'Descargar / Compartir PNG 9:16'}
-              </ChromeButton>
-            </div>
-          )}
-        </div>
-      )}
     </article>
   )
 }
