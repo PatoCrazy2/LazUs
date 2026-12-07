@@ -58,6 +58,8 @@ interface ResolvedPhotoAsset {
  * (sin contorno blanco artificial).
  */
 const SILHOUETTE_DEPTH_FILTER = 'drop-shadow(0 8px 16px rgba(15, 23, 42, 0.30))'
+const SILHOUETTE_ACTIVE_FILTER =
+  'drop-shadow(0 0 8px rgba(255, 255, 255, 0.90)) drop-shadow(0 0 18px rgba(255, 46, 147, 0.42)) drop-shadow(0 14px 24px rgba(15, 23, 42, 0.34))'
 
 /**
  * Resuelve todos los recortes visibles del mural de forma secuencial (1 foto a la vez)
@@ -126,8 +128,9 @@ function useMonthlyWallAssets(photos: MonthlyYopePhotoItem[]) {
   return { assets, failedKeys }
 }
 
-const LONG_PRESS_DRAG_MS = 220
-const SCROLL_CANCEL_THRESHOLD_PX = 8
+const LONG_PRESS_DRAG_MS = 110
+const GESTURE_DECISION_PX = 6
+const VERTICAL_SCROLL_RATIO = 1.4
 const MOUSE_DRAG_THRESHOLD_PX = 6
 
 function getForegroundPositionStyle(
@@ -143,7 +146,7 @@ function getForegroundPositionStyle(
   const touchesBottom = Boolean(touchesEdges?.bottom)
   const touchesLeft = Boolean(touchesEdges?.left)
   const touchesRight = Boolean(touchesEdges?.right)
-  const dragScale = isDragging ? ' scale(1.05)' : ''
+  const dragScale = isDragging ? ' scale(1.06)' : ''
 
   // Si el usuario arrastró manualmente esta silueta, respetar exactamente su (cxPct, cyPct)
   if (!hasManualOffset) {
@@ -261,16 +264,33 @@ export function MonthlyYopeWall({
     }
   }
 
-  // En iOS Safari, cambiar CSS touch-action a mitad de un gesto no detiene el scroll;
-  // bloquear touchmove (non-passive) solo mientras el long-press está armado garantiza
-  // scroll vertical 100% libre en reposo y arrastre firme al sostener una silueta.
+  // En iOS Safari, bloquear touchmove (non-passive) cuando el drag está armado (o cuando
+  // el primer gesto es horizontal/diagonal) garantiza arrastre 0ms y scroll vertical libre.
   useEffect(() => {
     const stageEl = stageRef.current
     if (!stageEl) return
 
     const onTouchMove = (e: TouchEvent) => {
-      if (dragSessionRef.current?.dragArmed) {
+      const session = dragSessionRef.current
+      if (!session || session.scrollCancelled) return
+
+      if (session.dragArmed) {
         e.preventDefault()
+        return
+      }
+
+      const touch = e.touches[0]
+      if (!touch) return
+      const dx = touch.clientX - session.startX
+      const dy = touch.clientY - session.startY
+      if (Math.hypot(dx, dy) >= GESTURE_DECISION_PX) {
+        clearLongPressTimer()
+        if (Math.abs(dy) > Math.abs(dx) * VERTICAL_SCROLL_RATIO) {
+          session.scrollCancelled = true
+        } else {
+          session.dragArmed = true
+          e.preventDefault()
+        }
       }
     }
 
@@ -443,13 +463,23 @@ export function MonthlyYopeWall({
     const dyPx = e.clientY - session.startY
     const distPx = Math.hypot(dxPx, dyPx)
 
-    // Si el dedo se desplazó antes del long-press, el usuario quiere hacer scroll: ceder inmediatamente
+    // Decisión direccional instantánea: swipe vertical rápido cede al scroll;
+    // movimiento horizontal o diagonal arma el arrastre al instante (0ms).
     if (!session.dragArmed) {
-      if (distPx > SCROLL_CANCEL_THRESHOLD_PX) {
-        clearLongPressTimer()
-        session.scrollCancelled = true
+      if (distPx < GESTURE_DECISION_PX) {
+        return
       }
-      return
+      clearLongPressTimer()
+      if (Math.abs(dyPx) > Math.abs(dxPx) * VERTICAL_SCROLL_RATIO) {
+        session.scrollCancelled = true
+        return
+      }
+      session.dragArmed = true
+      try {
+        session.targetEl?.setPointerCapture(session.pointerId)
+      } catch {
+        // Ignorar
+      }
     }
 
     const moveThreshold = session.pointerType === 'mouse' ? MOUSE_DRAG_THRESHOLD_PX : 2
@@ -711,6 +741,7 @@ export function MonthlyYopeWall({
                   data-cutout-mode={asset ? asset.mode : 'loading'}
                   data-cutout-layer="foreground"
                   data-cutout-scale={placement.slot.scale}
+                  data-cutout-active={isDraggingThis ? 'true' : 'false'}
                   disabled={!canToggle}
                   onPointerDown={(e) => handleForegroundPointerDown(e, placement)}
                   onPointerMove={handleForegroundPointerMove}
@@ -725,7 +756,7 @@ export function MonthlyYopeWall({
                   }}
                   aria-label={
                     canToggle
-                      ? `Silueta ${photo.dateLabel} (mantén presionada para mover o toca para ver foto completa)`
+                      ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
                       : `Recuerdo ${photo.dateLabel}`
                   }
                   className={`absolute flex ${alignClass} select-none [-webkit-touch-callout:none] border-0 bg-transparent p-0 ${
@@ -756,8 +787,10 @@ export function MonthlyYopeWall({
                       loading="lazy"
                       decoding="async"
                       draggable={false}
-                      className="max-w-full max-h-full w-auto h-auto object-contain select-none"
-                      style={{ filter: SILHOUETTE_DEPTH_FILTER }}
+                      className="max-w-full max-h-full w-auto h-auto object-contain select-none transition-[filter] duration-150 ease-out"
+                      style={{
+                        filter: isDraggingThis ? SILHOUETTE_ACTIVE_FILTER : SILHOUETTE_DEPTH_FILTER,
+                      }}
                     />
                   )}
                 </button>
@@ -785,7 +818,7 @@ export function MonthlyYopeWall({
         <p className="text-center text-[10px] font-ui-soft text-[var(--brand-text-muted)]/75 px-2">
           {draggingMediaKey
             ? 'Suelta para fijar la silueta'
-            : 'Toca una foto para alternar · mantén presionada una silueta para moverla'}
+            : 'Arrastra las siluetas para moverlas · toca cualquier foto para alternar'}
         </p>
       )}
 
