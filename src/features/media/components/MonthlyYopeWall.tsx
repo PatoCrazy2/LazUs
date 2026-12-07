@@ -1,14 +1,4 @@
-import {
-  Camera,
-  Check,
-  ImageOff,
-  Lock,
-  Move,
-  RotateCcw,
-  Share2,
-  Shuffle,
-  Sparkles,
-} from 'lucide-react'
+import { Camera, ImageOff, Lock, RotateCcw, Share2, Shuffle, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
 import { ChromeButton } from '../../../components/ui'
@@ -132,6 +122,10 @@ function useMonthlyWallAssets(photos: MonthlyYopePhotoItem[]) {
   return { assets, failedKeys }
 }
 
+const LONG_PRESS_DRAG_MS = 220
+const SCROLL_CANCEL_THRESHOLD_PX = 8
+const MOUSE_DRAG_THRESHOLD_PX = 6
+
 function getForegroundPositionStyle(
   placement: PlannedYopePlacement,
   touchesEdges?: CutoutEdgeTouch | null,
@@ -145,7 +139,7 @@ function getForegroundPositionStyle(
   const touchesBottom = Boolean(touchesEdges?.bottom)
   const touchesLeft = Boolean(touchesEdges?.left)
   const touchesRight = Boolean(touchesEdges?.right)
-  const dragScale = isDragging ? ' scale(1.04)' : ''
+  const dragScale = isDragging ? ' scale(1.05)' : ''
 
   // Si el usuario arrastró manualmente esta silueta, respetar exactamente su (cxPct, cyPct)
   if (!hasManualOffset) {
@@ -228,20 +222,51 @@ export function MonthlyYopeWall({
   const [shuffleSeed, setShuffleSeed] = useState(0)
   const [modeOverrides, setModeOverrides] = useState<Record<string, 'silhouette' | 'full'>>({})
   const [positionOffsets, setPositionOffsets] = useState<Record<string, YopePositionOffset>>({})
-  const [isEditingLayout, setIsEditingLayout] = useState(false)
   const [draggingMediaKey, setDraggingMediaKey] = useState<string | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dragSessionRef = useRef<{
     mediaKey: string
     pointerId: number
+    pointerType: string
+    targetEl: HTMLButtonElement | null
     startX: number
     startY: number
     baseCxPct: number
     baseCyPct: number
     originDx: number
     originDy: number
+    dragArmed: boolean
     moved: boolean
+    scrollCancelled: boolean
   } | null>(null)
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+  }
+
+  // En iOS Safari, cambiar CSS touch-action a mitad de un gesto no detiene el scroll;
+  // bloquear touchmove (non-passive) solo mientras el long-press está armado garantiza
+  // scroll vertical 100% libre en reposo y arrastre firme al sostener una silueta.
+  useEffect(() => {
+    const stageEl = stageRef.current
+    if (!stageEl) return
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (dragSessionRef.current?.dragArmed) {
+        e.preventDefault()
+      }
+    }
+
+    stageEl.addEventListener('touchmove', onTouchMove, { passive: false })
+    return () => {
+      stageEl.removeEventListener('touchmove', onTouchMove)
+      clearLongPressTimer()
+    }
+  }, [])
 
   const { assets, failedKeys } = useMonthlyWallAssets(visiblePhotos)
   const stickerAngles = [-9, 6, -5, 8, -7]
@@ -270,7 +295,6 @@ export function MonthlyYopeWall({
   )
 
   const handleTogglePhotoMode = (mediaKey: string, currentMode: 'silhouette' | 'full') => {
-    if (!isEditingLayout) return
     const asset = assets[mediaKey]
     if (!asset?.hasSilhouette) return
     const nextMode: 'silhouette' | 'full' = currentMode === 'silhouette' ? 'full' : 'silhouette'
@@ -306,9 +330,10 @@ export function MonthlyYopeWall({
     e: React.PointerEvent<HTMLButtonElement>,
     placement: PlannedYopePlacement
   ) => {
-    if (!isEditingLayout) return
     // Solo botón primario en mouse (o cualquier toque)
     if (e.pointerType === 'mouse' && e.button !== 0) return
+
+    clearLongPressTimer()
 
     const existingOffset = positionOffsets[placement.mediaKey]
     const baseCxPct = placement.slot.cxPct - (existingOffset?.dxPct ?? 0)
@@ -332,31 +357,74 @@ export function MonthlyYopeWall({
       }
     }
 
+    const isMouse = e.pointerType === 'mouse'
+    const targetEl = e.currentTarget
+
     dragSessionRef.current = {
       mediaKey: placement.mediaKey,
       pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      targetEl,
       startX: e.clientX,
       startY: e.clientY,
       baseCxPct,
       baseCyPct,
       originDx,
       originDy,
+      dragArmed: isMouse,
       moved: false,
+      scrollCancelled: false,
     }
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId)
-    } catch {
-      // Ignorar en entornos sin soporte de setPointerCapture
+
+    if (isMouse) {
+      try {
+        targetEl.setPointerCapture(e.pointerId)
+      } catch {
+        // Ignorar en entornos sin soporte de setPointerCapture
+      }
+      return
     }
+
+    // En táctil (iOS/Android): armar arrastre tras long-press breve para nunca interferir con scroll vertical
+    longPressTimerRef.current = setTimeout(() => {
+      const session = dragSessionRef.current
+      if (!session || session.pointerId !== e.pointerId || session.scrollCancelled) return
+      session.dragArmed = true
+      setDraggingMediaKey(session.mediaKey)
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(10)
+        } catch {
+          // Ignorar si el navegador bloquea vibración
+        }
+      }
+      try {
+        session.targetEl?.setPointerCapture(session.pointerId)
+      } catch {
+        // Ignorar
+      }
+    }, LONG_PRESS_DRAG_MS)
   }
 
   const handleForegroundPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const session = dragSessionRef.current
-    if (!session || session.pointerId !== e.pointerId) return
+    if (!session || session.pointerId !== e.pointerId || session.scrollCancelled) return
 
     const dxPx = e.clientX - session.startX
     const dyPx = e.clientY - session.startY
-    if (!session.moved && Math.hypot(dxPx, dyPx) < 6) {
+    const distPx = Math.hypot(dxPx, dyPx)
+
+    // Si el dedo se desplazó antes del long-press, el usuario quiere hacer scroll: ceder inmediatamente
+    if (!session.dragArmed) {
+      if (distPx > SCROLL_CANCEL_THRESHOLD_PX) {
+        clearLongPressTimer()
+        session.scrollCancelled = true
+      }
+      return
+    }
+
+    const moveThreshold = session.pointerType === 'mouse' ? MOUSE_DRAG_THRESHOLD_PX : 2
+    if (!session.moved && distPx < moveThreshold) {
       return
     }
 
@@ -389,6 +457,8 @@ export function MonthlyYopeWall({
     const session = dragSessionRef.current
     if (!session || session.pointerId !== e.pointerId) return
 
+    clearLongPressTimer()
+
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId)
@@ -397,12 +467,13 @@ export function MonthlyYopeWall({
       // Ignorar
     }
 
-    const wasDragged = session.moved
+    const wasDragged = session.moved || (session.pointerType !== 'mouse' && session.dragArmed)
+    const wasScroll = session.scrollCancelled
     dragSessionRef.current = null
     setDraggingMediaKey(null)
 
-    // Nunca disparar toggle ante pointercancel (ej. gesto del sistema / interrupción en iOS Safari)
-    if (!cancelled && !wasDragged) {
+    // Nunca disparar toggle ante pointercancel, scroll o arrastre previo
+    if (!cancelled && !wasDragged && !wasScroll) {
       handleTogglePhotoMode(mediaKey, 'silhouette')
     }
   }
@@ -441,7 +512,6 @@ export function MonthlyYopeWall({
     <article
       data-yope-wall="true"
       data-yope-state={isUnlocked ? 'unlocked' : 'in-progress'}
-      data-yope-editing={isEditingLayout ? 'true' : 'false'}
       className="w-full space-y-3 py-1"
     >
       {/* Cabecera despejada (título + sello/estado) para respirar en 360–375px */}
@@ -465,62 +535,32 @@ export function MonthlyYopeWall({
         </div>
       </div>
 
-      {/* Barra compacta de herramientas del mural (evita saturar la cabecera y desbloquea edición táctil bajo demanda) */}
+      {/* Acciones discretas del mural separadas del título para no apretar 360–375px */}
       {visiblePhotos.length >= 2 && (
-        <div className="flex items-center justify-between gap-2 px-1">
-          <button
-            type="button"
-            aria-pressed={isEditingLayout}
-            onClick={() => setIsEditingLayout((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-full text-[11px] font-ui-soft font-semibold border transition-all active:scale-95 cursor-pointer ${
-              isEditingLayout
-                ? 'bg-[var(--brand-magenta)] text-white border-[var(--brand-magenta)] shadow-sm'
-                : 'bg-white/70 hover:bg-white/90 text-[var(--brand-text)] border-white/85 shadow-2xs'
-            }`}
-          >
-            {isEditingLayout ? (
-              <>
-                <Check className="w-3.5 h-3.5" />
-                <span>Listo</span>
-              </>
-            ) : (
-              <>
-                <Move className="w-3 h-3 text-[var(--brand-magenta)]" />
-                <span>Editar mural</span>
-              </>
-            )}
-          </button>
-
-          <div className="flex items-center gap-1.5">
-            {hasManualEdits && (
-              <button
-                type="button"
-                onClick={handleResetManualEdits}
-                className="inline-flex items-center justify-center min-h-[32px] min-w-[32px] px-2 py-1 rounded-full border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text-muted)] shadow-2xs transition-all active:scale-95 cursor-pointer"
-                title="Restablecer posiciones y recortes"
-                aria-label="Restablecer posiciones y recortes"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            )}
-
+        <div className="flex items-center justify-end gap-1.5 px-1">
+          {hasManualEdits && (
             <button
               type="button"
-              onClick={handleShuffle}
-              className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-full text-[11px] font-ui-soft font-semibold border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text)] shadow-2xs transition-all active:scale-95 cursor-pointer"
-              title="Reordenar composición del mural"
+              onClick={handleResetManualEdits}
+              className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-ui-soft font-medium border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text-muted)] shadow-2xs transition-all active:scale-95 cursor-pointer"
+              title="Restablecer posiciones y recortes"
+              aria-label="Restablecer posiciones y recortes"
             >
-              <Shuffle className="w-3 h-3 text-[var(--brand-magenta)]" />
-              <span>Reordenar</span>
+              <RotateCcw className="w-3 h-3" />
+              <span>Restablecer</span>
             </button>
-          </div>
-        </div>
-      )}
+          )}
 
-      {isEditingLayout && visiblePhotos.length >= 2 && (
-        <p className="text-center text-[11px] font-ui-soft font-medium text-[var(--brand-magenta)]/90 px-2">
-          Arrastra siluetas para moverlas · toca cualquier foto para alternar silueta o completa
-        </p>
+          <button
+            type="button"
+            onClick={handleShuffle}
+            className="inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 rounded-full text-[11px] font-ui-soft font-semibold border border-white/85 bg-white/70 hover:bg-white/90 text-[var(--brand-text)] shadow-2xs transition-all active:scale-95 cursor-pointer"
+            title="Reordenar composición del mural"
+          >
+            <Shuffle className="w-3 h-3 text-[var(--brand-magenta)]" />
+            <span>Reordenar</span>
+          </button>
+        </div>
       )}
 
       {/* Aviso sutil durante el mes mientras el mural crece foto a foto */}
@@ -549,11 +589,7 @@ export function MonthlyYopeWall({
       {/* Lienzo Mural Yope edge-to-edge alineado al px-5 del main (2 capas: tapiz 100% + siluetas encima) */}
       <div
         ref={stageRef}
-        className={`relative -mx-5 overflow-hidden ${stageSizeClass} flex items-center justify-center transition-shadow duration-200 ${
-          isEditingLayout
-            ? 'ring-2 ring-[var(--brand-magenta)]/45 ring-inset'
-            : 'touch-pan-y'
-        }`}
+        className={`relative -mx-5 overflow-hidden ${stageSizeClass} flex items-center justify-center touch-pan-y`}
       >
         {visiblePhotos.length === 0 ? (
           <div className="mx-6 w-full max-w-xs rounded-[28px] border border-white/80 bg-white/45 backdrop-blur-md px-5 py-7 text-center space-y-2 shadow-xs">
@@ -578,7 +614,6 @@ export function MonthlyYopeWall({
               const canToggle = Boolean(asset?.hasSilhouette)
 
               if (isBackdrop) {
-                const interactiveBackdrop = isEditingLayout && canToggle
                 return (
                   <button
                     key={placement.id}
@@ -587,15 +622,16 @@ export function MonthlyYopeWall({
                     data-cutout-mode="full"
                     data-cutout-layer="backdrop"
                     data-cutout-scale={placement.slot.scale}
-                    disabled={!interactiveBackdrop}
+                    disabled={!canToggle}
                     onClick={() => handleTogglePhotoMode(placement.mediaKey, 'full')}
+                    onContextMenu={(e) => e.preventDefault()}
                     aria-label={
-                      interactiveBackdrop
+                      canToggle
                         ? `Recuerdo ${photo.dateLabel} (toca para cambiar a silueta)`
                         : `Recuerdo ${photo.dateLabel}`
                     }
-                    className={`absolute flex items-center justify-center select-none border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
-                      interactiveBackdrop ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
+                    className={`absolute flex items-center justify-center select-none touch-pan-y [-webkit-touch-callout:none] border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
+                      canToggle ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
                     }`}
                     style={{
                       left: `${placement.slot.cxPct}%`,
@@ -638,7 +674,6 @@ export function MonthlyYopeWall({
                 isDraggingThis
               )
 
-              const interactiveForeground = isEditingLayout && canToggle
               return (
                 <button
                   key={placement.id}
@@ -647,27 +682,28 @@ export function MonthlyYopeWall({
                   data-cutout-mode={asset ? asset.mode : 'loading'}
                   data-cutout-layer="foreground"
                   data-cutout-scale={placement.slot.scale}
-                  disabled={!interactiveForeground}
+                  disabled={!canToggle}
                   onPointerDown={(e) => handleForegroundPointerDown(e, placement)}
                   onPointerMove={handleForegroundPointerMove}
                   onPointerUp={(e) => handleForegroundPointerEnd(e, placement.mediaKey, false)}
                   onPointerCancel={(e) => handleForegroundPointerEnd(e, placement.mediaKey, true)}
+                  onContextMenu={(e) => e.preventDefault()}
                   onKeyDown={(e) => {
-                    if (interactiveForeground && (e.key === 'Enter' || e.key === ' ')) {
+                    if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
                       handleTogglePhotoMode(placement.mediaKey, 'silhouette')
                     }
                   }}
                   aria-label={
-                    interactiveForeground
-                      ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
+                    canToggle
+                      ? `Silueta ${photo.dateLabel} (mantén presionada para mover o toca para ver foto completa)`
                       : `Recuerdo ${photo.dateLabel}`
                   }
-                  className={`absolute flex ${alignClass} select-none border-0 bg-transparent p-0 ${
+                  className={`absolute flex ${alignClass} select-none [-webkit-touch-callout:none] border-0 bg-transparent p-0 ${
                     isDraggingThis
                       ? 'touch-none cursor-grabbing'
-                      : interactiveForeground
-                        ? 'touch-none cursor-grab transition-transform duration-300 ease-out'
+                      : canToggle
+                        ? 'touch-pan-y cursor-grab transition-transform duration-300 ease-out'
                         : 'touch-pan-y pointer-events-none'
                   }`}
                   style={{
@@ -715,6 +751,14 @@ export function MonthlyYopeWall({
           </>
         )}
       </div>
+
+      {visiblePhotos.length >= 2 && (
+        <p className="text-center text-[10px] font-ui-soft text-[var(--brand-text-muted)]/75 px-2">
+          {draggingMediaKey
+            ? 'Suelta para fijar la silueta'
+            : 'Toca una foto para alternar · mantén presionada una silueta para moverla'}
+        </p>
+      )}
 
       {/* Stickers de categorías + botón Descargar / Compartir PNG 9:16 (solo desbloqueado) */}
       {isUnlocked && (
