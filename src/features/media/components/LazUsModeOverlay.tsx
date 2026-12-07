@@ -68,6 +68,11 @@ export function LazUsModeOverlayContent({
   const [isBgPainted, setIsBgPainted] = useState<boolean>(() => !useLiquidPaint)
   const [isClosing, setIsClosing] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
   const onboardingTitle = isUnlockedHint ? 'Comparte tu mes' : 'Explora tu mes'
   const onboardingCta = isUnlockedHint ? 'Ver y compartir' : 'Explorar mural'
 
@@ -81,14 +86,25 @@ export function LazUsModeOverlayContent({
   const handleRequestClose = useCallback(() => {
     if (isClosing) return
     if (shouldReduceMotion || !hasOnboarded) {
-      onClose()
+      onCloseRef.current()
       return
     }
     setIsClosing(true)
     closeTimerRef.current = setTimeout(() => {
-      onClose()
+      closeTimerRef.current = null
+      onCloseRef.current()
     }, CLOSE_SUCTION_TOTAL_MS)
-  }, [isClosing, shouldReduceMotion, hasOnboarded, onClose])
+  }, [isClosing, shouldReduceMotion, hasOnboarded])
+
+  // Limpiar timer únicamente al desmontar el componente (nunca al cambiar isClosing)
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -99,9 +115,6 @@ export function LazUsModeOverlayContent({
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
-      if (closeTimerRef.current !== null) {
-        clearTimeout(closeTimerRef.current)
-      }
     }
   }, [handleRequestClose])
 
@@ -109,33 +122,12 @@ export function LazUsModeOverlayContent({
     !shouldReduceMotion && ((useLiquidPaint && !isBgPainted) || isClosing)
 
   return (
-    <motion.div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Modo LazUs"
-      data-lazus-mode="true"
-      data-lazus-painted={isBgPainted ? 'true' : 'false'}
-      data-lazus-closing={isClosing ? 'true' : 'false'}
-      style={shouldApplyBlobClip ? { clipPath: `url(#${clipId})` } : undefined}
-      initial={
-        useLiquidPaint || shouldReduceMotion
-          ? false
-          : { opacity: 0, scale: 0.985 }
-      }
-      animate={{ opacity: 1, scale: 1 }}
-      exit={
-        isClosing || shouldReduceMotion
-          ? { opacity: 0, transition: { duration: 0.08 } }
-          : { opacity: 0, scale: 0.96, transition: { duration: 0.22, ease: 'easeInOut' } }
-      }
-      transition={{ duration: shouldReduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
-      className="fixed inset-0 z-50 h-[100dvh] w-full overflow-hidden bg-[#07080D] text-white"
-    >
-      {/* Máscara SVG líquida irregular (sin bordes circulares rígidos) */}
+    <div className="fixed inset-0 z-50 h-[100dvh] w-full">
+      {/* Máscara SVG líquida irregular fuera del div recortado para evitar auto-referencia en Safari/Chrome */}
       {!shouldReduceMotion && (
         <svg
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 h-0 w-0 overflow-visible"
+          className="pointer-events-none fixed left-0 top-0 h-0 w-0 overflow-hidden"
         >
           <defs>
             <clipPath id={clipId} clipPathUnits="userSpaceOnUse">
@@ -176,8 +168,30 @@ export function LazUsModeOverlayContent({
         </svg>
       )}
 
-      {/* Mismo shader WebGL de seda líquida (sincronizado con SILK_EPOCH_MS) en tonos negros exclusivos del Modo LazUs */}
-      <LiquidSilkBackground standalone obsidianMode />
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Modo LazUs"
+        data-lazus-mode="true"
+        data-lazus-painted={isBgPainted ? 'true' : 'false'}
+        data-lazus-closing={isClosing ? 'true' : 'false'}
+        style={shouldApplyBlobClip ? { clipPath: `url(#${clipId})` } : undefined}
+        initial={
+          useLiquidPaint || shouldReduceMotion
+            ? false
+            : { opacity: 0, scale: 0.985 }
+        }
+        animate={{ opacity: 1, scale: 1 }}
+        exit={
+          isClosing || shouldReduceMotion
+            ? { opacity: 0, transition: { duration: 0.08 } }
+            : { opacity: 0, scale: 0.96, transition: { duration: 0.22, ease: 'easeInOut' } }
+        }
+        transition={{ duration: shouldReduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+        className="fixed inset-0 z-50 h-[100dvh] w-full overflow-hidden bg-[#07080D] text-white"
+      >
+        {/* Mismo shader WebGL de seda líquida (sincronizado con SILK_EPOCH_MS) en tonos negros exclusivos del Modo LazUs */}
+        <LiquidSilkBackground standalone obsidianMode />
 
       <div className="relative z-10 h-full w-full">
         <AnimatePresence mode="wait" initial={false}>
@@ -275,6 +289,7 @@ export function LazUsModeOverlayContent({
         </AnimatePresence>
       </div>
     </motion.div>
+    </div>
   )
 }
 

@@ -257,6 +257,8 @@ export function MonthlyYopeWall({
   isFullScreen = false,
   onCloseFullScreen,
   revealReady = true,
+  isClosing = false,
+  suctionTarget = null,
   isExporting = false,
   onExportPng,
 }: MonthlyYopeWallProps) {
@@ -670,6 +672,61 @@ export function MonthlyYopeWall({
     return map
   }, [placements])
 
+  // Vector y orden de succión foto por foto hacia la posición exacta del botón LazUs al cerrar
+  const suctionById = useMemo(() => {
+    const map = new Map<string, { x: number; y: number; delay: number; spin: number }>()
+    if (!isClosing || shouldReduceMotion) return map
+
+    const stageRect = stageRef.current?.getBoundingClientRect()
+    const stageLeft = stageRect?.left ?? 0
+    const stageTop = stageRect?.top ?? 0
+    const stageW =
+      stageRect && stageRect.width > 0
+        ? stageRect.width
+        : typeof window !== 'undefined'
+          ? window.innerWidth
+          : 390
+    const stageH =
+      stageRect && stageRect.height > 0
+        ? stageRect.height
+        : typeof window !== 'undefined'
+          ? window.innerHeight
+          : 844
+
+    const targetX = suctionTarget?.x ?? stageLeft + stageW - 44
+    const targetY = suctionTarget?.y ?? stageTop + 38
+
+    const entries = placements.map((p) => {
+      const tileX = stageLeft + (p.slot.cxPct / 100) * stageW
+      const tileY = stageTop + (p.slot.cyPct / 100) * stageH
+      const worldDx = targetX - tileX
+      const worldDy = targetY - tileY
+      const dist = Math.hypot(worldDx, worldDy)
+      const rad = (-p.slot.angleDeg * Math.PI) / 180
+      const cos = Math.cos(rad)
+      const sin = Math.sin(rad)
+      return {
+        id: p.id,
+        dist,
+        x: worldDx * cos - worldDy * sin,
+        y: worldDx * sin + worldDy * cos,
+      }
+    })
+
+    // Las fotos más cercanas al botón entran primero y arrastran a las demás casi una por una
+    entries.sort((a, b) => a.dist - b.dist)
+    entries.forEach((entry, idx) => {
+      map.set(entry.id, {
+        x: entry.x,
+        y: entry.y,
+        delay: idx * 0.032,
+        spin: idx % 2 === 0 ? 18 : -18,
+      })
+    })
+
+    return map
+  }, [isClosing, shouldReduceMotion, placements, suctionTarget])
+
   // Estilos Liquid Glass adaptados a Seda Obsidiana (full-screen) vs superficie clara
   const hudPillClass = isFullScreen
     ? 'border-white/22 bg-white/12 hover:bg-white/20 text-white backdrop-blur-xl shadow-[0_8px_24px_rgba(0,0,0,0.38)]'
@@ -741,6 +798,7 @@ export function MonthlyYopeWall({
 
                 if (isBackdrop) {
                   const enterDelay = revealDelayById.get(placement.id) ?? 0
+                  const suction = suctionById.get(placement.id)
 
                   return (
                     <button
@@ -772,17 +830,33 @@ export function MonthlyYopeWall({
                     >
                       <motion.div
                         className="w-full h-full flex items-center justify-center"
-                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.9, y: 28 }}
+                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.9, x: 0, y: 28 }}
                         animate={
-                          revealReady
-                            ? { opacity: 1, scale: 1, y: 0 }
-                            : { opacity: 0, scale: 0.9, y: 28 }
+                          isClosing && suction
+                            ? {
+                                opacity: 0,
+                                scale: 0.05,
+                                x: suction.x,
+                                y: suction.y,
+                                rotate: suction.spin,
+                              }
+                            : revealReady
+                              ? { opacity: 1, scale: 1, x: 0, y: 0, rotate: 0 }
+                              : { opacity: 0, scale: 0.9, x: 0, y: 28, rotate: 0 }
                         }
-                        transition={{
-                          duration: shouldReduceMotion ? 0 : 0.56,
-                          delay: shouldReduceMotion ? 0 : enterDelay,
-                          ease: [0.22, 1, 0.36, 1],
-                        }}
+                        transition={
+                          isClosing && suction
+                            ? {
+                                duration: 0.34,
+                                delay: suction.delay,
+                                ease: [0.55, 0, 1, 0.45],
+                              }
+                            : {
+                                duration: shouldReduceMotion ? 0 : 0.56,
+                                delay: shouldReduceMotion ? 0 : enterDelay,
+                                ease: [0.22, 1, 0.36, 1],
+                              }
+                        }
                       >
                         {!asset && !failed ? (
                           <div
@@ -815,6 +889,7 @@ export function MonthlyYopeWall({
                 }
 
                 const fgEnterDelay = revealDelayById.get(placement.id) ?? 0
+                const fgSuction = suctionById.get(placement.id)
 
                 const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
                 const isDraggingThis = draggingMediaKey === placement.mediaKey
@@ -865,22 +940,36 @@ export function MonthlyYopeWall({
                   >
                     <motion.div
                       className={`w-full h-full flex ${alignClass}`}
-                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.88, y: -18 }}
+                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.88, x: 0, y: -18 }}
                       animate={
-                        revealReady
-                          ? { opacity: 1, scale: 1, y: 0 }
-                          : { opacity: 0, scale: 0.88, y: -18 }
+                        isClosing && fgSuction
+                          ? {
+                              opacity: 0,
+                              scale: 0.05,
+                              x: fgSuction.x,
+                              y: fgSuction.y,
+                              rotate: fgSuction.spin,
+                            }
+                          : revealReady
+                            ? { opacity: 1, scale: 1, x: 0, y: 0, rotate: 0 }
+                            : { opacity: 0, scale: 0.88, x: 0, y: -18, rotate: 0 }
                       }
                       transition={
-                        shouldReduceMotion
-                          ? { duration: 0 }
-                          : {
-                              type: 'spring',
-                              stiffness: 205,
-                              damping: 24,
-                              mass: 0.9,
-                              delay: fgEnterDelay,
+                        isClosing && fgSuction
+                          ? {
+                              duration: 0.34,
+                              delay: fgSuction.delay,
+                              ease: [0.55, 0, 1, 0.45],
                             }
+                          : shouldReduceMotion
+                            ? { duration: 0 }
+                            : {
+                                type: 'spring',
+                                stiffness: 205,
+                                damping: 24,
+                                mass: 0.9,
+                                delay: fgEnterDelay,
+                              }
                       }
                     >
                       {!asset && !failed ? (
@@ -937,8 +1026,12 @@ export function MonthlyYopeWall({
         <div
           ref={hudRef}
           data-yope-hud="true"
-          className={`pointer-events-none absolute inset-x-3.5 z-40 flex items-start justify-between gap-2 transition-opacity duration-300 ${
-            revealReady ? 'opacity-100' : 'opacity-0'
+          className={`pointer-events-none absolute inset-x-3.5 z-40 flex items-start justify-between gap-2 transition-opacity ${
+            isClosing
+              ? 'opacity-0 duration-150'
+              : revealReady
+                ? 'opacity-100 duration-300'
+                : 'opacity-0 duration-300'
           } ${
             isFullScreen ? 'top-[calc(0.75rem+env(safe-area-inset-top,0px))]' : 'top-3'
           }`}
@@ -1166,8 +1259,12 @@ export function MonthlyYopeWall({
               void onExportPng({ shuffleSeed, modeOverrides, positionOffsets })
             }
             aria-label="Descargar / Compartir PNG 9:16"
-            className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all duration-300 active:scale-95 disabled:opacity-70 cursor-pointer ${
-              revealReady ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+            className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all active:scale-95 disabled:opacity-70 cursor-pointer ${
+              isClosing
+                ? 'opacity-0 translate-y-2 pointer-events-none duration-150'
+                : revealReady
+                  ? 'opacity-100 translate-y-0 duration-300'
+                  : 'opacity-0 translate-y-2 pointer-events-none duration-300'
             } ${
               isFullScreen
                 ? 'bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] border-white/28 bg-white/16 hover:bg-white/24 text-white backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.45)]'
