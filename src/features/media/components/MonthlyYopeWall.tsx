@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'framer-motion'
 import {
   Camera,
   Check,
@@ -8,6 +9,7 @@ import {
   RotateCcw,
   Share2,
   Shuffle,
+  X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
@@ -23,7 +25,6 @@ import {
   type PlannedYopePlacement,
   type YopePositionOffset,
 } from '../utils/yope-layout'
-import { ChromeHeartDieCutBadge } from './AlbumScrapbookBoard'
 
 export interface MonthlyYopePhotoItem {
   id: string
@@ -251,9 +252,13 @@ export function MonthlyYopeWall({
   lockInfo = null,
   monthOptions = [],
   onSelectMonth,
+  isFullScreen = false,
+  onCloseFullScreen,
+  revealReady = true,
   isExporting = false,
   onExportPng,
 }: MonthlyYopeWallProps) {
+  const shouldReduceMotion = useReducedMotion()
   const storageKey = monthKey ?? `${stampTop}-${stampBottom}`
   const [initialPrefs] = useState<MonthlyWallLayoutPrefs | undefined>(() =>
     monthlyWallSessionPrefs.get(storageKey)
@@ -592,8 +597,9 @@ export function MonthlyYopeWall({
     }
   }
 
-  const stageSizeClass =
-    visiblePhotos.length === 0
+  const stageSizeClass = isFullScreen
+    ? 'h-full w-full'
+    : visiblePhotos.length === 0
       ? 'min-h-[300px] w-[calc(100%+2.5rem)]'
       : visiblePhotos.length <= 3
         ? 'min-h-[420px] sm:min-h-[480px] w-[calc(100%+2.5rem)]'
@@ -630,29 +636,65 @@ export function MonthlyYopeWall({
       : `Faltan ${lockInfo.days_remaining}d`
     : 'En progreso'
 
+  const backdropCount = placements.filter((p) => p.renderMode === 'full').length
+  let backdropOrder = 0
+  let foregroundOrder = 0
+
+  // Estilos Liquid Glass adaptados a Seda Obsidiana (full-screen) vs superficie clara
+  const hudPillClass = isFullScreen
+    ? 'border-white/22 bg-white/12 hover:bg-white/20 text-white backdrop-blur-xl shadow-[0_8px_24px_rgba(0,0,0,0.38)]'
+    : 'border-white/85 bg-white/78 hover:bg-white/92 text-[var(--brand-text)] backdrop-blur-md shadow-sm'
+  const hudStaticPillClass = isFullScreen
+    ? 'border-white/22 bg-white/12 text-white backdrop-blur-xl shadow-[0_8px_24px_rgba(0,0,0,0.38)]'
+    : 'border-white/85 bg-white/78 text-[var(--brand-text)] backdrop-blur-md shadow-sm'
+  const hudPopoverClass = isFullScreen
+    ? 'border-white/20 bg-[#0E1018]/92 text-white backdrop-blur-2xl shadow-[0_20px_50px_rgba(0,0,0,0.65)]'
+    : 'border-white/90 bg-white/92 text-[var(--brand-text)] backdrop-blur-xl shadow-lg'
+
   return (
     <article
       data-yope-wall="true"
       data-yope-state={isUnlocked ? 'unlocked' : 'in-progress'}
+      data-yope-fullscreen={isFullScreen ? 'true' : 'false'}
       aria-label={`${monthTitle} · ${subtitle}`}
-      className="w-full"
+      className={isFullScreen ? 'w-full h-full' : 'w-full'}
     >
       {/* Contenedor Canvas-First edge-to-edge: lienzo con overflow-hidden + HUD flotante encima */}
-      <div className={`relative -mx-5 ${stageSizeClass}`}>
+      <div className={isFullScreen ? `relative ${stageSizeClass}` : `relative -mx-5 ${stageSizeClass}`}>
         {/* Lienzo Mural Yope (2 capas: tapiz 100% + siluetas encima) */}
         <div
           ref={stageRef}
           className="relative w-full h-full overflow-hidden flex items-center justify-center touch-pan-y"
         >
           {visiblePhotos.length === 0 ? (
-            <div className="mx-6 w-full max-w-xs rounded-[28px] border border-white/80 bg-white/45 backdrop-blur-md px-5 py-7 text-center space-y-2 shadow-xs">
-              <div className="mx-auto w-11 h-11 rounded-full bg-[var(--brand-blush)]/85 border border-white flex items-center justify-center text-[var(--brand-magenta)] shadow-2xs">
+            <div
+              className={`mx-6 w-full max-w-xs rounded-[28px] border px-5 py-7 text-center space-y-2 ${
+                isFullScreen
+                  ? 'border-white/18 bg-white/[0.08] backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.45)]'
+                  : 'border-white/80 bg-white/45 backdrop-blur-md shadow-xs'
+              }`}
+            >
+              <div
+                className={`mx-auto w-11 h-11 rounded-full border flex items-center justify-center shadow-2xs ${
+                  isFullScreen
+                    ? 'bg-white/12 border-white/20 text-[var(--brand-pink)]'
+                    : 'bg-[var(--brand-blush)]/85 border-white text-[var(--brand-magenta)]'
+                }`}
+              >
                 <Camera className="w-5 h-5" />
               </div>
-              <p className="font-brand-tagline text-xs font-bold text-[var(--brand-text)]">
+              <p
+                className={`font-brand-tagline text-xs font-bold ${
+                  isFullScreen ? 'text-white' : 'text-[var(--brand-text)]'
+                }`}
+              >
                 Tu mural se arma foto a foto
               </p>
-              <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
+              <p
+                className={`text-[11px] font-ui-soft ${
+                  isFullScreen ? 'text-white/75' : 'text-[var(--brand-text-muted)]/85'
+                }`}
+              >
                 Cada reto con foto revelado aparecerá aquí recortado como sticker hasta llenar el
                 mes.
               </p>
@@ -668,6 +710,9 @@ export function MonthlyYopeWall({
                 const canToggle = Boolean(asset?.hasSilhouette)
 
                 if (isBackdrop) {
+                  const enterDelay = backdropOrder * 0.05
+                  backdropOrder += 1
+
                   return (
                     <button
                       key={placement.id}
@@ -696,28 +741,52 @@ export function MonthlyYopeWall({
                         transform: `translate(-50%, -50%) rotate(${placement.slot.angleDeg}deg)`,
                       }}
                     >
-                      {!asset && !failed ? (
-                        <div
-                          aria-label="Preparando foto"
-                          className="w-full h-full bg-white/35 backdrop-blur-xs animate-pulse"
-                        />
-                      ) : failed || !asset ? (
-                        <div className="w-full h-full bg-white/50 flex items-center justify-center text-slate-400">
-                          <ImageOff className="w-5 h-5" />
-                        </div>
-                      ) : (
-                        <img
-                          src={asset.fullUrl}
-                          alt={`Recuerdo ${photo.dateLabel}`}
-                          loading="lazy"
-                          decoding="async"
-                          draggable={false}
-                          className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)]"
-                        />
-                      )}
+                      <motion.div
+                        className="w-full h-full flex items-center justify-center"
+                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.92 }}
+                        animate={
+                          revealReady
+                            ? { opacity: 1, scale: 1 }
+                            : { opacity: 0, scale: 0.92 }
+                        }
+                        transition={{
+                          duration: shouldReduceMotion ? 0 : 0.34,
+                          delay: shouldReduceMotion ? 0 : enterDelay,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                      >
+                        {!asset && !failed ? (
+                          <div
+                            aria-label="Preparando foto"
+                            className={`w-full h-full backdrop-blur-xs animate-pulse ${
+                              isFullScreen ? 'bg-white/10' : 'bg-white/35'
+                            }`}
+                          />
+                        ) : failed || !asset ? (
+                          <div
+                            className={`w-full h-full flex items-center justify-center ${
+                              isFullScreen ? 'bg-white/10 text-white/40' : 'bg-white/50 text-slate-400'
+                            }`}
+                          >
+                            <ImageOff className="w-5 h-5" />
+                          </div>
+                        ) : (
+                          <img
+                            src={asset.fullUrl}
+                            alt={`Recuerdo ${photo.dateLabel}`}
+                            loading="lazy"
+                            decoding="async"
+                            draggable={false}
+                            className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)]"
+                          />
+                        )}
+                      </motion.div>
                     </button>
                   )
                 }
+
+                const fgEnterDelay = backdropCount * 0.05 + 0.08 + foregroundOrder * 0.07
+                foregroundOrder += 1
 
                 const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
                 const isDraggingThis = draggingMediaKey === placement.mediaKey
@@ -766,30 +835,61 @@ export function MonthlyYopeWall({
                       zIndex: isDraggingThis ? 38 : containerStyle.zIndex,
                     }}
                   >
-                    {!asset && !failed ? (
-                      <div
-                        aria-label="Preparando recorte"
-                        className="w-[70%] h-[74%] rounded-2xl bg-white/35 border border-white/60 backdrop-blur-xs animate-pulse shadow-sm"
-                      />
-                    ) : failed || !asset ? (
-                      <div className="w-12 h-12 rounded-full bg-white/75 border border-white flex items-center justify-center text-slate-400 shadow-xs">
-                        <ImageOff className="w-4 h-4" />
-                      </div>
-                    ) : (
-                      <img
-                        src={asset.cutoutUrl}
-                        alt={`Recuerdo ${photo.dateLabel}`}
-                        loading="lazy"
-                        decoding="async"
-                        draggable={false}
-                        className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter] duration-150 ease-out`}
-                        style={{
-                          filter: isDraggingThis
-                            ? SILHOUETTE_ACTIVE_FILTER
-                            : SILHOUETTE_DEPTH_FILTER,
-                        }}
-                      />
-                    )}
+                    <motion.div
+                      className={`w-full h-full flex ${alignClass}`}
+                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.84, y: 16 }}
+                      animate={
+                        revealReady
+                          ? { opacity: 1, scale: 1, y: 0 }
+                          : { opacity: 0, scale: 0.84, y: 16 }
+                      }
+                      transition={
+                        shouldReduceMotion
+                          ? { duration: 0 }
+                          : {
+                              type: 'spring',
+                              stiffness: 320,
+                              damping: 24,
+                              mass: 0.7,
+                              delay: fgEnterDelay,
+                            }
+                      }
+                    >
+                      {!asset && !failed ? (
+                        <div
+                          aria-label="Preparando recorte"
+                          className={`w-[70%] h-[74%] rounded-2xl border backdrop-blur-xs animate-pulse shadow-sm ${
+                            isFullScreen
+                              ? 'bg-white/10 border-white/15'
+                              : 'bg-white/35 border-white/60'
+                          }`}
+                        />
+                      ) : failed || !asset ? (
+                        <div
+                          className={`w-12 h-12 rounded-full border flex items-center justify-center shadow-xs ${
+                            isFullScreen
+                              ? 'bg-white/12 border-white/20 text-white/50'
+                              : 'bg-white/75 border-white text-slate-400'
+                          }`}
+                        >
+                          <ImageOff className="w-4 h-4" />
+                        </div>
+                      ) : (
+                        <img
+                          src={asset.cutoutUrl}
+                          alt={`Recuerdo ${photo.dateLabel}`}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                          className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter] duration-150 ease-out`}
+                          style={{
+                            filter: isDraggingThis
+                              ? SILHOUETTE_ACTIVE_FILTER
+                              : SILHOUETTE_DEPTH_FILTER,
+                          }}
+                        />
+                      )}
+                    </motion.div>
                   </button>
                 )
               })}
@@ -797,17 +897,21 @@ export function MonthlyYopeWall({
               {/* Degradado superior sutil para legibilidad del HUD sobre cualquier foto */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-20 z-30 bg-gradient-to-b from-slate-950/28 via-slate-950/8 to-transparent"
+                className={`pointer-events-none absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-slate-950/45 via-slate-950/15 to-transparent ${
+                  isFullScreen ? 'h-28' : 'h-20'
+                }`}
               />
             </>
           )}
         </div>
 
-        {/* HUD flotante superior Liquid Crystal (mes + estado compacto a la izq, iconos de edición a la der) */}
+        {/* HUD flotante superior Liquid Glass (mes + estado a la izq; acciones + X a la der) */}
         <div
           ref={hudRef}
           data-yope-hud="true"
-          className="pointer-events-none absolute inset-x-3 top-3 z-40 flex items-start justify-between gap-2"
+          className={`pointer-events-none absolute inset-x-3.5 z-40 flex items-start justify-between gap-2 ${
+            isFullScreen ? 'top-[calc(0.75rem+env(safe-area-inset-top,0px))]' : 'top-3'
+          }`}
         >
           {/* Izquierda: Pill de mes (con dropdown si hay >1 mes) + badge compacto de progreso */}
           <div className="pointer-events-auto relative flex items-center gap-1.5 min-w-0">
@@ -821,19 +925,19 @@ export function MonthlyYopeWall({
                 aria-haspopup="listbox"
                 aria-expanded={isMonthMenuOpen}
                 aria-label={`Cambiar mes del mural (${monthTitle})`}
-                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 rounded-full border border-white/85 bg-white/78 hover:bg-white/92 backdrop-blur-md text-[11px] font-brand-tagline font-bold tracking-[0.01em] text-[var(--brand-text)] shadow-sm transition-all active:scale-95 cursor-pointer"
+                className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full border text-[11px] font-brand-tagline font-bold tracking-[0.01em] transition-all active:scale-95 cursor-pointer ${hudPillClass}`}
               >
                 <span>{activeShortMonth}</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-[var(--brand-magenta)] transition-transform duration-150 ${
-                    isMonthMenuOpen ? 'rotate-180' : ''
-                  }`}
+                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                    isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                  } ${isMonthMenuOpen ? 'rotate-180' : ''}`}
                 />
               </button>
             ) : (
               <span
                 title={subtitle}
-                className="inline-flex items-center min-h-[34px] px-3 py-1 rounded-full border border-white/85 bg-white/78 backdrop-blur-md text-[11px] font-brand-tagline font-bold tracking-[0.01em] text-[var(--brand-text)] shadow-sm"
+                className={`inline-flex items-center min-h-[36px] px-3 py-1 rounded-full border text-[11px] font-brand-tagline font-bold tracking-[0.01em] ${hudStaticPillClass}`}
               >
                 {activeShortMonth}
               </span>
@@ -848,19 +952,23 @@ export function MonthlyYopeWall({
                 }}
                 aria-expanded={isProgressOpen}
                 aria-label={remainingLabel}
-                className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-full border border-white/85 bg-white/78 hover:bg-white/92 backdrop-blur-md text-[10px] font-ui-soft font-semibold text-[var(--brand-text)] shadow-sm transition-all active:scale-95 cursor-pointer"
+                className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded-full border text-[10px] font-ui-soft font-semibold transition-all active:scale-95 cursor-pointer ${hudPillClass}`}
               >
-                <Lock className="w-3 h-3 text-[var(--brand-magenta)] shrink-0" />
+                <Lock
+                  className={`w-3 h-3 shrink-0 ${
+                    isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                  }`}
+                />
                 <span>{compactRemaining}</span>
               </button>
             )}
 
-            {/* Dropdown Liquid Crystal de meses */}
+            {/* Dropdown Liquid Glass de meses */}
             {isMonthMenuOpen && canSwitchMonth && (
               <div
                 role="listbox"
                 aria-label="Seleccionar mes del mural"
-                className="absolute left-0 top-full mt-2 w-52 rounded-2xl border border-white/90 bg-white/90 backdrop-blur-xl p-1.5 shadow-lg space-y-0.5 z-50"
+                className={`absolute left-0 top-full mt-2 w-52 rounded-2xl border p-1.5 space-y-0.5 z-50 ${hudPopoverClass}`}
               >
                 {monthOptions.map((option) => {
                   const isSelected = option.monthKey === monthKey
@@ -876,8 +984,12 @@ export function MonthlyYopeWall({
                       }}
                       className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs font-ui-soft transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold'
-                          : 'text-[var(--brand-text)] hover:bg-white/80 font-medium'
+                          ? isFullScreen
+                            ? 'bg-white/18 text-white font-semibold'
+                            : 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold'
+                          : isFullScreen
+                            ? 'text-white/80 hover:bg-white/10 font-medium'
+                            : 'text-[var(--brand-text)] hover:bg-white/80 font-medium'
                       }`}
                     >
                       <span className="truncate">
@@ -898,56 +1010,102 @@ export function MonthlyYopeWall({
               <div
                 role="dialog"
                 aria-label="Progreso del mural mensual"
-                className="absolute left-0 top-full mt-2 w-64 rounded-2xl border border-white/90 bg-white/92 backdrop-blur-xl px-3.5 py-3 shadow-lg space-y-2 z-50"
+                className={`absolute left-0 top-full mt-2 w-64 rounded-2xl border px-3.5 py-3 space-y-2 z-50 ${hudPopoverClass}`}
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-ui-soft">
-                  <span className="font-semibold text-[var(--brand-magenta)]">En progreso</span>
-                  <span className="font-semibold text-[var(--brand-text-muted)]">
+                  <span
+                    className={`font-semibold ${
+                      isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                    }`}
+                  >
+                    En progreso
+                  </span>
+                  <span
+                    className={`font-semibold ${
+                      isFullScreen ? 'text-white/70' : 'text-[var(--brand-text-muted)]'
+                    }`}
+                  >
                     Día {lockInfo.current_day} de {lockInfo.days_in_month}
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-[var(--brand-blush)]/75 overflow-hidden">
+                <div
+                  className={`h-1.5 w-full rounded-full overflow-hidden ${
+                    isFullScreen ? 'bg-white/15' : 'bg-[var(--brand-blush)]/75'
+                  }`}
+                >
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[var(--brand-magenta)] to-violet-500 transition-all duration-500"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
-                <p className="text-[11px] font-ui-soft leading-snug text-[var(--brand-text)]/90">
+                <p
+                  className={`text-[11px] font-ui-soft leading-snug ${
+                    isFullScreen ? 'text-white/90' : 'text-[var(--brand-text)]/90'
+                  }`}
+                >
                   {remainingLabel}
                 </p>
-                <p className="text-[10px] font-ui-soft text-[var(--brand-text-muted)]/85">
+                <p
+                  className={`text-[10px] font-ui-soft ${
+                    isFullScreen ? 'text-white/65' : 'text-[var(--brand-text-muted)]/85'
+                  }`}
+                >
                   {subtitle}
                 </p>
               </div>
             )}
           </div>
 
-          {/* Derecha: Cápsula Liquid Crystal con solo iconos para Reordenar y Restablecer */}
-          {visiblePhotos.length >= 2 && (
-            <div className="pointer-events-auto inline-flex items-center gap-0.5 p-0.5 rounded-full border border-white/85 bg-white/78 backdrop-blur-md shadow-sm">
-              {hasManualEdits && (
+          {/* Derecha: Cápsula de iconos (Reordenar / Restablecer) + icono X para salir */}
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            {visiblePhotos.length >= 2 && (
+              <div
+                className={`inline-flex items-center gap-0.5 p-0.5 rounded-full border ${hudStaticPillClass}`}
+              >
+                {hasManualEdits && (
+                  <button
+                    type="button"
+                    onClick={handleResetManualEdits}
+                    className={`inline-flex items-center justify-center w-8 h-8 rounded-full transition-all active:scale-95 cursor-pointer ${
+                      isFullScreen
+                        ? 'text-white/80 hover:bg-white/15 hover:text-white'
+                        : 'text-[var(--brand-text-muted)] hover:bg-white/90 hover:text-[var(--brand-text)]'
+                    }`}
+                    title="Restablecer posiciones y recortes"
+                    aria-label="Restablecer posiciones y recortes"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={handleResetManualEdits}
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--brand-text-muted)] hover:bg-white/90 hover:text-[var(--brand-text)] transition-all active:scale-95 cursor-pointer"
-                  title="Restablecer posiciones y recortes"
-                  aria-label="Restablecer posiciones y recortes"
+                  onClick={handleShuffle}
+                  className={`inline-flex items-center justify-center w-8 h-8 rounded-full transition-all active:scale-95 cursor-pointer ${
+                    isFullScreen
+                      ? 'text-[var(--brand-pink)] hover:bg-white/15'
+                      : 'text-[var(--brand-magenta)] hover:bg-white/90'
+                  }`}
+                  title="Reordenar composición del mural"
+                  aria-label="Reordenar composición del mural"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <Shuffle className="w-3.5 h-3.5" />
                 </button>
-              )}
+              </div>
+            )}
 
+            {onCloseFullScreen && (
               <button
                 type="button"
-                onClick={handleShuffle}
-                className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--brand-magenta)] hover:bg-white/90 transition-all active:scale-95 cursor-pointer"
-                title="Reordenar composición del mural"
-                aria-label="Reordenar composición del mural"
+                onClick={onCloseFullScreen}
+                aria-label="Salir del modo LazUs"
+                title="Salir del modo LazUs"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-all active:scale-95 cursor-pointer ${hudPillClass}`}
               >
-                <Shuffle className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Aviso efímero solo durante el arrastre de una silueta */}
@@ -955,43 +1113,55 @@ export function MonthlyYopeWall({
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none absolute bottom-3.5 left-1/2 -translate-x-1/2 z-40 rounded-full border border-white/85 bg-white/85 backdrop-blur-md px-3 py-1 text-[11px] font-ui-soft font-semibold text-[var(--brand-text)] shadow-sm"
+            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-40 rounded-full border px-3 py-1 text-[11px] font-ui-soft font-semibold ${
+              isUnlocked && onExportPng
+                ? isFullScreen
+                  ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
+                  : 'bottom-16'
+                : isFullScreen
+                  ? 'bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))]'
+                  : 'bottom-3.5'
+            } ${hudStaticPillClass}`}
           >
             Suelta para fijar
           </div>
         )}
 
-        {/* Detalles finales flotantes (solo cuando el mes está desbloqueado) */}
-        {isUnlocked && (
-          <>
-            {visiblePhotos.length > 0 && (
-              <ChromeHeartDieCutBadge className="pointer-events-none absolute bottom-3 left-3.5 z-40 -rotate-12" />
+        {/* Botón Compartir centrado abajo en Liquid Glass (solo cuando el mes está desbloqueado) */}
+        {isUnlocked && onExportPng && (
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={() =>
+              void onExportPng({ shuffleSeed, modeOverrides, positionOffsets })
+            }
+            aria-label="Descargar / Compartir PNG 9:16"
+            className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all active:scale-95 disabled:opacity-70 cursor-pointer ${
+              isFullScreen
+                ? 'bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] border-white/28 bg-white/16 hover:bg-white/24 text-white backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.45)]'
+                : 'bottom-3.5 border-white/90 bg-white/85 hover:bg-white/95 text-[var(--brand-text)] backdrop-blur-md shadow-md'
+            }`}
+          >
+            {isExporting ? (
+              <>
+                <Loader2
+                  className={`w-3.5 h-3.5 animate-spin shrink-0 ${
+                    isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                  }`}
+                />
+                <span>Generando...</span>
+              </>
+            ) : (
+              <>
+                <Share2
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                  }`}
+                />
+                <span>Compartir</span>
+              </>
             )}
-
-            {onExportPng && (
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() =>
-                  void onExportPng({ shuffleSeed, modeOverrides, positionOffsets })
-                }
-                aria-label="Descargar / Compartir PNG 9:16"
-                className="absolute bottom-3 right-3.5 z-40 inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-full border border-white/90 bg-white/85 hover:bg-white/95 backdrop-blur-md text-xs font-ui-soft font-semibold text-[var(--brand-text)] shadow-md transition-all active:scale-95 disabled:opacity-70 cursor-pointer"
-              >
-                {isExporting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 text-[var(--brand-magenta)] animate-spin shrink-0" />
-                    <span>Generando...</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-3.5 h-3.5 text-[var(--brand-magenta)] shrink-0" />
-                    <span>Compartir</span>
-                  </>
-                )}
-              </button>
-            )}
-          </>
+          </button>
         )}
       </div>
     </article>
