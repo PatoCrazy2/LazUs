@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Smartphone, X } from 'lucide-react'
 import { useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
-import { ChromeButton, GlassPanel, SilkThemeOrbPicker } from '../components/ui'
+import { ChromeButton, CrystalIconButton, GlassPanel, SilkThemeOrbPicker } from '../components/ui'
 import { TodayActivityCard } from '../features/activities/components'
 import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
 import {
@@ -145,29 +145,33 @@ export function TodayPage() {
           />
 
           {!isNfcTipDismissed && (
-            <GlassPanel
-              variant="subtle"
-              radius={18}
-              padding="sm"
-              className="relative flex items-start gap-2.5 text-left"
-            >
-              <button
-                type="button"
-                onClick={handleDismissNfcTip}
-                aria-label="Cerrar tip de pulsera"
-                className="absolute top-2 right-2 p-1 rounded-full text-[var(--brand-text-muted)]/60 hover:text-[var(--brand-text)] hover:bg-white/70 transition-colors cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+            <div className="relative w-full">
+              <div className="absolute -top-2.5 -right-2.5 z-20">
+                <CrystalIconButton
+                  size="sm"
+                  onClick={handleDismissNfcTip}
+                  aria-label="Cerrar tip de pulsera"
+                  className="w-7 h-7 rounded-full shadow-sm"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </CrystalIconButton>
+              </div>
 
-              <Smartphone className="w-4 h-4 text-[var(--brand-magenta)] shrink-0 mt-0.5" />
-              <p className="pr-5 text-[11.5px] font-ui-soft leading-relaxed text-[var(--brand-text-muted)]">
-                <strong className="text-[var(--brand-text)]">Tip de pulsera:</strong> al tocar tu
-                pulsera accedes directo a la actividad diaria; si ya contestaste y{' '}
-                <strong className="text-[var(--brand-text)]">{partner.display_name}</strong> aún
-                no, acercarla le enviará un latido.
-              </p>
-            </GlassPanel>
+              <GlassPanel
+                variant="subtle"
+                radius={18}
+                padding="sm"
+                className="flex items-start gap-2.5 text-left"
+              >
+                <Smartphone className="w-4 h-4 text-[var(--brand-magenta)] shrink-0 mt-0.5" />
+                <p className="pr-2 text-[11.5px] font-ui-soft leading-relaxed text-[var(--brand-text-muted)]">
+                  <strong className="text-[var(--brand-text)]">Tip de pulsera:</strong> al tocar tu
+                  pulsera accedes directo a la actividad diaria; si ya contestaste y{' '}
+                  <strong className="text-[var(--brand-text)]">{partner.display_name}</strong> aún
+                  no, acercarla le enviará un latido.
+                </p>
+              </GlassPanel>
+            </div>
           )}
         </motion.div>
       )}

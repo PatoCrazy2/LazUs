@@ -3,7 +3,6 @@ import { useState } from 'react'
 import {
   ChromeButton,
   CrystalIconButton,
-  CrystalPillButton,
   CrystalTile,
   GlassPanel,
 } from '../../../components/ui'
@@ -143,11 +142,9 @@ export function ContextualPushPrompt({
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="pt-0.5">
         <ChromeButton
           size="sm"
-          fullWidth={false}
-          className="flex-1"
           loading={isSubscribing}
           icon={<Bell className="w-3.5 h-3.5 shrink-0" />}
           onClick={async () => {
@@ -161,10 +158,6 @@ export function ContextualPushPrompt({
         >
           {isSubscribing ? 'Activando...' : 'Activar avisos'}
         </ChromeButton>
-
-        <CrystalPillButton variant="compact" onClick={handleDismiss}>
-          Ahora no
-        </CrystalPillButton>
       </div>
 
         {subscribeError && (
