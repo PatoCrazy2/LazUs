@@ -3,7 +3,6 @@ import {
   Heart,
   HeartHandshake,
   KeyRound,
-  Palette,
   Pencil,
   Settings,
   Sparkles,
@@ -18,6 +17,7 @@ import {
   GlassPanel,
   LiquidChromeText,
   LiquidCrystalCard,
+  LiquidGlassDroplet,
 } from '../components/ui'
 import { useOutboxStatus } from '../db/useOutboxStatus'
 import { EditDisplayNameModal } from '../features/auth/components'
@@ -379,59 +379,62 @@ export function UsPage() {
         </GlassPanel>
       )}
 
-      {/* Tarjeta secundaria: Atmósfera de seda */}
-      <GlassPanel radius={28} padding="none" className="overflow-hidden">
-        <div className="px-5 py-4 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <CrystalTile size="sm">
-                <Palette className="w-4 h-4 text-[var(--brand-magenta)]" />
-              </CrystalTile>
+      {/* Tarjeta secundaria: Atmósfera de seda (estilo liquid-glass horizontal) */}
+      <section aria-label="Atmósfera de seda" className="w-full">
+        <LiquidCrystalCard radius={34} className="w-full px-4 py-4">
+          <div className="flex items-center gap-3.5">
+            <div className="shrink-0 flex items-center justify-center pl-0.5">
+              <LiquidGlassDroplet palette={activePalette} size={72} />
+            </div>
+
+            <div aria-hidden="true" className="w-px self-stretch my-1 bg-white/40 shrink-0" />
+
+            <div className="min-w-0 flex-1 space-y-2.5">
               <div className="min-w-0">
-                <p className="font-brand-tagline text-sm font-bold text-[var(--brand-text)]">
+                <p className="font-brand-tagline text-[16.5px] font-bold leading-tight text-white drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)]">
                   Atmósfera de seda
                 </p>
-                <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/85 truncate">
+                <p className="text-[12.5px] font-ui-soft text-white/90 drop-shadow-[0_1px_5px_rgba(24,10,24,0.24)] mt-0.5 truncate">
                   {activePalette.label}
                 </p>
               </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Seleccionar atmósfera de fondo"
+                className="flex items-center gap-2 pt-0.5"
+              >
+                {SILK_THEMES.map((theme) => {
+                  const isSelected = theme.id === activeThemeId
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      aria-label={theme.label}
+                      title={theme.label}
+                      onClick={() => handleSelectTheme(theme.id)}
+                      className={clsx(
+                        'rounded-full cursor-pointer transition-transform duration-150 active:scale-90 flex items-center justify-center shrink-0',
+                        isSelected
+                          ? 'w-9 h-9 p-[3px] border-2 border-white shadow-[0_0_12px_rgba(255,255,255,0.45)]'
+                          : 'w-8 h-8 p-[2px] border border-transparent opacity-90 hover:opacity-100 hover:scale-105'
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-full h-full rounded-full block border border-white/85 shadow-xs"
+                        style={{ background: theme.swatchGradient }}
+                      />
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
-
-          <div
-            role="radiogroup"
-            aria-label="Seleccionar atmósfera de fondo"
-            className="flex items-center justify-between gap-2 rounded-2xl border border-white/80 bg-white/55 px-3 py-2"
-          >
-            {SILK_THEMES.map((theme) => {
-              const isSelected = theme.id === activeThemeId
-              return (
-                <button
-                  key={theme.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  aria-label={theme.label}
-                  title={theme.label}
-                  onClick={() => handleSelectTheme(theme.id)}
-                  className={clsx(
-                    'w-9 h-9 rounded-full p-[3px] cursor-pointer transition-transform duration-150 active:scale-90 flex items-center justify-center',
-                    isSelected
-                      ? 'ring-2 ring-[var(--brand-magenta)] ring-offset-1 ring-offset-white/85 scale-105'
-                      : 'opacity-85 hover:opacity-100 hover:scale-105'
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="w-full h-full rounded-full block border border-white/90 shadow-xs"
-                    style={{ background: theme.swatchGradient }}
-                  />
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      </GlassPanel>
+        </LiquidCrystalCard>
+      </section>
 
       {/* Modales */}
       <UsSettingsModal
