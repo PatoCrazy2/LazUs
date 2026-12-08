@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import {
+  ChevronRight,
   Heart,
   HeartHandshake,
   KeyRound,
@@ -13,7 +14,6 @@ import { UsSettingsModal } from '../components/layout/UsSettingsModal'
 import {
   ChromeButton,
   ChromeDaysSticker,
-  CrystalIconButton,
   CrystalTile,
   GlassPanel,
   LiquidChromeText,
@@ -223,8 +223,8 @@ export function UsPage() {
 
   return (
     <div className="w-full space-y-5 text-left">
-      {/* Barra superior mínima: presencia discreta + acceso a Ajustes */}
-      <header className="flex items-center justify-between gap-3 px-0.5">
+      {/* Barra superior mínima: presencia discreta */}
+      <header className="flex items-center justify-start px-0.5">
         <div className="min-w-0 flex items-center">
           {partner ? (
             <PartnerPresenceBadge isOnline={isPartnerOnline} />
@@ -234,21 +234,6 @@ export function UsPage() {
             </span>
           )}
         </div>
-
-        <CrystalIconButton
-          size="sm"
-          onClick={() => setIsSettingsOpen(true)}
-          aria-label="Abrir ajustes"
-          className="relative rounded-full"
-        >
-          <Settings className="w-4 h-4" />
-          {outbox.totalCount > 0 && (
-            <span
-              aria-label="Hay cambios pendientes por sincronizar"
-              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white"
-            />
-          )}
-        </CrystalIconButton>
       </header>
 
       {partner ? (
@@ -443,6 +428,44 @@ export function UsPage() {
               </div>
             </div>
           </div>
+        </LiquidCrystalCard>
+      </section>
+
+      {/* Tarjeta inferior: Configuración / Ajustes */}
+      <section aria-label="Configuración" className="w-full">
+        <LiquidCrystalCard radius={28} className="w-full">
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(true)}
+            aria-label="Abrir ajustes"
+            className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-transform active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 rounded-[28px]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="relative w-9 h-9 rounded-full bg-white/22 border border-white/55 flex items-center justify-center shrink-0">
+                <Settings className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
+                {outbox.totalCount > 0 && (
+                  <span
+                    aria-label="Hay cambios pendientes por sincronizar"
+                    className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-white/90"
+                  />
+                )}
+              </span>
+              <div className="min-w-0">
+                <p className="font-brand-tagline text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)]">
+                  Ajustes
+                </p>
+                <p className="text-[12px] font-ui-soft text-white/90 drop-shadow-[0_1px_5px_rgba(24,10,24,0.24)] truncate">
+                  {outbox.totalCount > 0
+                    ? 'Cambios pendientes por sincronizar'
+                    : partner
+                      ? 'Avisos, pulseras y cuenta'
+                      : 'Avisos y cuenta'}
+                </p>
+              </div>
+            </div>
+
+            <ChevronRight className="w-4 h-4 text-white/85 shrink-0 drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
+          </button>
         </LiquidCrystalCard>
       </section>
 
