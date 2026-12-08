@@ -9,7 +9,7 @@ export function PartnerPresenceBadge({ isOnline }: PartnerPresenceBadgeProps) {
 
   return (
     <span
-      className="inline-flex items-center gap-1 ml-1 pl-1.5 border-l border-white/80 text-[11px] font-semibold text-emerald-700"
+      className="glass-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-ui-soft font-semibold text-emerald-700 leading-none"
       aria-label="Tu pareja está en línea"
     >
       <span className="relative flex h-2 w-2">

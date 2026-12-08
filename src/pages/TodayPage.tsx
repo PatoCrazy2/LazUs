@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Smartphone, X } from 'lucide-react'
 import { useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
-import { ChromeButton, CrystalIconButton, GlassPanel, SilkThemeOrbPicker } from '../components/ui'
+import { ChromeButton, CrystalIconButton, GlassPanel } from '../components/ui'
 import { TodayActivityCard } from '../features/activities/components'
 import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
 import {
@@ -107,7 +107,7 @@ export function TodayPage() {
 
   return (
     <div className="w-full space-y-5">
-      <header className="px-1 flex items-center justify-between gap-3 text-left">
+      <header className="px-1 text-left">
         <div className="space-y-0.5 min-w-0">
           <p className="font-ui-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/60">
             {editorialDate}
@@ -117,8 +117,6 @@ export function TodayPage() {
             <span className="font-bold text-[var(--brand-text)]">{firstName}</span>
           </h1>
         </div>
-
-        <SilkThemeOrbPicker />
       </header>
 
       <TodayActivityCard

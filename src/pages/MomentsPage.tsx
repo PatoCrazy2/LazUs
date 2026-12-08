@@ -145,49 +145,14 @@ export function MomentsPage() {
 
   return (
     <div className="w-full space-y-3.5 text-left">
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-3 px-1">
-          <h1
-            className={clsx(
-              'font-brand-tagline text-[24px] font-bold tracking-[-0.02em] leading-tight text-[var(--brand-text)] truncate transition-opacity duration-250',
-              hidePageForTransition && 'opacity-0 pointer-events-none'
-            )}
-          >
-            Nuestros momentos
-          </h1>
-
-          <motion.div
-            key={absorbPulse}
-            initial={absorbPulse > 0 && !shouldReduceMotion ? { scale: 0.88 } : false}
-            animate={
-              absorbPulse > 0 && !shouldReduceMotion
-                ? { scale: [0.88, 1.1, 0.98, 1] }
-                : { scale: 1 }
-            }
-            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-            className="shrink-0"
-          >
-            <ChromeButton
-              ref={lazusButtonRef}
-              type="button"
-              size="sm"
-              fullWidth={false}
-              hiddenForMorph={isMorphing}
-              onClick={openLazUsMode}
-              icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
-              aria-label="Abrir Modo LazUs"
-              className="!h-[34px] !px-3.5 !text-xs shrink-0"
-            >
-              LazUs
-            </ChromeButton>
-          </motion.div>
-        </div>
+      <header className="flex items-center gap-2 px-1">
+        <h1 className="sr-only">Nuestros momentos</h1>
 
         <div
           role="tablist"
           aria-label="Secciones de Nuestros momentos"
           className={clsx(
-            'glass-chip rounded-full p-1 grid grid-cols-2 gap-1 transition-opacity duration-250',
+            'glass-chip flex-1 min-w-0 rounded-full p-1 grid grid-cols-2 gap-1 transition-opacity duration-250',
             hidePageForTransition && 'opacity-0 pointer-events-none'
           )}
         >
@@ -223,7 +188,33 @@ export function MomentsPage() {
             <span>Álbum</span>
           </button>
         </div>
-      </div>
+
+        <motion.div
+          key={absorbPulse}
+          initial={absorbPulse > 0 && !shouldReduceMotion ? { scale: 0.88 } : false}
+          animate={
+            absorbPulse > 0 && !shouldReduceMotion
+              ? { scale: [0.88, 1.1, 0.98, 1] }
+              : { scale: 1 }
+          }
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          className="shrink-0"
+        >
+          <ChromeButton
+            ref={lazusButtonRef}
+            type="button"
+            size="sm"
+            fullWidth={false}
+            hiddenForMorph={isMorphing}
+            onClick={openLazUsMode}
+            icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
+            aria-label="Abrir Modo LazUs"
+            className="!h-[40px] !px-3.5 !text-xs shrink-0"
+          >
+            LazUs
+          </ChromeButton>
+        </motion.div>
+      </header>
 
       <AnimatePresence mode="wait" initial={false}>
         <motion.div

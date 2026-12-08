@@ -224,12 +224,12 @@ export function UsPage() {
   return (
     <div className="w-full space-y-5 text-left">
       {/* Barra superior mínima: presencia discreta */}
-      <header className="flex items-center justify-start px-0.5">
+      <header className="flex items-center justify-start px-1 min-h-[28px]">
         <div className="min-w-0 flex items-center">
           {partner ? (
             <PartnerPresenceBadge isOnline={isPartnerOnline} />
           ) : (
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/80">
+            <span className="font-ui-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/80">
               Espacio privado
             </span>
           )}
