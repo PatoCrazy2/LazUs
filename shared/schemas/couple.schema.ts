@@ -61,6 +61,8 @@ export type CreateInviteCodeResponse = z.infer<typeof CreateInviteCodeResponseSc
 export const CoupleStatsSchema = z.object({
   revealed_activities_count: z.number().int().min(0),
   memories_with_media_count: z.number().int().min(0),
+  affections_sent_count: z.number().int().min(0),
+  affections_received_count: z.number().int().min(0),
 })
 
 export type CoupleStats = z.infer<typeof CoupleStatsSchema>

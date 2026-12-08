@@ -244,11 +244,13 @@ export class CoupleService {
         stats: {
           revealed_activities_count: 0,
           memories_with_media_count: 0,
+          affections_sent_count: 0,
+          affections_received_count: 0,
         },
       }
     }
 
-    const stats = await this.repo.getCoupleRevealedStats(data.couple.id)
+    const stats = await this.repo.getCoupleRevealedStats(data.couple.id, userId)
 
     return {
       couple: {

@@ -1,6 +1,7 @@
 import { eq, or, and, sql, isNotNull } from 'drizzle-orm'
 import type { DbClient } from '../../db'
 import {
+  affectionEvents,
   couples,
   coupleMembers,
   dailyActivities,
@@ -144,9 +145,10 @@ export class CoupleRepository {
   }
 
   /**
-   * Conteo ligero Zero-Leak: solo cuenta actividades con status === 'revealed'.
+   * Conteo ligero Zero-Leak: solo cuenta actividades con status === 'revealed'
+   * y latidos (affection_events) enviados/recibidos por el usuario actual.
    */
-  async getCoupleRevealedStats(coupleId: string) {
+  async getCoupleRevealedStats(coupleId: string, userId: string) {
     const [revealedRow] = await this.db
       .select({
         count: sql<number>`count(*)::int`,
@@ -173,9 +175,19 @@ export class CoupleRepository {
         )
       )
 
+    const [affectionRow] = await this.db
+      .select({
+        sent: sql<number>`count(*) filter (where ${affectionEvents.senderUserId} = ${userId})::int`,
+        received: sql<number>`count(*) filter (where ${affectionEvents.senderUserId} != ${userId})::int`,
+      })
+      .from(affectionEvents)
+      .where(eq(affectionEvents.coupleId, coupleId))
+
     return {
       revealed_activities_count: Number(revealedRow?.count ?? 0),
       memories_with_media_count: Number(mediaRow?.count ?? 0),
+      affections_sent_count: Number(affectionRow?.sent ?? 0),
+      affections_received_count: Number(affectionRow?.received ?? 0),
     }
   }
 

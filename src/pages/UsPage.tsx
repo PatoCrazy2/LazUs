@@ -1,24 +1,19 @@
 import clsx from 'clsx'
 import {
-  Bell,
-  CalendarHeart,
-  ChevronRight,
-  CloudOff,
   Heart,
-  Images,
+  HeartHandshake,
   KeyRound,
-  LogOut,
   Palette,
   Pencil,
-  RefreshCw,
+  Settings,
   Sparkles,
-  User,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
+import { UsSettingsModal } from '../components/layout/UsSettingsModal'
 import {
   ChromeButton,
-  CrystalPillButton,
+  CrystalIconButton,
   CrystalTile,
   GlassPanel,
   LiquidChromeText,
@@ -26,12 +21,9 @@ import {
 import { useOutboxStatus } from '../db/useOutboxStatus'
 import { EditDisplayNameModal } from '../features/auth/components'
 import { useAuth } from '../features/auth/hooks/useAuth'
-import {
-  AnniversaryModal,
-  NfcTagsModal,
-} from '../features/couple/components'
-import { formatRelativeTapTime } from '../features/couple/lib/formatRelativeTapTime'
+import { AnniversaryModal, NfcTagsModal } from '../features/couple/components'
 import { useCouple } from '../features/couple/hooks/useCouple'
+import { formatRelativeTapTime } from '../features/couple/lib/formatRelativeTapTime'
 import { usePushNotifications } from '../features/notifications'
 import { PartnerPresenceBadge } from '../features/realtime/components/PartnerPresenceBadge'
 import { useCoupleRealtime } from '../features/realtime/hooks/useCoupleRealtime'
@@ -48,25 +40,68 @@ function extractFirstName(fullName?: string | null, fallback = 'Tú'): string {
   return trimmed.split(/\s+/)[0] || fallback
 }
 
-function computeDaysTogether(anniversaryDate?: string | null, createdAt?: string | null): number | null {
-  const source = anniversaryDate || createdAt
-  if (!source) return null
+interface CoupleTimeSummary {
+  daysTogether: number
+  formattedStartDate: string
+  daysUntilNextAnniversary: number | null
+}
 
+function parseLocalStartDate(source?: string | null): Date | null {
+  if (!source) return null
   const dateMatch = source.match(/^(\d{4})-(\d{2})-(\d{2})/)
-  let start: Date
   if (dateMatch) {
-    start = new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]))
-  } else {
-    const parsed = new Date(source)
-    if (Number.isNaN(parsed.getTime())) return null
-    start = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate())
+    return new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]))
   }
+  const parsed = new Date(source)
+  if (Number.isNaN(parsed.getTime())) return null
+  return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate())
+}
+
+function computeCoupleTimeSummary(
+  anniversaryDate?: string | null,
+  createdAt?: string | null
+): CoupleTimeSummary | null {
+  const start = parseLocalStartDate(anniversaryDate || createdAt)
+  if (!start) return null
 
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const diffDays = Math.floor((today.getTime() - start.getTime()) / 86_400_000)
-  if (diffDays < 0) return 1
-  return Math.max(1, diffDays)
+  const daysTogether = diffDays < 0 ? 1 : Math.max(1, diffDays)
+
+  const formattedStartDate = start.toLocaleDateString('es-MX', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+
+  let daysUntilNextAnniversary: number | null = null
+  if (anniversaryDate) {
+    const startMonth = start.getMonth()
+    const startDay = start.getDate()
+    let nextYear = today.getFullYear()
+    let nextAnniversary = new Date(nextYear, startMonth, startDay)
+    if (nextAnniversary.getTime() < today.getTime()) {
+      nextYear += 1
+      nextAnniversary = new Date(nextYear, startMonth, startDay)
+    }
+    daysUntilNextAnniversary = Math.round(
+      (nextAnniversary.getTime() - today.getTime()) / 86_400_000
+    )
+  }
+
+  return {
+    daysTogether,
+    formattedStartDate,
+    daysUntilNextAnniversary,
+  }
+}
+
+function formatNextAnniversaryCopy(daysUntil: number | null): string | null {
+  if (daysUntil === null) return null
+  if (daysUntil === 0) return '¡Hoy celebran su aniversario!'
+  if (daysUntil === 1) return 'Mañana es su aniversario'
+  return `Faltan ${daysUntil} días para su aniversario`
 }
 
 function getPushStatusBadge(uiState: string, isSubscribed: boolean) {
@@ -120,7 +155,7 @@ export function UsPage() {
   } = useCouple()
   const { isPartnerOnline } = useCoupleRealtime()
   const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
-  const { openPushModal, openPairingModal, sendQuickAffection, isSendingAffection } = useAppShell()
+  const { openPushModal, openPairingModal } = useAppShell()
   const outbox = useOutboxStatus()
 
   const activeThemeId = useSyncExternalStore(
@@ -130,26 +165,22 @@ export function UsPage() {
   )
   const activePalette = getSilkThemeById(activeThemeId)
 
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isAnniversaryOpen, setIsAnniversaryOpen] = useState(false)
   const [isNfcTagsOpen, setIsNfcTagsOpen] = useState(false)
   const [isEditNameOpen, setIsEditNameOpen] = useState(false)
-  const [confirmingLogout, setConfirmingLogout] = useState(false)
-
-  useEffect(() => {
-    if (!confirmingLogout) return
-    const timer = window.setTimeout(() => {
-      setConfirmingLogout(false)
-    }, 3500)
-    return () => window.clearTimeout(timer)
-  }, [confirmingLogout])
 
   const pushBadge = getPushStatusBadge(pushUiState, isSubscribedOnDevice)
   const myFirstName = extractFirstName(user?.displayName, 'Tú')
   const partnerFirstName = partner ? extractFirstName(partner.display_name, 'Pareja') : null
 
-  const daysTogether = useMemo(
-    () => computeDaysTogether(couple?.anniversary_date, couple?.created_at),
+  const timeSummary = useMemo(
+    () => computeCoupleTimeSummary(couple?.anniversary_date, couple?.created_at),
     [couple?.anniversary_date, couple?.created_at]
+  )
+
+  const nextAnniversaryCopy = formatNextAnniversaryCopy(
+    timeSummary?.daysUntilNextAnniversary ?? null
   )
 
   const latestTagTap = useMemo(() => {
@@ -166,6 +197,13 @@ export function UsPage() {
     return latest
   }, [myTags])
 
+  const nfcSubtitle =
+    myTags.length === 0
+      ? 'Acerca una pulsera para vincularla'
+      : latestTagTap
+        ? `Último toque: ${formatRelativeTapTime(latestTagTap)}`
+        : 'Lista para usarse'
+
   const handleSelectTheme = (id: SilkThemeId) => {
     if (
       id !== activeThemeId &&
@@ -181,196 +219,140 @@ export function UsPage() {
     silkThemeStore.setThemeId(id)
   }
 
-  const handleLogoutClick = () => {
-    if (!confirmingLogout) {
-      setConfirmingLogout(true)
-      return
-    }
-    setConfirmingLogout(false)
-    void logout()
-  }
-
-  const silkAtmosphereRow = (
-    <div className="px-5 py-4 space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <CrystalTile size="sm">
-            <Palette className="w-4 h-4 text-[var(--brand-magenta)]" />
-          </CrystalTile>
-          <div className="min-w-0">
-            <p className="font-brand-tagline text-sm font-bold text-[var(--brand-text)]">
-              Atmósfera de seda
-            </p>
-            <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/85 truncate">
-              {activePalette.label}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div
-        role="radiogroup"
-        aria-label="Seleccionar atmósfera de fondo"
-        className="flex items-center justify-between gap-2 rounded-2xl border border-white/80 bg-white/55 px-3 py-2"
-      >
-        {SILK_THEMES.map((theme) => {
-          const isSelected = theme.id === activeThemeId
-          return (
-            <button
-              key={theme.id}
-              type="button"
-              role="radio"
-              aria-checked={isSelected}
-              aria-label={theme.label}
-              title={theme.label}
-              onClick={() => handleSelectTheme(theme.id)}
-              className={clsx(
-                'w-9 h-9 rounded-full p-[3px] cursor-pointer transition-transform duration-150 active:scale-90 flex items-center justify-center',
-                isSelected
-                  ? 'ring-2 ring-[var(--brand-magenta)] ring-offset-1 ring-offset-white/85 scale-105'
-                  : 'opacity-85 hover:opacity-100 hover:scale-105'
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className="w-full h-full rounded-full block border border-white/90 shadow-xs"
-                style={{ background: theme.swatchGradient }}
-              />
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-
   return (
     <div className="w-full space-y-5 text-left">
-      {/* Header consistente con Hoy y Momentos */}
-      <header className="px-1 flex items-center justify-between gap-3 text-left">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/80">
-            Espacio privado
-          </p>
-          <h1 className="font-brand-tagline text-[24px] font-bold tracking-[-0.02em] leading-tight text-[var(--brand-text)]">
-            Nosotros
-          </h1>
+      {/* Barra superior mínima: presencia discreta + acceso a Ajustes */}
+      <header className="flex items-center justify-between gap-3 px-0.5">
+        <div className="min-w-0 flex items-center">
+          {partner ? (
+            <PartnerPresenceBadge isOnline={isPartnerOnline} />
+          ) : (
+            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/80">
+              Espacio privado
+            </span>
+          )}
         </div>
+
+        <CrystalIconButton
+          size="sm"
+          onClick={() => setIsSettingsOpen(true)}
+          aria-label="Abrir ajustes"
+          className="relative rounded-full"
+        >
+          <Settings className="w-4 h-4" />
+          {outbox.totalCount > 0 && (
+            <span
+              aria-label="Hay cambios pendientes por sincronizar"
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white"
+            />
+          )}
+        </CrystalIconButton>
       </header>
 
       {partner ? (
         <>
-          {/* Hero flotante sobre LiquidSilkBackground (sin tarjeta) */}
+          {/* Protagonista 1 (Nombres en cromo) + Protagonista 2 (Días juntos editorial) */}
           <section
-            aria-label="Resumen de pareja"
-            className="flex flex-col items-center text-center pt-1 pb-2 space-y-3"
+            aria-label="Nuestra historia"
+            className="flex flex-col items-center text-center pt-2 pb-2 space-y-4"
           >
+            <h1 className="sr-only">
+              Nosotros: {myFirstName} y {partnerFirstName}
+            </h1>
+
             <LiquidChromeText
               text={`${myFirstName} & ${partnerFirstName}`}
-              maxHeightPx={46}
+              maxHeightPx={52}
               className="px-1"
             />
 
-            {/* Píldora interactiva de presencia + días juntos */}
             <button
               type="button"
               onClick={() => setIsAnniversaryOpen(true)}
               aria-label={
                 couple?.anniversary_date
                   ? 'Editar fecha de aniversario'
-                  : 'Configurar fecha de aniversario'
+                  : 'Definir fecha de aniversario'
               }
-              className="glass-chip inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-ui-soft text-[var(--brand-text)] hover:bg-white/75 active:scale-[0.98] transition-all cursor-pointer"
+              className="group inline-flex flex-col items-center rounded-3xl px-4 py-1.5 transition-transform active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-magenta)]/60"
             >
-              <PartnerPresenceBadge isOnline={isPartnerOnline} />
-              <span aria-hidden="true" className="w-1 h-1 rounded-full bg-[var(--brand-text-muted)]/40" />
-              <span className="inline-flex items-center gap-1 font-medium">
-                <CalendarHeart className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
-                {daysTogether !== null
-                  ? daysTogether === 1
-                    ? '1 día juntos'
-                    : `${daysTogether.toLocaleString('es-MX')} días juntos`
-                  : 'Nuestra fecha'}
-              </span>
-              <Pencil className="w-3 h-3 text-[var(--brand-text-muted)]/75" />
+              {timeSummary ? (
+                <>
+                  <span className="font-brand-tagline text-[50px] sm:text-[56px] font-extrabold leading-none tracking-[-0.035em] tabular-nums text-[var(--brand-text)] drop-shadow-[0_2px_14px_rgba(255,255,255,0.65)]">
+                    {timeSummary.daysTogether.toLocaleString('es-MX')}
+                  </span>
+                  <span className="font-brand-tagline text-[15px] font-semibold tracking-[-0.01em] text-[var(--brand-text)]/85 mt-1">
+                    {timeSummary.daysTogether === 1 ? 'día juntos' : 'días juntos'}
+                  </span>
+                  <span className="mt-1 inline-flex items-center gap-1 text-[12px] font-ui-soft text-[var(--brand-text-muted)]/90">
+                    {couple?.anniversary_date ? (
+                      <>
+                        <span>
+                          Desde {timeSummary.formattedStartDate}
+                          {nextAnniversaryCopy ? ` · ${nextAnniversaryCopy}` : ''}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Toca para definir su fecha especial</span>
+                        <Pencil className="w-3 h-3 opacity-70" />
+                      </>
+                    )}
+                  </span>
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-sm font-ui-soft font-medium text-[var(--brand-text)]">
+                  <span>Toca para definir su fecha especial</span>
+                  <Pencil className="w-3.5 h-3.5 opacity-70" />
+                </span>
+              )}
             </button>
-
-            {/* Acción táctil de latido + micro-estadísticas reveladas */}
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
-              <CrystalPillButton
-                variant="compact"
-                disabled={isSendingAffection}
-                loading={isSendingAffection}
-                onClick={() => sendQuickAffection()}
-                icon={
-                  <Heart className="w-3.5 h-3.5 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
-                }
-              >
-                Enviar latido
-              </CrystalPillButton>
-
-              {stats.revealed_activities_count > 0 && (
-                <span className="glass-chip inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-ui-soft font-medium text-[var(--brand-text)]">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
-                  <span>
-                    {stats.revealed_activities_count}{' '}
-                    {stats.revealed_activities_count === 1 ? 'reto' : 'retos'}
-                  </span>
-                </span>
-              )}
-
-              {stats.memories_with_media_count > 0 && (
-                <span className="glass-chip inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-ui-soft font-medium text-[var(--brand-text)]">
-                  <Images className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
-                  <span>
-                    {stats.memories_with_media_count}{' '}
-                    {stats.memories_with_media_count === 1 ? 'momento' : 'momentos'}
-                  </span>
-                </span>
-              )}
-            </div>
           </section>
 
-          {/* Tarjeta 1: Nuestro espacio (Pulseras NFC + Atmósfera de seda) */}
-          <GlassPanel radius={28} padding="none" className="overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setIsNfcTagsOpen(true)}
-              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/35 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <CrystalTile size="sm">
-                  <Sparkles className="w-4 h-4 text-[var(--brand-magenta)]" />
-                </CrystalTile>
-                <div className="min-w-0">
-                  <p className="font-brand-tagline text-sm font-bold text-[var(--brand-text)]">
-                    Pulseras NFC
-                  </p>
-                  <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/85 truncate">
-                    {myTags.length === 0
-                      ? 'Acerca una pulsera LazUs para vincularla'
-                      : latestTagTap
-                        ? `Último toque: ${formatRelativeTapTime(latestTagTap)}`
-                        : 'Lista para usarse'}
-                  </p>
-                </div>
+          {/* Estadísticas de pareja: Retos + Latidos enviados y recibidos */}
+          <GlassPanel
+            as="section"
+            aria-label="Estadísticas de pareja"
+            radius={28}
+            padding="md"
+          >
+            <div className="grid grid-cols-3 divide-x divide-white/60 text-center">
+              <div className="px-2 space-y-1">
+                <Sparkles className="w-4 h-4 text-[var(--brand-magenta)] mx-auto" />
+                <p className="font-brand-tagline text-[22px] font-extrabold leading-tight tabular-nums text-[var(--brand-text)]">
+                  {stats.revealed_activities_count.toLocaleString('es-MX')}
+                </p>
+                <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
+                  {stats.revealed_activities_count === 1 ? 'Reto' : 'Retos'}
+                </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border bg-white/85 text-[var(--brand-text)] border-white/95">
-                  {myTags.length}
-                </span>
-                <ChevronRight className="w-4 h-4 text-[var(--brand-text-muted)]/60" />
+              <div className="px-2 space-y-1">
+                <Heart className="w-4 h-4 text-[var(--brand-magenta)] fill-[var(--brand-magenta)] mx-auto" />
+                <p className="font-brand-tagline text-[22px] font-extrabold leading-tight tabular-nums text-[var(--brand-text)]">
+                  {stats.affections_sent_count.toLocaleString('es-MX')}
+                </p>
+                <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
+                  Enviados
+                </p>
               </div>
-            </button>
 
-            <div className="mx-5 border-t border-white/65" />
-
-            {silkAtmosphereRow}
+              <div className="px-2 space-y-1">
+                <HeartHandshake className="w-4 h-4 text-[var(--brand-magenta)] mx-auto" />
+                <p className="font-brand-tagline text-[22px] font-extrabold leading-tight tabular-nums text-[var(--brand-text)]">
+                  {stats.affections_received_count.toLocaleString('es-MX')}
+                </p>
+                <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
+                  Recibidos
+                </p>
+              </div>
+            </div>
           </GlassPanel>
         </>
       ) : (
         /* Estado sin vincular centrado, consistente con Hoy y Momentos */
         <GlassPanel radius={32} padding="lg" className="text-center space-y-4">
+          <h1 className="sr-only">Nosotros</h1>
           <div className="flex justify-center">
             <CrystalTile size="lg">
               <Heart className="w-6 h-6 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
@@ -397,131 +379,78 @@ export function UsPage() {
         </GlassPanel>
       )}
 
-      {/* Tarjeta 2: Dispositivo y cuenta */}
+      {/* Tarjeta secundaria: Atmósfera de seda */}
       <GlassPanel radius={28} padding="none" className="overflow-hidden">
-        {!partner && (
-          <>
-            {silkAtmosphereRow}
-            <div className="mx-5 border-t border-white/65" />
-          </>
-        )}
-
-        <button
-          type="button"
-          onClick={openPushModal}
-          className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/35 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <CrystalTile size="sm">
-              <Bell className="w-4 h-4 text-[var(--brand-magenta)]" />
-            </CrystalTile>
-            <div className="min-w-0">
-              <p className="font-brand-tagline text-sm font-bold text-[var(--brand-text)]">
-                Avisos Privados
-              </p>
-              <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/85 truncate">
-                Notificaciones en este dispositivo
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span
-              className={`text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full border ${pushBadge.className}`}
-            >
-              {pushBadge.label}
-            </span>
-            <ChevronRight className="w-4 h-4 text-[var(--brand-text-muted)]/60" />
-          </div>
-        </button>
-
-        {outbox.totalCount > 0 && (
-          <>
-            <div className="mx-5 border-t border-white/65" />
-            <div className="px-5 py-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <CrystalTile size="sm">
-                  <CloudOff className="w-4 h-4 text-amber-600" />
-                </CrystalTile>
-                <div className="min-w-0">
-                  <p className="font-brand-tagline text-sm font-bold text-[var(--brand-text)]">
-                    Sincronización pendiente
-                  </p>
-                  <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/85 truncate">
-                    {!outbox.isOnline
-                      ? `${outbox.totalCount} ${outbox.totalCount === 1 ? 'cambio' : 'cambios'} esperando conexión`
-                      : outbox.failedCount > 0
-                        ? `${outbox.pendingCount} en cola · ${outbox.failedCount} con error`
-                        : `${outbox.pendingCount} ${outbox.pendingCount === 1 ? 'envío' : 'envíos'} en cola`}
-                  </p>
-                </div>
-              </div>
-
-              <CrystalPillButton
-                variant="compact"
-                loading={outbox.isRetrying}
-                disabled={!outbox.isOnline || outbox.isRetrying || outbox.pendingCount === 0}
-                onClick={() => void outbox.retryPending()}
-                icon={<RefreshCw className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />}
-              >
-                Reintentar
-              </CrystalPillButton>
-            </div>
-          </>
-        )}
-
-        <div className="mx-5 border-t border-white/65" />
-
-        <div className="px-5 py-4 space-y-2.5">
+        <div className="px-5 py-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <CrystalTile size="sm">
-                <User className="w-4 h-4 text-[var(--brand-text-muted)]" />
+                <Palette className="w-4 h-4 text-[var(--brand-magenta)]" />
               </CrystalTile>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <p className="font-brand-tagline text-sm font-bold text-[var(--brand-text)] truncate">
-                    {user?.displayName || 'Mi cuenta'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setIsEditNameOpen(true)}
-                    aria-label="Editar nombre visible"
-                    className="p-1 rounded-full text-[var(--brand-text-muted)]/75 hover:text-[var(--brand-magenta)] hover:bg-white/60 transition-colors cursor-pointer shrink-0"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <p className="font-brand-tagline text-sm font-bold text-[var(--brand-text)]">
+                  Atmósfera de seda
+                </p>
                 <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/85 truncate">
-                  {user?.email || 'Sesión activa'}
+                  {activePalette.label}
                 </p>
               </div>
             </div>
-
-            <CrystalPillButton
-              variant="compact"
-              loading={isLoggingOut}
-              onClick={handleLogoutClick}
-              className={
-                confirmingLogout
-                  ? '!border-rose-300/90 !bg-rose-50/90 !text-rose-700'
-                  : undefined
-              }
-              icon={<LogOut className="w-3.5 h-3.5 text-rose-600" />}
-            >
-              {confirmingLogout ? '¿Salir?' : 'Salir'}
-            </CrystalPillButton>
           </div>
 
-          {confirmingLogout && outbox.totalCount > 0 && (
-            <p className="text-[11px] font-ui-soft text-amber-800 bg-amber-50/85 border border-amber-200/80 rounded-xl px-3 py-1.5">
-              Tienes cambios pendientes por sincronizar en este dispositivo.
-            </p>
-          )}
+          <div
+            role="radiogroup"
+            aria-label="Seleccionar atmósfera de fondo"
+            className="flex items-center justify-between gap-2 rounded-2xl border border-white/80 bg-white/55 px-3 py-2"
+          >
+            {SILK_THEMES.map((theme) => {
+              const isSelected = theme.id === activeThemeId
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  aria-label={theme.label}
+                  title={theme.label}
+                  onClick={() => handleSelectTheme(theme.id)}
+                  className={clsx(
+                    'w-9 h-9 rounded-full p-[3px] cursor-pointer transition-transform duration-150 active:scale-90 flex items-center justify-center',
+                    isSelected
+                      ? 'ring-2 ring-[var(--brand-magenta)] ring-offset-1 ring-offset-white/85 scale-105'
+                      : 'opacity-85 hover:opacity-100 hover:scale-105'
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-full h-full rounded-full block border border-white/90 shadow-xs"
+                    style={{ background: theme.swatchGradient }}
+                  />
+                </button>
+              )
+            })}
+          </div>
         </div>
       </GlassPanel>
 
-      {/* Modales de Nosotros */}
+      {/* Modales */}
+      <UsSettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        hasPartner={Boolean(partner)}
+        nfcTagsCount={myTags.length}
+        nfcSubtitle={nfcSubtitle}
+        pushBadge={pushBadge}
+        outbox={outbox}
+        displayName={user?.displayName || 'Mi cuenta'}
+        email={user?.email || 'Sesión activa'}
+        isLoggingOut={isLoggingOut}
+        onOpenPushModal={openPushModal}
+        onOpenNfcTagsModal={() => setIsNfcTagsOpen(true)}
+        onOpenEditNameModal={() => setIsEditNameOpen(true)}
+        onLogout={logout}
+      />
+
       <AnniversaryModal
         isOpen={isAnniversaryOpen}
         onClose={() => setIsAnniversaryOpen(false)}

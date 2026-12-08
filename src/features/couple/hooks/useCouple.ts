@@ -67,6 +67,8 @@ export function useCouple() {
             stats: {
               revealed_activities_count: revealedLocal.length,
               memories_with_media_count: memoriesWithMedia,
+              affections_sent_count: 0,
+              affections_received_count: 0,
             },
           }
         }
@@ -148,6 +150,8 @@ export function useCouple() {
     stats: currentCoupleQuery.data?.stats ?? {
       revealed_activities_count: 0,
       memories_with_media_count: 0,
+      affections_sent_count: 0,
+      affections_received_count: 0,
     },
     isLoadingCouple: currentCoupleQuery.isLoading,
     currentCoupleQuery,
