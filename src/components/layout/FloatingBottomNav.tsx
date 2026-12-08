@@ -53,7 +53,7 @@ function nearestTabFromPos(pos: number): AppNavTab {
  * Construye el path SVG de una cápsula redondeada (pill) cuya arista superior e inferior
  * se contraen hacia adentro ("reducción" óptica Liquid Glass) exactamente en `centerX`.
  */
-function buildPinchedPillPath(
+export function buildPinchedPillPath(
   width: number,
   height: number,
   centerX: number,
@@ -256,14 +256,16 @@ export function FloatingBottomNav({
   const measureNavMetrics = useCallback(() => {
     const nav = navRef.current
     if (!nav) return 0
-    const rect = nav.getBoundingClientRect()
-    const innerWidth = Math.max(0, rect.width - NAV_PADDING_PX * 2)
-    if (rect.width > 0 && rect.height > 0) {
+    // Usar clientWidth/clientHeight (coordenadas locales sin transform: scale)
+    const width = nav.clientWidth
+    const height = nav.clientHeight
+    const innerWidth = Math.max(0, width - NAV_PADDING_PX * 2)
+    if (width > 0 && height > 0) {
       trackWidthMv.set(innerWidth)
       const prev = navSizeRef.current
-      if (Math.abs(prev.width - rect.width) > 0.5 || Math.abs(prev.height - rect.height) > 0.5) {
-        navSizeRef.current = { width: rect.width, height: rect.height }
-        setNavSize({ width: rect.width, height: rect.height })
+      if (Math.abs(prev.width - width) > 0.5 || Math.abs(prev.height - height) > 0.5) {
+        navSizeRef.current = { width, height }
+        setNavSize({ width, height })
       }
     }
     return innerWidth
@@ -368,15 +370,13 @@ export function FloatingBottomNav({
     if (!nav) return null
     const rect = nav.getBoundingClientRect()
     if (rect.width <= 0) return null
-    const innerWidth = Math.max(1, rect.width - NAV_PADDING_PX * 2)
-    trackWidthMv.set(innerWidth)
-    if (rect.height > 0 && (navSizeRef.current.width <= 0 || navSizeRef.current.height <= 0)) {
-      navSizeRef.current = { width: rect.width, height: rect.height }
-      setNavSize({ width: rect.width, height: rect.height })
-    }
-    const slotWidth = (innerWidth - NAV_GAP_PX * (NAV_TABS.length - 1)) / NAV_TABS.length
-    const slotStep = slotWidth + NAV_GAP_PX
-    const firstCenterX = rect.left + NAV_PADDING_PX + slotWidth / 2
+    const scaleX = nav.clientWidth > 0 ? rect.width / nav.clientWidth : 1
+    const scaledPadding = NAV_PADDING_PX * scaleX
+    const scaledGap = NAV_GAP_PX * scaleX
+    const innerWidth = Math.max(1, rect.width - scaledPadding * 2)
+    const slotWidth = (innerWidth - scaledGap * (NAV_TABS.length - 1)) / NAV_TABS.length
+    const slotStep = slotWidth + scaledGap
+    const firstCenterX = rect.left + scaledPadding + slotWidth / 2
     const rawPos = (clientX - firstCenterX) / slotStep
     const maxIndex = NAV_TABS.length - 1
 
@@ -541,7 +541,7 @@ export function FloatingBottomNav({
           transformOrigin: '50% 50%',
         }}
         className={clsx(
-          'relative max-w-[292px] mx-auto mb-0 rounded-full p-1 grid grid-cols-3 gap-1 touch-none select-none will-change-transform',
+          'relative max-w-[336px] mx-auto mb-0 rounded-full p-1 grid grid-cols-3 gap-1 touch-none select-none will-change-transform',
           !hasMeasuredTrack && 'liquid-crystal-card',
           navHidden ? 'pointer-events-none' : 'pointer-events-auto'
         )}
