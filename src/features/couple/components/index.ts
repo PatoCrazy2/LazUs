@@ -1,5 +1,7 @@
+export * from './AnniversaryModal'
 export * from './AutoClaimSuccess'
 export * from './LinkResolverPage'
+export * from './NfcTagsModal'
 export * from './NfcTapToPayRadar'
 export * from './PairingRitualScreen'
 export * from './PairingSettingsModal'
