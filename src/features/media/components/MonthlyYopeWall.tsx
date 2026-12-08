@@ -7,7 +7,7 @@ import {
   Loader2,
   Lock,
   RotateCcw,
-  Share2,
+  Share,
   Shuffle,
   X,
 } from 'lucide-react'
@@ -764,7 +764,7 @@ export function MonthlyYopeWall({
               <div
                 className={`mx-auto w-11 h-11 rounded-full border flex items-center justify-center shadow-2xs ${
                   isFullScreen
-                    ? 'bg-white/12 border-white/20 text-[var(--brand-pink)]'
+                    ? 'bg-white/12 border-white/20 text-white/90'
                     : 'bg-[var(--brand-blush)]/85 border-white text-[var(--brand-magenta)]'
                 }`}
               >
@@ -1053,7 +1053,7 @@ export function MonthlyYopeWall({
                 <span>{activeShortMonth}</span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                    isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                    isFullScreen ? 'text-white/85' : 'text-[var(--brand-magenta)]'
                   } ${isMonthMenuOpen ? 'rotate-180' : ''}`}
                 />
               </button>
@@ -1079,7 +1079,7 @@ export function MonthlyYopeWall({
               >
                 <Lock
                   className={`w-3 h-3 shrink-0 ${
-                    isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                    isFullScreen ? 'text-white/90' : 'text-[var(--brand-magenta)]'
                   }`}
                 />
                 <span>{compactRemaining}</span>
@@ -1138,7 +1138,7 @@ export function MonthlyYopeWall({
                 <div className="flex items-center justify-between gap-2 text-[10px] font-ui-soft">
                   <span
                     className={`font-semibold ${
-                      isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                      isFullScreen ? 'text-white' : 'text-[var(--brand-magenta)]'
                     }`}
                   >
                     En progreso
@@ -1206,7 +1206,7 @@ export function MonthlyYopeWall({
                   onClick={handleShuffle}
                   className={`inline-flex items-center justify-center w-8 h-8 rounded-full transition-all active:scale-95 cursor-pointer ${
                     isFullScreen
-                      ? 'text-[var(--brand-pink)] hover:bg-white/15'
+                      ? 'text-white hover:bg-white/15'
                       : 'text-[var(--brand-magenta)] hover:bg-white/90'
                   }`}
                   title="Reordenar composición del mural"
@@ -1275,16 +1275,16 @@ export function MonthlyYopeWall({
               <>
                 <Loader2
                   className={`w-3.5 h-3.5 animate-spin shrink-0 ${
-                    isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                    isFullScreen ? 'text-white' : 'text-[var(--brand-magenta)]'
                   }`}
                 />
                 <span>Generando...</span>
               </>
             ) : (
               <>
-                <Share2
+                <Share
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    isFullScreen ? 'text-[var(--brand-pink)]' : 'text-[var(--brand-magenta)]'
+                    isFullScreen ? 'text-white' : 'text-[var(--brand-magenta)]'
                   }`}
                 />
                 <span>Compartir</span>

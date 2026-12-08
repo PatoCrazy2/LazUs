@@ -348,7 +348,7 @@ export function MomentsGalleryView({
             </button>
           )}
           <div className="w-full max-w-xs rounded-[28px] border border-white/18 bg-white/[0.08] px-5 py-7 text-center space-y-2 backdrop-blur-xl">
-            <Calendar className="w-5 h-5 text-[var(--brand-pink)] mx-auto opacity-90" />
+            <Calendar className="w-5 h-5 text-white/90 mx-auto" />
             <p className="font-brand-tagline text-sm font-semibold text-white">
               Tu mural mensual te espera
             </p>

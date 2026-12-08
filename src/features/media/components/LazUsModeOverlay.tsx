@@ -181,7 +181,7 @@ export function LazUsModeOverlayContent({
                 <div className="w-full max-w-sm rounded-[32px] border border-white/18 bg-white/[0.08] p-6 text-left shadow-[0_24px_64px_rgba(0,0,0,0.55)] backdrop-blur-2xl space-y-5">
                   <div className="space-y-1.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-ui-soft font-semibold tracking-wide text-white/85">
-                      <Sparkles className="h-3 w-3 text-[var(--brand-pink)]" />
+                      <Sparkles className="h-3 w-3 text-white" />
                       <span>MODO LAZUS</span>
                     </span>
                     <h2 className="font-brand-tagline text-[24px] font-bold tracking-[-0.02em] text-white">
