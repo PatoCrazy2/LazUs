@@ -84,15 +84,17 @@ export function ContextualPushPrompt({
 
   if (uiState === 'ios_needs_install') {
     return (
-      <div className="relative">
-        <CrystalIconButton
-          size="sm"
-          onClick={handleDismiss}
-          aria-label="Cerrar sugerencia de instalación"
-          className="absolute top-2.5 right-2.5 z-10 w-7 h-7 rounded-full"
-        >
-          <X className="w-3.5 h-3.5" />
-        </CrystalIconButton>
+      <div className="relative w-full">
+        <div className="absolute -top-2.5 -right-2.5 z-20">
+          <CrystalIconButton
+            size="sm"
+            onClick={handleDismiss}
+            aria-label="Cerrar sugerencia de instalación"
+            className="w-7 h-7 rounded-full shadow-sm"
+          >
+            <X className="w-3.5 h-3.5" />
+          </CrystalIconButton>
+        </div>
         <IosStandaloneInstallGuide compact />
       </div>
     )
@@ -109,22 +111,25 @@ export function ContextualPushPrompt({
       : 'Avisos 100% privados (nunca mostramos el contenido en la pantalla de bloqueo).'
 
   return (
-    <GlassPanel
-      variant="subtle"
-      radius={20}
-      padding="sm"
-      className="w-full space-y-3 text-left relative"
-    >
-      <CrystalIconButton
-        size="sm"
-        onClick={handleDismiss}
-        aria-label="Ahora no"
-        className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full"
-      >
-        <X className="w-3.5 h-3.5" />
-      </CrystalIconButton>
+    <div className="relative w-full">
+      <div className="absolute -top-2.5 -right-2.5 z-20">
+        <CrystalIconButton
+          size="sm"
+          onClick={handleDismiss}
+          aria-label="Cerrar sugerencia de avisos"
+          className="w-7 h-7 rounded-full shadow-sm"
+        >
+          <X className="w-3.5 h-3.5" />
+        </CrystalIconButton>
+      </div>
 
-      <div className="flex items-start gap-2.5 pr-7">
+      <GlassPanel
+        variant="subtle"
+        radius={20}
+        padding="sm"
+        className="w-full space-y-3 text-left"
+      >
+        <div className="flex items-start gap-2.5 pr-2">
         <CrystalTile size="sm">
           <Bell className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />
         </CrystalTile>
@@ -162,13 +167,14 @@ export function ContextualPushPrompt({
         </CrystalPillButton>
       </div>
 
-      {subscribeError && (
-        <p className="text-[11px] font-medium text-rose-700">
-          {subscribeError instanceof Error
-            ? subscribeError.message
-            : 'No se pudieron activar los avisos'}
-        </p>
-      )}
-    </GlassPanel>
+        {subscribeError && (
+          <p className="text-[11px] font-medium text-rose-700">
+            {subscribeError instanceof Error
+              ? subscribeError.message
+              : 'No se pudieron activar los avisos'}
+          </p>
+        )}
+      </GlassPanel>
+    </div>
   )
 }
