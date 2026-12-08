@@ -1,4 +1,5 @@
 export { ChromeButton, type ChromeButtonProps } from './ChromeButton'
+export { ChromeDaysSticker, type ChromeDaysStickerProps } from './ChromeDaysSticker'
 export { CrystalPillButton, type CrystalPillButtonProps } from './CrystalPillButton'
 export {
   CrystalIconButton,

@@ -104,6 +104,7 @@ describe('UsPage & Modales Liquid Crystal - UI', () => {
     expect(html).toContain('aria-label="Emilio"')
     expect(html).toContain('aria-label="&amp;"')
     expect(html).toContain('aria-label="Sofía"')
+    expect(html).toContain('data-testid="chrome-days-sticker"')
     expect(html).toContain('días juntos')
     expect(html).toContain('14')
     expect(html).toContain('retos')

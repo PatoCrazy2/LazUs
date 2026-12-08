@@ -12,6 +12,7 @@ import { useAppShell } from '../components/layout/AppShellContext'
 import { UsSettingsModal } from '../components/layout/UsSettingsModal'
 import {
   ChromeButton,
+  ChromeDaysSticker,
   CrystalIconButton,
   CrystalTile,
   GlassPanel,
@@ -252,10 +253,10 @@ export function UsPage() {
 
       {partner ? (
         <>
-          {/* Protagonista 1 (Nombres apilados en cromo) + Protagonista 2 (Días juntos discretos) */}
+          {/* Protagonista 1 (Nombres apilados en cromo) + Protagonista 2 (Sticker cromado de días juntos) */}
           <section
             aria-label="Nuestra historia"
-            className="flex flex-col items-center text-center pt-1 pb-1 space-y-3"
+            className="flex flex-col items-center text-center pt-1 pb-1 space-y-2.5"
           >
             <h1 className="sr-only">
               Nosotros: {myFirstName} y {partnerFirstName}
@@ -271,25 +272,30 @@ export function UsPage() {
               />
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsAnniversaryOpen(true)}
-              aria-label={
-                couple?.anniversary_date
-                  ? 'Editar fecha de aniversario'
-                  : 'Definir fecha de aniversario'
-              }
-              className="group inline-flex flex-col items-center rounded-3xl px-4 py-1 transition-transform active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-magenta)]/60"
-            >
-              {timeSummary ? (
-                <>
-                  <span className="font-brand-tagline text-[28px] sm:text-[30px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[var(--brand-text)] drop-shadow-[0_2px_10px_rgba(255,255,255,0.65)]">
+            {timeSummary ? (
+              <div className="flex flex-col items-center gap-2 pt-0.5">
+                <ChromeDaysSticker
+                  size={96}
+                  onClick={() => setIsAnniversaryOpen(true)}
+                  ariaLabel={
+                    couple?.anniversary_date
+                      ? 'Editar fecha de aniversario'
+                      : 'Definir fecha de aniversario'
+                  }
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setIsAnniversaryOpen(true)}
+                  className="inline-flex flex-col items-center rounded-3xl px-4 py-0.5 transition-transform active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-magenta)]/60"
+                >
+                  <span className="font-brand-tagline text-[26px] sm:text-[28px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[var(--brand-text)] drop-shadow-[0_2px_10px_rgba(255,255,255,0.65)]">
                     {timeSummary.daysTogether.toLocaleString('es-MX')}
                   </span>
-                  <span className="font-brand-tagline text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--brand-text)]/85 mt-1">
+                  <span className="font-brand-tagline text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--brand-text)]/85 mt-0.5">
                     {timeSummary.daysTogether === 1 ? 'día juntos' : 'días juntos'}
                   </span>
-                  <span className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] font-ui-soft text-[var(--brand-text-muted)]/90">
+                  <span className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] font-ui-soft text-[var(--brand-text-muted)]/95">
                     {couple?.anniversary_date ? (
                       <span>
                         Desde {timeSummary.formattedStartDate}
@@ -302,14 +308,18 @@ export function UsPage() {
                       </>
                     )}
                   </span>
-                </>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-xs font-ui-soft font-medium text-[var(--brand-text)]">
-                  <span>Toca para definir su fecha especial</span>
-                  <Pencil className="w-3 h-3 opacity-70" />
-                </span>
-              )}
-            </button>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsAnniversaryOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-ui-soft font-medium text-[var(--brand-text)] cursor-pointer"
+              >
+                <span>Toca para definir su fecha especial</span>
+                <Pencil className="w-3 h-3 opacity-70" />
+              </button>
+            )}
           </section>
 
           {/* Cápsula compacta de Estadísticas: Retos + Latidos enviados y recibidos */}
