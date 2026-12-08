@@ -26,6 +26,7 @@ export {
 } from './LiquidChromeHeartBubble'
 export { LiquidChromeText, type LiquidChromeTextProps } from './LiquidChromeText'
 export { LiquidCrystalCard, type LiquidCrystalCardProps } from './LiquidCrystalCard'
+export { LiquidGlassDroplet, type LiquidGlassDropletProps } from './LiquidGlassDroplet'
 export {
   LiquidSilkBackdropHost,
   LiquidSilkBackground,
