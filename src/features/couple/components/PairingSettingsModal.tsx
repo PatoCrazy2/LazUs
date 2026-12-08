@@ -1,9 +1,9 @@
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ArrowRight, Check, Clock, Copy, Loader2, Mail, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
-import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
+import { CrystalIconButton, LiquidCrystalCard } from '../../../components/ui'
 import { useLockBodyScroll } from '../../../hooks/useLockBodyScroll'
 import { useCouple } from '../hooks/useCouple'
 
@@ -31,6 +31,17 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
 
   const [inputCode, setInputCode] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
 
   const handleGenerateCode = async () => {
     try {
@@ -86,24 +97,26 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
               shouldReduceMotion ? { duration: 0 } : { duration: 0.3, ease: EASE_SILK }
             }
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[372px]"
+            className="relative w-full max-w-[372px]"
           >
-            <LiquidCrystalCard radius={34} className="w-full px-6 py-6 text-[#1D0E1B]">
+            <div className="absolute -top-2.5 -right-2.5 z-20">
+              <CrystalIconButton
+                size="sm"
+                onClick={onClose}
+                aria-label="Cerrar"
+                className="w-8 h-8 rounded-full shadow-sm"
+              >
+                <X className="w-4 h-4" />
+              </CrystalIconButton>
+            </div>
+
+            <LiquidCrystalCard radius={34} frosted className="w-full px-6 py-6 text-[#1D0E1B]">
               <div className="space-y-5">
                 {/* Header */}
                 <div className="flex items-center justify-between">
                   <h2 className="font-brand-tagline text-[20px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
                     Código digital
                   </h2>
-
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    aria-label="Cerrar"
-                    className="w-9 h-9 rounded-full bg-white/40 hover:bg-white/65 border border-white/80 flex items-center justify-center text-[#351B30] transition-colors cursor-pointer active:scale-95"
-                  >
-                    <X className="w-4 h-4" strokeWidth={2.2} />
-                  </button>
                 </div>
 
                 {/* Sección 1: Generar Código */}

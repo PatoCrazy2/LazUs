@@ -1,3 +1,4 @@
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Bell,
   BellOff,
@@ -8,12 +9,13 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
+import { useEffect } from 'react'
 import {
   ChromeButton,
   CrystalIconButton,
   CrystalPillButton,
   CrystalTile,
-  GlassPanel,
+  LiquidCrystalCard,
 } from '../../../components/ui'
 import { useLockBodyScroll } from '../../../hooks/useLockBodyScroll'
 import { usePushNotifications } from '../hooks/usePushNotifications'
@@ -33,6 +35,7 @@ export interface PushSettingsModalProps {
  */
 export function PushSettingsModal({ isOpen, onClose, partnerName }: PushSettingsModalProps) {
   useLockBodyScroll(isOpen)
+  const shouldReduceMotion = Boolean(useReducedMotion())
   const {
     uiState,
     isSubscribedOnDevice,
@@ -49,36 +52,69 @@ export function PushSettingsModal({ isOpen, onClose, partnerName }: PushSettings
     testError,
   } = usePushNotifications()
 
-  if (!isOpen) return null
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
 
   const displayPartner = partnerName || 'tu pareja'
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-[#2A1024]/28 backdrop-blur-md select-none">
-      <GlassPanel
-        radius={34}
-        padding="lg"
-        className="w-full max-w-[372px] text-[var(--brand-text)] space-y-5 relative"
-      >
-        {/* Header */}
-        <div className="flex justify-between items-center pb-2 border-b border-white/70">
-          <div className="flex items-center gap-2.5">
-            <CrystalTile size="sm">
-              <Bell className="w-4 h-4 text-[var(--brand-magenta)]" />
-            </CrystalTile>
-            <h2 className="font-brand-tagline text-[19px] font-bold tracking-[-0.02em] text-[var(--brand-text)]">
-              Avisos Privados
-            </h2>
-          </div>
-          <CrystalIconButton
-            size="sm"
-            onClick={onClose}
-            aria-label="Cerrar ajustes de avisos"
-            className="rounded-full"
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="push-settings-modal-title"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.18 }}
+          onClick={onClose}
+          className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-[#2A1024]/28 backdrop-blur-md select-none"
+        >
+          <motion.div
+            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-[372px]"
           >
-            <X className="w-4 h-4" />
-          </CrystalIconButton>
-        </div>
+            <div className="absolute -top-2.5 -right-2.5 z-20">
+              <CrystalIconButton
+                size="sm"
+                onClick={onClose}
+                aria-label="Cerrar ajustes de avisos"
+                className="w-8 h-8 rounded-full shadow-sm"
+              >
+                <X className="w-4 h-4" />
+              </CrystalIconButton>
+            </div>
+
+            <LiquidCrystalCard
+              radius={34}
+              frosted
+              className="w-full p-6 text-[var(--brand-text)] space-y-5"
+            >
+              {/* Header */}
+              <div className="flex items-center gap-2.5 pb-2 border-b border-white/70">
+                <CrystalTile size="sm">
+                  <Bell className="w-4 h-4 text-[var(--brand-magenta)]" />
+                </CrystalTile>
+                <h2
+                  id="push-settings-modal-title"
+                  className="font-brand-tagline text-[19px] font-bold tracking-[-0.02em] text-[var(--brand-text)]"
+                >
+                  Avisos Privados
+                </h2>
+              </div>
 
         {/* Estado por escenario */}
         {uiState === 'ios_needs_install' && <IosStandaloneInstallGuide />}
@@ -215,7 +251,10 @@ export function PushSettingsModal({ isOpen, onClose, partnerName }: PushSettings
             notificaciones.
           </span>
         </div>
-      </GlassPanel>
-    </div>
+            </LiquidCrystalCard>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }
