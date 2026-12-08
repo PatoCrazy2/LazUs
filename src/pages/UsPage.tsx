@@ -17,6 +17,7 @@ import {
   CrystalTile,
   GlassPanel,
   LiquidChromeText,
+  LiquidCrystalCard,
 } from '../components/ui'
 import { useOutboxStatus } from '../db/useOutboxStatus'
 import { EditDisplayNameModal } from '../features/auth/components'
@@ -251,20 +252,24 @@ export function UsPage() {
 
       {partner ? (
         <>
-          {/* Protagonista 1 (Nombres en cromo) + Protagonista 2 (Días juntos editorial) */}
+          {/* Protagonista 1 (Nombres apilados en cromo) + Protagonista 2 (Días juntos discretos) */}
           <section
             aria-label="Nuestra historia"
-            className="flex flex-col items-center text-center pt-2 pb-2 space-y-4"
+            className="flex flex-col items-center text-center pt-1 pb-1 space-y-3"
           >
             <h1 className="sr-only">
               Nosotros: {myFirstName} y {partnerFirstName}
             </h1>
 
-            <LiquidChromeText
-              text={`${myFirstName} & ${partnerFirstName}`}
-              maxHeightPx={52}
-              className="px-1"
-            />
+            <div className="w-full flex flex-col items-center">
+              <LiquidChromeText text={myFirstName} maxHeightPx={84} className="px-1" />
+              <LiquidChromeText text="&" maxHeightPx={42} disableFloat className="-my-3.5" />
+              <LiquidChromeText
+                text={partnerFirstName || 'Pareja'}
+                maxHeightPx={84}
+                className="px-1"
+              />
+            </div>
 
             <button
               type="button"
@@ -274,24 +279,22 @@ export function UsPage() {
                   ? 'Editar fecha de aniversario'
                   : 'Definir fecha de aniversario'
               }
-              className="group inline-flex flex-col items-center rounded-3xl px-4 py-1.5 transition-transform active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-magenta)]/60"
+              className="group inline-flex flex-col items-center rounded-3xl px-4 py-1 transition-transform active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-magenta)]/60"
             >
               {timeSummary ? (
                 <>
-                  <span className="font-brand-tagline text-[50px] sm:text-[56px] font-extrabold leading-none tracking-[-0.035em] tabular-nums text-[var(--brand-text)] drop-shadow-[0_2px_14px_rgba(255,255,255,0.65)]">
+                  <span className="font-brand-tagline text-[28px] sm:text-[30px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[var(--brand-text)] drop-shadow-[0_2px_10px_rgba(255,255,255,0.65)]">
                     {timeSummary.daysTogether.toLocaleString('es-MX')}
                   </span>
-                  <span className="font-brand-tagline text-[15px] font-semibold tracking-[-0.01em] text-[var(--brand-text)]/85 mt-1">
+                  <span className="font-brand-tagline text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--brand-text)]/85 mt-1">
                     {timeSummary.daysTogether === 1 ? 'día juntos' : 'días juntos'}
                   </span>
-                  <span className="mt-1 inline-flex items-center gap-1 text-[12px] font-ui-soft text-[var(--brand-text-muted)]/90">
+                  <span className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] font-ui-soft text-[var(--brand-text-muted)]/90">
                     {couple?.anniversary_date ? (
-                      <>
-                        <span>
-                          Desde {timeSummary.formattedStartDate}
-                          {nextAnniversaryCopy ? ` · ${nextAnniversaryCopy}` : ''}
-                        </span>
-                      </>
+                      <span>
+                        Desde {timeSummary.formattedStartDate}
+                        {nextAnniversaryCopy ? ` · ${nextAnniversaryCopy}` : ''}
+                      </span>
                     ) : (
                       <>
                         <span>Toca para definir su fecha especial</span>
@@ -301,53 +304,50 @@ export function UsPage() {
                   </span>
                 </>
               ) : (
-                <span className="inline-flex items-center gap-1.5 text-sm font-ui-soft font-medium text-[var(--brand-text)]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-ui-soft font-medium text-[var(--brand-text)]">
                   <span>Toca para definir su fecha especial</span>
-                  <Pencil className="w-3.5 h-3.5 opacity-70" />
+                  <Pencil className="w-3 h-3 opacity-70" />
                 </span>
               )}
             </button>
           </section>
 
-          {/* Estadísticas de pareja: Retos + Latidos enviados y recibidos */}
-          <GlassPanel
-            as="section"
-            aria-label="Estadísticas de pareja"
-            radius={28}
-            padding="md"
-          >
-            <div className="grid grid-cols-3 divide-x divide-white/60 text-center">
-              <div className="px-2 space-y-1">
-                <Sparkles className="w-4 h-4 text-[var(--brand-magenta)] mx-auto" />
-                <p className="font-brand-tagline text-[22px] font-extrabold leading-tight tabular-nums text-[var(--brand-text)]">
-                  {stats.revealed_activities_count.toLocaleString('es-MX')}
-                </p>
-                <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
-                  {stats.revealed_activities_count === 1 ? 'Reto' : 'Retos'}
-                </p>
-              </div>
+          {/* Cápsula compacta de Estadísticas: Retos + Latidos enviados y recibidos */}
+          <section aria-label="Estadísticas de pareja" className="w-full">
+            <LiquidCrystalCard radius={999} className="w-full px-4 py-3">
+              <div className="grid grid-cols-3 divide-x divide-white/40 text-center items-center">
+                <div className="px-2 flex flex-col items-center gap-1">
+                  <Sparkles className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
+                  <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
+                    <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
+                      {stats.revealed_activities_count.toLocaleString('es-MX')}
+                    </strong>
+                    {stats.revealed_activities_count === 1 ? 'reto' : 'retos'}
+                  </p>
+                </div>
 
-              <div className="px-2 space-y-1">
-                <Heart className="w-4 h-4 text-[var(--brand-magenta)] fill-[var(--brand-magenta)] mx-auto" />
-                <p className="font-brand-tagline text-[22px] font-extrabold leading-tight tabular-nums text-[var(--brand-text)]">
-                  {stats.affections_sent_count.toLocaleString('es-MX')}
-                </p>
-                <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
-                  Enviados
-                </p>
-              </div>
+                <div className="px-2 flex flex-col items-center gap-1">
+                  <Heart className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
+                  <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
+                    <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
+                      {stats.affections_sent_count.toLocaleString('es-MX')}
+                    </strong>
+                    enviados
+                  </p>
+                </div>
 
-              <div className="px-2 space-y-1">
-                <HeartHandshake className="w-4 h-4 text-[var(--brand-magenta)] mx-auto" />
-                <p className="font-brand-tagline text-[22px] font-extrabold leading-tight tabular-nums text-[var(--brand-text)]">
-                  {stats.affections_received_count.toLocaleString('es-MX')}
-                </p>
-                <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85">
-                  Recibidos
-                </p>
+                <div className="px-2 flex flex-col items-center gap-1">
+                  <HeartHandshake className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
+                  <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
+                    <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
+                      {stats.affections_received_count.toLocaleString('es-MX')}
+                    </strong>
+                    recibidos
+                  </p>
+                </div>
               </div>
-            </div>
-          </GlassPanel>
+            </LiquidCrystalCard>
+          </section>
         </>
       ) : (
         /* Estado sin vincular centrado, consistente con Hoy y Momentos */
