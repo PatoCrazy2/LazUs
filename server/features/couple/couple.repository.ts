@@ -1,11 +1,13 @@
-import { eq, or, and, sql } from 'drizzle-orm'
+import { eq, or, and, sql, isNotNull } from 'drizzle-orm'
 import type { DbClient } from '../../db'
 import {
   couples,
   coupleMembers,
+  dailyActivities,
   nfcTags,
   coupleInvitations,
   idempotencyKeys,
+  submissions,
   users,
 } from '../../db/schema'
 import { CoupleConflictError, IdempotencyConflictError } from './couple.errors'
@@ -122,6 +124,58 @@ export class CoupleRepository {
     return {
       couple: coupleResult[0],
       partner: partnerMembership[0] || null,
+    }
+  }
+
+  async updateCoupleAnniversary(coupleId: string, anniversaryDate: Date | null) {
+    const result = await this.db
+      .update(couples)
+      .set({
+        anniversaryDate,
+        updatedAt: new Date(),
+      })
+      .where(eq(couples.id, coupleId))
+      .returning({
+        id: couples.id,
+        anniversaryDate: couples.anniversaryDate,
+      })
+
+    return result[0] || null
+  }
+
+  /**
+   * Conteo ligero Zero-Leak: solo cuenta actividades con status === 'revealed'.
+   */
+  async getCoupleRevealedStats(coupleId: string) {
+    const [revealedRow] = await this.db
+      .select({
+        count: sql<number>`count(*)::int`,
+      })
+      .from(dailyActivities)
+      .where(
+        and(
+          eq(dailyActivities.coupleId, coupleId),
+          eq(dailyActivities.status, 'revealed')
+        )
+      )
+
+    const [mediaRow] = await this.db
+      .select({
+        count: sql<number>`count(distinct ${dailyActivities.id})::int`,
+      })
+      .from(dailyActivities)
+      .innerJoin(submissions, eq(submissions.activityId, dailyActivities.id))
+      .where(
+        and(
+          eq(dailyActivities.coupleId, coupleId),
+          eq(dailyActivities.status, 'revealed'),
+          isNotNull(submissions.mediaKey)
+        )
+      )
+
+    return {
+      revealed_activities_count: Number(revealedRow?.count ?? 0),
+      memories_with_media_count: Number(mediaRow?.count ?? 0),
     }
   }
 

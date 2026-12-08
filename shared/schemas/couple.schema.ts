@@ -58,6 +58,13 @@ export const CreateInviteCodeResponseSchema = z.object({
 export type CreateInviteCodeResponse = z.infer<typeof CreateInviteCodeResponseSchema>
 
 // 5. DTO de Consulta de Pareja Actual
+export const CoupleStatsSchema = z.object({
+  revealed_activities_count: z.number().int().min(0),
+  memories_with_media_count: z.number().int().min(0),
+})
+
+export type CoupleStats = z.infer<typeof CoupleStatsSchema>
+
 export const CurrentCoupleResponseSchema = z.object({
   couple: z
     .object({
@@ -81,6 +88,40 @@ export const CurrentCoupleResponseSchema = z.object({
       last_tapped_at: z.string().nullable(),
     })
   ),
+  stats: CoupleStatsSchema.optional(),
 })
 
 export type CurrentCoupleResponse = z.infer<typeof CurrentCoupleResponseSchema>
+
+// 6. DTO para Actualizar Fecha de Aniversario
+function isValidCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day, 12, 0, 0))
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() + 1 === month &&
+    date.getUTCDate() === day
+  )
+}
+
+export const UpdateAnniversaryInputSchema = z
+  .object({
+    anniversary_date: z
+      .string()
+      .trim()
+      .refine(isValidCalendarDate, 'Fecha de aniversario inválida (usa YYYY-MM-DD)')
+      .nullable(),
+  })
+  .strict()
+
+export type UpdateAnniversaryInput = z.infer<typeof UpdateAnniversaryInputSchema>
+
+export const UpdateAnniversaryResponseSchema = z.object({
+  anniversary_date: z.string().nullable(),
+})
+
+export type UpdateAnniversaryResponse = z.infer<typeof UpdateAnniversaryResponseSchema>

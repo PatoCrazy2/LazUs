@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import type { LoginInput, RegisterInput } from '../../../../shared'
+import type { LoginInput, RegisterInput, UpdateProfileInput } from '../../../../shared'
 import { clearLocalSessionData } from '../../../db'
 import { authApi } from '../api/auth.api'
 import { authStore } from '../store/auth.store'
@@ -147,6 +147,16 @@ export function useAuth() {
     },
   })
 
+  // Mutación de Actualización de Perfil (Nombre visible)
+  const updateProfileMutation = useMutation({
+    mutationFn: async (input: UpdateProfileInput) => {
+      const response = await authApi.updateProfile(input)
+      await authStore.saveProfile(response.user)
+      queryClient.setQueryData(AUTH_QUERY_KEY, response.user)
+      return response.user
+    },
+  })
+
   // Mutación de Logout
   const logoutMutation = useMutation({
     mutationFn: async () => {
@@ -175,9 +185,12 @@ export function useAuth() {
     refetch: meQuery.refetch,
     login: loginMutation.mutateAsync,
     register: registerMutation.mutateAsync,
+    updateProfile: updateProfileMutation.mutateAsync,
     logout: logoutMutation.mutateAsync,
     isLoggingIn: loginMutation.isPending,
     isRegistering: registerMutation.isPending,
+    isUpdatingProfile: updateProfileMutation.isPending,
+    updateProfileError: updateProfileMutation.error,
     isLoggingOut: logoutMutation.isPending,
   }
 }

@@ -8,6 +8,7 @@ import {
   ResendVerificationInputSchema,
   ResetPasswordInputSchema,
   SetPasswordInputSchema,
+  UpdateProfileInputSchema,
   VerifyEmailInputSchema,
 } from '../../../shared'
 import { getDb } from '../../db'
@@ -112,6 +113,21 @@ authRouter.post('/logout', authMiddleware, async (c) => {
 authRouter.get('/me', authMiddleware, async (c) => {
   const user = c.get('user')
   return c.json({ user }, 200)
+})
+
+// 4b. PATCH /api/auth/profile (Actualizar nombre visible)
+authRouter.patch('/profile', authMiddleware, zValidator('json', UpdateProfileInputSchema), async (c) => {
+  const input = c.req.valid('json')
+  const user = c.get('user')
+  const service = getAuthService(c)
+
+  try {
+    const updatedUser = await service.updateProfile(user.id, input)
+    return c.json({ user: updatedUser }, 200)
+  } catch (error: any) {
+    const status = error.status || 400
+    return c.json({ error: error.message }, status)
+  }
 })
 
 // 5. POST /api/auth/verify-email (Anti-Prefetch con Referrer-Policy: no-referrer)

@@ -116,7 +116,20 @@ export const SetPasswordInputSchema = z
 
 export type SetPasswordInput = z.infer<typeof SetPasswordInputSchema>
 
-// 8. DTO de Usuario Autenticado (Zero-Leak: sin passwordHash)
+// 8. Actualización de Perfil (Nombre visible)
+export const UpdateProfileInputSchema = z
+  .object({
+    displayName: z
+      .string()
+      .trim()
+      .min(2, 'El nombre debe tener al menos 2 caracteres')
+      .max(120, 'El nombre no puede exceder 120 caracteres'),
+  })
+  .strict()
+
+export type UpdateProfileInput = z.infer<typeof UpdateProfileInputSchema>
+
+// 9. DTO de Usuario Autenticado (Zero-Leak: sin passwordHash)
 export const AuthUserDtoSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),

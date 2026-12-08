@@ -5,6 +5,8 @@ import type {
   PairCoupleInput,
   PairCoupleResponse,
   ResolveIdentifierResponse,
+  UpdateAnniversaryInput,
+  UpdateAnniversaryResponse,
 } from '../../../../shared'
 
 export class CoupleApiError extends Error {
@@ -85,6 +87,16 @@ export const coupleApi = {
   async createInviteCode(): Promise<CreateInviteCodeResponse> {
     return await request<CreateInviteCodeResponse>('/api/couple/invite-code', {
       method: 'POST',
+    })
+  },
+
+  /**
+   * Actualiza o limpia la fecha de aniversario de la pareja (/api/couple/anniversary)
+   */
+  async updateAnniversary(input: UpdateAnniversaryInput): Promise<UpdateAnniversaryResponse> {
+    return await request<UpdateAnniversaryResponse>('/api/couple/anniversary', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
     })
   },
 }

@@ -1,4 +1,11 @@
-import type { AuthUserDto, RegisterInput, LoginInput, ResetPasswordInput, SetPasswordInput } from '../../../shared'
+import type {
+  AuthUserDto,
+  RegisterInput,
+  LoginInput,
+  ResetPasswordInput,
+  SetPasswordInput,
+  UpdateProfileInput,
+} from '../../../shared'
 import type { DbClient } from '../../db'
 import {
   generatePkcePair,
@@ -201,6 +208,17 @@ export class AuthService {
       throw err
     }
     return this.toAuthUserDto(user)
+  }
+
+  // --- Actualizar Perfil (Nombre visible) ---
+  async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthUserDto> {
+    const updated = await this.repository.updateUserDisplayName(userId, input.displayName)
+    if (!updated) {
+      const err = new Error('Usuario no encontrado') as Error & { status?: number }
+      err.status = 404
+      throw err
+    }
+    return this.toAuthUserDto(updated)
   }
 
   // --- Verificación de Email (Anti-Prefetch vía POST) ---

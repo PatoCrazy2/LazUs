@@ -3,6 +3,7 @@ import { zValidator } from '@hono/zod-validator'
 import {
   ClaimTagInputSchema,
   PairCoupleInputSchema,
+  UpdateAnniversaryInputSchema,
 } from '../../../shared'
 import { getDb } from '../../db'
 import {
@@ -145,3 +146,32 @@ coupleRouter.post('/invite-code', authMiddleware, async (c) => {
     )
   }
 })
+
+// 6. PATCH /api/couple/anniversary (Auth obligatorio)
+coupleRouter.patch(
+  '/anniversary',
+  authMiddleware,
+  zValidator('json', UpdateAnniversaryInputSchema),
+  async (c) => {
+    const user = c.get('user')
+    if (!user) {
+      return c.json({ error: 'No autenticado' }, 401)
+    }
+
+    const input = c.req.valid('json')
+    const service = getCoupleService(c)
+
+    try {
+      const result = await service.updateAnniversary(user.id, input)
+      return c.json(result, 200)
+    } catch (error: any) {
+      const status = error.status || 400
+      return c.json(
+        {
+          error: error.message || 'Error al actualizar la fecha de aniversario',
+        },
+        status
+      )
+    }
+  }
+)
