@@ -214,7 +214,7 @@ function PairedAppShellContent({
 
   return (
     <AppShellContext.Provider value={shellContextValue}>
-      <div className="relative z-10 min-h-[100dvh] w-full flex flex-col overflow-x-hidden bg-transparent text-[var(--brand-text)]">
+      <div className="relative z-10 min-h-[100dvh] w-full pt-safe flex flex-col overflow-x-hidden bg-transparent text-[var(--brand-text)]">
         <LiquidSilkBackground />
         <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
         <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
@@ -222,7 +222,7 @@ function PairedAppShellContent({
         {/* Top Banner if email is not yet verified */}
         <UnverifiedEmailBanner />
 
-        <main className="relative z-10 flex flex-col items-center px-5 pt-[calc(env(safe-area-inset-top,0px)+18px)] pb-[calc(7rem+env(safe-area-inset-bottom,0px))] max-w-md mx-auto w-full flex-1">
+        <main className="relative z-10 flex flex-col items-center px-5 pt-[18px] pb-[calc(7rem+env(safe-area-inset-bottom,0px))] max-w-md mx-auto w-full flex-1">
           <div className={activeTab === 'today' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
             <TodayPage />
           </div>

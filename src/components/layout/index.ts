@@ -3,7 +3,6 @@ export {
   useAppShell,
   type AppShellContextValue,
 } from './AppShellContext'
-export { AppTopBar, type AppTopBarProps } from './AppTopBar'
 export {
   FloatingBottomNav,
   type AppNavTab,
