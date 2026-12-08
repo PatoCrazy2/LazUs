@@ -1,244 +1,424 @@
-import { motion, useReducedMotion } from 'framer-motion'
-import { memo, useId } from 'react'
-import type { SilkThemePalette } from '../../lib/silkThemeStore'
+import { memo, useEffect, useId, useRef, useState } from 'react'
+import {
+  liquidSilkBackdropStore,
+  SILK_EPOCH_MS,
+} from '../../lib/liquidSilkBackdropStore'
+import { LIQUID_SILK_AMBIENT_GLSL } from '../../lib/liquidSilkShader'
+import {
+  createMutableSilkColors,
+  silkThemeStore,
+  stepSilkColors,
+  type SilkThemePalette,
+} from '../../lib/silkThemeStore'
 
 export interface LiquidGlassDropletProps {
-  /** Paleta activa de LiquidSilkBackground para teñir dinámicamente la gota de cristal. */
+  /** Paleta activa de LiquidSilkBackground para sincronizar el color de la gota de cristal. */
   palette: SilkThemePalette
   /** Tamaño CSS cuadrado en píxeles (por defecto 74px). */
   size?: number
   className?: string
 }
 
-/**
- * Silueta orgánica tipo gota/burbuja de cristal líquido (inclinada ~35°),
- * inspirada en docs/references/us-page.png.
- */
-const DROPLET_PATH =
-  'M 68.5 14.5 C 86.5 14.5 96.5 29.5 93.5 47.5 C 90.5 64.5 76.5 76.5 61.5 85.5 C 46.5 94.5 29.5 99.5 19.5 89.5 C 9.5 79.5 13.5 60.5 24.5 45.5 C 35.5 30.5 50.5 14.5 68.5 14.5 Z'
+const VERTEX_SHADER_SOURCE = `
+  attribute vec2 a_position;
+  void main() {
+    gl_Position = vec4(a_position, 0.0, 1.0);
+  }
+`
+
+const FRAGMENT_SHADER_SOURCE = `
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+  precision highp float;
+  #else
+  precision mediump float;
+  #endif
+
+  uniform vec2 u_canvasCss;
+  uniform float u_dpr;
+  uniform vec4 u_rect;
+  uniform vec2 u_viewport;
+  uniform float u_time;
+  uniform float u_intensity;
+
+  ${LIQUID_SILK_AMBIENT_GLSL}
+
+  // Cápsula asimétrica de radio variable (Inigo Quilez) para envolvente orgánica de gelatina
+  float sdUnevenCapsule(vec2 p, vec2 pa, vec2 pb, float r1, float r2) {
+    p -= pa;
+    pb -= pa;
+    float h = dot(pb, pb);
+    vec2 q = vec2(dot(p, vec2(pb.y, -pb.x)), dot(p, pb)) / h;
+    q.x = abs(q.x);
+    float b = r1 - r2;
+    vec2 c = vec2(sqrt(h - b * b), b);
+    float k = c.x * q.y - c.y * q.x;
+    float m = dot(c, q);
+    float n = dot(q, q);
+    if (k < 0.0) return sqrt(h * n) - r1;
+    else if (k > c.x) return sqrt(h * (n + 1.0 - 2.0 * q.y)) - r2;
+    return m - r1;
+  }
+
+  // Silueta exacta de Glossy Pink Jelly Droplet.png:
+  // lóbulo superior-derecho amplio y convexo + lóbulo inferior-izquierdo redondeado
+  // + dos inflexiones orgánicas muy suaves (flanco superior-izquierdo y base inferior)
+  float sdDroplet(vec2 p) {
+    float base = sdUnevenCapsule(p, vec2(-0.42, 0.46), vec2(0.20, -0.14), 0.34, 0.56);
+    vec2 dTopLeft = p - vec2(-0.36, -0.18);
+    vec2 dBottom = p - vec2(-0.04, 0.68);
+    float pinchTopLeft = exp(-dot(dTopLeft, dTopLeft) * 5.2) * 0.085;
+    float pinchBottom = exp(-dot(dBottom, dBottom) * 6.5) * 0.065;
+    return base + pinchTopLeft + pinchBottom;
+  }
+
+  void main() {
+    vec2 canvasPos = vec2(
+      gl_FragCoord.x / u_dpr,
+      u_canvasCss.y - gl_FragCoord.y / u_dpr
+    );
+
+    // Coordenadas normalizadas centradas en [-1, 1] con margen para sombra y destello cáustico
+    vec2 uv = (canvasPos / max(u_canvasCss, vec2(1.0))) * 2.0 - 1.0;
+    vec2 p = uv * 1.08;
+
+    float d = sdDroplet(p);
+
+    // Sombra flotante suave debajo de la gota teñida con el tono profundo de la seda
+    float dShadow = sdDroplet(p - vec2(0.02, 0.09));
+    float shadowAlpha = (1.0 - smoothstep(-0.08, 0.24, dShadow)) * 0.28;
+    vec3 shadowRgb = mix(u_silk_c0, vec3(0.28, 0.02, 0.18), 0.35);
+
+    // Destello cáustico exterior sutil en la punta inferior izquierda
+    float outerCausticDist = length(p - vec2(-0.46, 0.68));
+    float outerCaustic = exp(-outerCausticDist * outerCausticDist * 32.0) * 0.45;
+
+    float aa = 0.024;
+    if (d > aa) {
+      float outA = clamp(shadowAlpha + outerCaustic * (1.0 - shadowAlpha), 0.0, 1.0);
+      vec3 outPremul = shadowRgb * shadowAlpha + vec3(1.0) * outerCaustic * (1.0 - shadowAlpha);
+      gl_FragColor = vec4(outPremul, outA);
+      return;
+    }
+
+    float glassAlpha = 1.0 - smoothstep(-aa, aa, d);
+    float inward = max(0.0, -d);
+
+    // Normal analítica 2D del contorno orgánico
+    float eps = 0.008;
+    vec2 grad = vec2(
+      sdDroplet(p + vec2(eps, 0.0)) - sdDroplet(p - vec2(eps, 0.0)),
+      sdDroplet(p + vec2(0.0, eps)) - sdDroplet(p - vec2(0.0, eps))
+    );
+    float gLen = length(grad);
+    vec2 outDir = gLen > 0.0001 ? grad / gLen : vec2(0.0, -1.0);
+
+    // Perfil de domo 3D regordete (vidrio soplado grueso con bisel Fresnel marcado)
+    float u = clamp(inward / 0.34, 0.0, 1.0);
+    float bevelSlope = pow(1.0 - u, 1.48) * 2.35;
+    vec2 domeTilt = p * 0.42;
+    vec3 N = normalize(vec3(outDir * bevelSlope + domeTilt, 1.0));
+    vec3 V = vec3(0.0, 0.0, 1.0);
+
+    // UV real del viewport detrás de este píxel + refracción Snell pronunciada
+    vec2 baseScreenUv = (u_rect.xy + canvasPos) / max(u_viewport, vec2(1.0));
+    float rimCurve = pow(1.0 - u, 1.15);
+    vec2 refractPx = -N.xy * (52.0 * rimCurve + 18.0);
+    vec2 refractUv = refractPx / max(u_viewport, vec2(1.0));
+
+    // Muestreo cristalino de la seda con ligera dispersión prismática en el borde
+    vec3 silkBg = sampleAmbientLiquidSilk(baseScreenUv + refractUv, u_viewport, u_time, u_intensity);
+    float prism = (1.0 - u) * 0.22;
+    if (prism > 0.01) {
+      float rCh = sampleAmbientSilkBase(baseScreenUv + refractUv * (1.0 - prism), u_viewport, u_time, u_intensity).r;
+      float bCh = sampleAmbientSilkBase(baseScreenUv + refractUv * (1.0 + prism), u_viewport, u_time, u_intensity).b;
+      silkBg.r = mix(silkBg.r, rCh, (1.0 - u) * 0.52);
+      silkBg.b = mix(silkBg.b, bCh, (1.0 - u) * 0.52);
+    }
+
+    // Absorción óptica Beer-Lambert: centro luminoso y bordes con profundidad saturada de la paleta
+    vec3 deepTint = mix(u_silk_c0, u_silk_c1, 0.35);
+    vec3 brightTint = mix(u_silk_c2, u_silk_c3, 0.55);
+    float edgeDensity = pow(1.0 - u, 1.35);
+    vec3 glassCol = mix(silkBg, brightTint, 0.20 * u);
+    glassCol = mix(glassCol, deepTint, edgeDensity * 0.42);
+
+    // Surco interno de reflexión de espesor (característico del vidrio grueso)
+    float innerGroove = exp(-pow((inward - 0.075) / 0.038, 2.0));
+    glassCol = mix(glassCol, deepTint * 0.85, innerGroove * 0.32);
+
+    // Fresnel especular en el contorno
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+    glassCol = mix(glassCol, vec3(1.0), fresnel * 0.48);
+
+    // Reflejo húmedo curvo principal en el flanco superior izquierdo (igual a la referencia)
+    vec3 keyLight = normalize(vec3(-0.62, -0.58, 0.52));
+    vec3 H1 = normalize(keyLight + V);
+    float specBroad = pow(max(dot(N, H1), 0.0), 11.0);
+    float specCore = pow(max(dot(N, H1), 0.0), 42.0);
+    // Refuerzo focalizado alargado siguiendo el flanco superior izquierdo (-44°)
+    vec2 rp = p - vec2(-0.18, -0.05);
+    vec2 rpRot = vec2(rp.x * 0.72 + rp.y * 0.69, -rp.x * 0.69 + rp.y * 0.72);
+    float ridgeMask = exp(-dot(rpRot * vec2(2.6, 1.05), rpRot * vec2(2.6, 1.05)) * 2.4);
+    // Pequeño brillo ovalado en la coronilla superior derecha
+    vec2 crownP = p - vec2(0.24, -0.46);
+    float crownSpot = exp(-dot(crownP * vec2(2.2, 3.4), crownP * vec2(2.2, 3.4)) * 4.5);
+    glassCol += vec3(1.0, 0.98, 0.995) * (specBroad * 0.56 + specCore * 0.90 + ridgeMask * 0.30 + crownSpot * 0.36);
+
+    // Reflejo curvo interno recorriendo el arco inferior derecho
+    vec3 rimLight = normalize(vec3(0.68, 0.56, 0.48));
+    float specSide = pow(max(dot(N, normalize(rimLight + V)), 0.0), 18.0) * pow(1.0 - u, 1.25);
+    glassCol += vec3(1.0) * specSide * 0.58;
+
+    // Destello cáustico luminoso en la punta inferior izquierda (icono de la referencia)
+    vec2 cp = p - vec2(-0.45, 0.66);
+    float cDist = length(cp);
+    float causticCore = exp(-cDist * cDist * 44.0);
+    float causticHalo = exp(-cDist * cDist * 13.0);
+    float starV = exp(-abs(cp.x) * 32.0 - abs(cp.y) * 5.0) * 0.45;
+    float starH = exp(-abs(cp.y) * 32.0 - abs(cp.x) * 5.0) * 0.45;
+    glassCol += vec3(1.0) * (causticCore * 1.05 + causticHalo * 0.40 + starV + starH);
+
+    // Doble labio exterior blanco-nacarado nítido rodeando la gota
+    float outerLip = exp(-pow(inward / 0.026, 1.9));
+    float innerHaloLip = exp(-pow((inward - 0.055) / 0.022, 2.0)) * 0.34;
+    glassCol = mix(glassCol, vec3(1.0), clamp(outerLip * 0.92 + innerHaloLip, 0.0, 0.97));
+
+    glassCol = clamp(glassCol, 0.0, 1.0);
+
+    float outA = glassAlpha + shadowAlpha * (1.0 - glassAlpha);
+    vec3 outPremul = glassCol * glassAlpha + shadowRgb * shadowAlpha * (1.0 - glassAlpha);
+    gl_FragColor = vec4(outPremul, outA);
+  }
+`
+
+function compileShader(
+  gl: WebGLRenderingContext,
+  type: number,
+  source: string
+): WebGLShader | null {
+  const shader = gl.createShader(type)
+  if (!shader) return null
+  gl.shaderSource(shader, source)
+  gl.compileShader(shader)
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader)
+    return null
+  }
+  return shader
+}
+
+const FALLBACK_DROPLET_PATH =
+  'M 69 10 C 90 10 102 27 100 50 C 98 73 82 91 58 95 C 45 97 38 103 27 101 C 14 99 8 84 12 69 C 16 55 27 45 36 33 C 46 20 55 10 69 10 Z'
 
 /**
- * Burbuja orgánica de cristal líquido con refracción interna Fresnel, reflejo húmedo
- * especular y destello cáustico sincronizados a la paleta de `silkThemeStore`.
- * Renderizada en SVG vectorial multi-capa (cero contextos WebGL adicionales).
+ * Burbuja orgánica 3D de cristal líquido (SDF WebGL óptico) sincronizada con
+ * `LIQUID_SILK_AMBIENT_GLSL` y `silkThemeStore`. Geometría completamente quieta
+ * (sin animación de escala), con refracción real, bisel Fresnel y destello cáustico.
  */
 export const LiquidGlassDroplet = memo(function LiquidGlassDroplet({
   palette,
   size = 74,
   className = '',
 }: LiquidGlassDropletProps) {
-  const shouldReduceMotion = Boolean(useReducedMotion())
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [isWebGLReady, setIsWebGLReady] = useState(false)
   const uid = useId().replace(/:/g, '')
 
-  const ids = {
-    clip: `lgd-clip-${uid}`,
-    bodyGrad: `lgd-body-${uid}`,
-    depthGrad: `lgd-depth-${uid}`,
-    silkRibbon: `lgd-ribbon-${uid}`,
-    rimGrad: `lgd-rim-${uid}`,
-    specMain: `lgd-spec-main-${uid}`,
-    caustic: `lgd-caustic-${uid}`,
-    shadowBlur: `lgd-shadow-${uid}`,
-    softBlur: `lgd-soft-${uid}`,
-    specBlur: `lgd-spec-blur-${uid}`,
-  }
+  useEffect(() => {
+    const container = containerRef.current
+    const canvas = canvasRef.current
+    if (!container || !canvas || typeof window === 'undefined') return
+
+    const gl = canvas.getContext('webgl', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'low-power',
+      preserveDrawingBuffer: false,
+    })
+
+    if (!gl) return
+
+    const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SOURCE)
+    const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SOURCE)
+    if (!vertexShader || !fragmentShader) return
+
+    const program = gl.createProgram()
+    if (!program) {
+      gl.deleteShader(vertexShader)
+      gl.deleteShader(fragmentShader)
+      return
+    }
+
+    gl.attachShader(program, vertexShader)
+    gl.attachShader(program, fragmentShader)
+    gl.linkProgram(program)
+
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program)
+      gl.deleteShader(vertexShader)
+      gl.deleteShader(fragmentShader)
+      return
+    }
+
+    gl.useProgram(program)
+
+    const positionBuffer = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer)
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+      gl.STATIC_DRAW
+    )
+
+    const posLoc = gl.getAttribLocation(program, 'a_position')
+    gl.enableVertexAttribArray(posLoc)
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0)
+
+    const uCanvasCss = gl.getUniformLocation(program, 'u_canvasCss')
+    const uDpr = gl.getUniformLocation(program, 'u_dpr')
+    const uRect = gl.getUniformLocation(program, 'u_rect')
+    const uViewport = gl.getUniformLocation(program, 'u_viewport')
+    const uTime = gl.getUniformLocation(program, 'u_time')
+    const uIntensity = gl.getUniformLocation(program, 'u_intensity')
+    const uSilkC0 = gl.getUniformLocation(program, 'u_silk_c0')
+    const uSilkC1 = gl.getUniformLocation(program, 'u_silk_c1')
+    const uSilkC2 = gl.getUniformLocation(program, 'u_silk_c2')
+    const uSilkC3 = gl.getUniformLocation(program, 'u_silk_c3')
+
+    const silkColors = createMutableSilkColors(silkThemeStore.getPalette())
+    const prefersReducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    let rafId = 0
+    let isDisposed = false
+
+    const drawFrame = (now: number) => {
+      if (isDisposed || document.hidden) {
+        rafId = 0
+        return
+      }
+
+      const rect = container.getBoundingClientRect()
+      const w = Math.max(1, rect.width)
+      const h = Math.max(1, rect.height)
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const pxW = Math.max(1, Math.round(w * dpr))
+      const pxH = Math.max(1, Math.round(h * dpr))
+
+      if (canvas.width !== pxW || canvas.height !== pxH) {
+        canvas.width = pxW
+        canvas.height = pxH
+        gl.viewport(0, 0, pxW, pxH)
+      }
+
+      const elapsed = prefersReducedMotion ? 0 : (now - SILK_EPOCH_MS) * 0.001
+      const { pulseActive } = liquidSilkBackdropStore.getSnapshot()
+      stepSilkColors(silkColors, silkThemeStore.getPalette(), 0.12)
+
+      gl.clearColor(0, 0, 0, 0)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.uniform2f(uCanvasCss, w, h)
+      gl.uniform1f(uDpr, dpr)
+      gl.uniform4f(uRect, rect.left, rect.top, w, h)
+      gl.uniform2f(uViewport, Math.max(1, window.innerWidth), Math.max(1, window.innerHeight))
+      gl.uniform1f(uTime, elapsed)
+      gl.uniform1f(uIntensity, pulseActive ? 1.2 : 1.0)
+      gl.uniform3f(uSilkC0, silkColors[0], silkColors[1], silkColors[2])
+      gl.uniform3f(uSilkC1, silkColors[3], silkColors[4], silkColors[5])
+      gl.uniform3f(uSilkC2, silkColors[6], silkColors[7], silkColors[8])
+      gl.uniform3f(uSilkC3, silkColors[9], silkColors[10], silkColors[11])
+
+      gl.drawArrays(gl.TRIANGLES, 0, 6)
+
+      if (!prefersReducedMotion) {
+        rafId = window.requestAnimationFrame(drawFrame)
+      }
+    }
+
+    const scheduleDraw = () => {
+      if (isDisposed || document.hidden || rafId !== 0) return
+      rafId = window.requestAnimationFrame(drawFrame)
+    }
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        scheduleDraw()
+      } else if (rafId) {
+        window.cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+    }
+
+    const unsubscribeTheme = silkThemeStore.subscribe(() => {
+      if (prefersReducedMotion) {
+        scheduleDraw()
+      }
+    })
+
+    setIsWebGLReady(true)
+    scheduleDraw()
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    return () => {
+      isDisposed = true
+      if (rafId) window.cancelAnimationFrame(rafId)
+      unsubscribeTheme()
+      document.removeEventListener('visibilitychange', handleVisibility)
+      gl.deleteBuffer(positionBuffer)
+      gl.deleteProgram(program)
+      gl.deleteShader(vertexShader)
+      gl.deleteShader(fragmentShader)
+    }
+  }, [])
 
   return (
-    <motion.div
+    <div
+      ref={containerRef}
       aria-hidden="true"
       data-testid="liquid-glass-droplet"
-      animate={
-        shouldReduceMotion
-          ? undefined
-          : {
-              scale: [1, 1.028, 0.992, 1],
-              rotate: [0, 1.4, -1.1, 0],
-              y: [0, -1.5, 0.5, 0],
-            }
-      }
-      transition={
-        shouldReduceMotion
-          ? undefined
-          : {
-              duration: 5.8,
-              repeat: Infinity,
-              ease: 'easeInOut',
-            }
-      }
       style={{ width: size, height: size }}
       className={`relative inline-flex items-center justify-center shrink-0 select-none ${className}`.trim()}
     >
-      <svg
-        viewBox="0 0 112 112"
-        width={size}
-        height={size}
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="w-full h-full overflow-visible"
-      >
-        <defs>
-          <clipPath id={ids.clip}>
-            <path d={DROPLET_PATH} />
-          </clipPath>
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className={`block w-full h-full pointer-events-none transition-opacity duration-200 ${
+          isWebGLReady ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
 
-          {/* Sombra de contacto suave teñida con el tono profundo de la seda */}
-          <filter id={ids.shadowBlur} x="-35%" y="-35%" width="170%" height="170%">
-            <feGaussianBlur stdDeviation="5.5" />
-          </filter>
-
-          {/* Difuminado suave para capas de refracción interna */}
-          <filter id={ids.softBlur} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="3.4" />
-          </filter>
-
-          {/* Difuminado ligero para el reflejo húmedo superior */}
-          <filter id={ids.specBlur} x="-25%" y="-25%" width="150%" height="150%">
-            <feGaussianBlur stdDeviation="1.35" />
-          </filter>
-
-          {/* Cuerpo óptico Fresnel: centro cristalino que gana densidad cromática en el borde */}
-          <radialGradient
-            id={ids.bodyGrad}
-            cx="42%"
-            cy="38%"
-            r="64%"
-            fx="36%"
-            fy="32%"
-          >
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.46" />
-            <stop offset="34%" stopColor={palette.brandBlush} stopOpacity="0.42" />
-            <stop offset="72%" stopColor={palette.brandPink} stopOpacity="0.62" />
-            <stop offset="100%" stopColor={palette.brandMagenta} stopOpacity="0.82" />
-          </radialGradient>
-
-          {/* Profundidad interna inferior-derecha para volumen 3D */}
-          <radialGradient id={ids.depthGrad} cx="72%" cy="74%" r="58%">
-            <stop offset="0%" stopColor={palette.brandMagenta} stopOpacity="0.58" />
-            <stop offset="55%" stopColor={palette.brandPink} stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-          </radialGradient>
-
-          {/* Textura líquida diagonal interna (seda refractada dentro de la burbuja) */}
-          <linearGradient id={ids.silkRibbon} x1="18%" y1="78%" x2="86%" y2="18%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.42" />
-            <stop offset="42%" stopColor={palette.brandBlush} stopOpacity="0.16" />
-            <stop offset="72%" stopColor={palette.brandMagenta} stopOpacity="0.24" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.34" />
-          </linearGradient>
-
-          {/* Bisel especular exterior nacarado */}
-          <linearGradient id={ids.rimGrad} x1="12%" y1="88%" x2="88%" y2="14%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
-            <stop offset="32%" stopColor="#FFFFFF" stopOpacity="0.55" />
-            <stop offset="68%" stopColor="#FFFFFF" stopOpacity="0.72" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.96" />
-          </linearGradient>
-
-          {/* Reflejo húmedo superior izquierdo */}
-          <linearGradient id={ids.specMain} x1="16%" y1="18%" x2="82%" y2="82%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-            <stop offset="60%" stopColor="#FFFFFF" stopOpacity="0.52" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-          </linearGradient>
-
-          {/* Destello cáustico luminoso en el lóbulo inferior izquierdo */}
-          <radialGradient id={ids.caustic} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
-            <stop offset="38%" stopColor="#FFFFFF" stopOpacity="0.62" />
-            <stop offset="75%" stopColor={palette.brandBlush} stopOpacity="0.25" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-
-        {/* 1. Sombra flotante suave */}
-        <path
-          d={DROPLET_PATH}
-          transform="translate(2, 7) scale(0.96)"
-          fill={palette.brandMagenta}
-          fillOpacity="0.28"
-          filter={`url(#${ids.shadowBlur})`}
-        />
-
-        {/* 2. Cuerpo y refracciones internas recortadas a la silueta */}
-        <g clipPath={`url(#${ids.clip})`}>
-          {/* Base de cristal Fresnel */}
-          <path d={DROPLET_PATH} fill={`url(#${ids.bodyGrad})`} />
-
-          {/* Volumen interno inferior derecho */}
-          <path d={DROPLET_PATH} fill={`url(#${ids.depthGrad})`} />
-
-          {/* Onda líquida interna (textura refractada) */}
+      {/* Fallback estático limpio para SSR o dispositivos sin WebGL */}
+      {!isWebGLReady && (
+        <svg
+          viewBox="0 0 112 112"
+          width={size}
+          height={size}
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+        >
+          <defs>
+            <radialGradient id={`lgd-fb-${uid}`} cx="40%" cy="35%" r="65%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.45" />
+              <stop offset="55%" stopColor={palette.brandPink} stopOpacity="0.58" />
+              <stop offset="100%" stopColor={palette.brandMagenta} stopOpacity="0.82" />
+            </radialGradient>
+          </defs>
           <path
-            d="M 14 78 C 30 62 46 68 62 50 C 76 34 86 24 98 28 L 98 64 C 82 78 58 94 24 98 Z"
-            fill={`url(#${ids.silkRibbon})`}
-            filter={`url(#${ids.softBlur})`}
-          />
-
-          {/* Núcleo translúcido interno (efecto lupa) */}
-          <ellipse
-            cx="58"
-            cy="52"
-            rx="24"
-            ry="18"
-            transform="rotate(-34 58 52)"
-            fill="#FFFFFF"
-            fillOpacity="0.14"
-            filter={`url(#${ids.softBlur})`}
-          />
-
-          {/* Borde interno grueso (refracción de espesor de vidrio) */}
-          <path
-            d={DROPLET_PATH}
+            d={FALLBACK_DROPLET_PATH}
+            fill={`url(#lgd-fb-${uid})`}
             stroke="#FFFFFF"
-            strokeOpacity="0.48"
-            strokeWidth="5.2"
-            filter={`url(#${ids.specBlur})`}
+            strokeOpacity="0.9"
+            strokeWidth="1.8"
           />
-
-          {/* Reflejo húmedo curvo principal (arco superior izquierdo) */}
-          <path
-            d="M 33 48 C 40 34 54 22 69 21 C 61 28 49 41 42 54 C 38 61 31 61 30 56 C 29.5 53 31 50.5 33 48 Z"
-            fill={`url(#${ids.specMain})`}
-            filter={`url(#${ids.specBlur})`}
-          />
-
-          {/* Micro-brillo nítido encima del reflejo húmedo */}
-          <path
-            d="M 41 37 C 46.5 30 54.5 24.5 62 23.5 C 56 28 48.5 34.5 44 41.5 C 42 44.5 38.5 40.5 41 37 Z"
-            fill="#FFFFFF"
-            fillOpacity="0.88"
-          />
-
-          {/* Reflejo secundario sutil en el borde derecho */}
-          <path
-            d="M 86 35 C 89.5 44 86 58 76 68 C 82 57 84.5 45 83.5 37 C 83.2 34.5 85 33 86 35 Z"
-            fill="#FFFFFF"
-            fillOpacity="0.45"
-            filter={`url(#${ids.specBlur})`}
-          />
-
-          {/* Destello cáustico luminoso en el borde inferior izquierdo */}
-          <circle cx="29" cy="86" r="16" fill={`url(#${ids.caustic})`} />
-          <ellipse
-            cx="28"
-            cy="86"
-            rx="9"
-            ry="4.5"
-            transform="rotate(24 28 86)"
-            fill="#FFFFFF"
-            fillOpacity="0.9"
-            filter={`url(#${ids.specBlur})`}
-          />
-        </g>
-
-        {/* 3. Contorno exterior especular fino */}
-        <path
-          d={DROPLET_PATH}
-          stroke={`url(#${ids.rimGrad})`}
-          strokeWidth="1.65"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </motion.div>
+          <circle cx="28" cy="86" r="10" fill="#FFFFFF" fillOpacity="0.7" />
+        </svg>
+      )}
+    </div>
   )
 })

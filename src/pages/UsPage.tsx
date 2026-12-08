@@ -381,10 +381,10 @@ export function UsPage() {
 
       {/* Tarjeta secundaria: Atmósfera de seda (estilo liquid-glass horizontal) */}
       <section aria-label="Atmósfera de seda" className="w-full">
-        <LiquidCrystalCard radius={34} className="w-full px-4 py-4">
-          <div className="flex items-center gap-3.5">
-            <div className="shrink-0 flex items-center justify-center pl-0.5">
-              <LiquidGlassDroplet palette={activePalette} size={72} />
+        <LiquidCrystalCard radius={34} className="w-full px-4 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="shrink-0 flex items-center justify-center">
+              <LiquidGlassDroplet palette={activePalette} size={92} />
             </div>
 
             <div aria-hidden="true" className="w-px self-stretch my-1 bg-white/40 shrink-0" />
