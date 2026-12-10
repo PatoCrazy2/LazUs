@@ -6,6 +6,7 @@ import {
   useReducedMotion,
   useSpring,
   useTransform,
+  useVelocity,
 } from 'framer-motion'
 import { Images, Sun, Users, type LucideIcon } from 'lucide-react'
 import {
@@ -176,6 +177,7 @@ export function FloatingBottomNav({
     damping: 36,
     mass: 0.72,
   })
+  const smoothPosVelocity = useVelocity(smoothPos)
 
   const lensTarget = useMotionValue(0)
   const lensProgress = useSpring(lensTarget, {
@@ -198,24 +200,40 @@ export function FloatingBottomNav({
     return pos * (slotWidth + NAV_GAP_PX)
   })
 
-  const indicatorScaleX = useTransform([smoothPos, lensProgress], (values) => {
-    if (shouldReduceMotion) return 1
-    const pos = values[0] as number
-    const lens = values[1] as number
-    if (lens <= 0.001) return 1
-    const distFromCenter = Math.min(0.5, Math.abs(pos - Math.round(pos)))
-    const rawBetween = distFromCenter * 2
-    const between = 0.5 - 0.5 * Math.cos(rawBetween * Math.PI)
-    // Pop centrado desbordando (1.10) -> reduce solo el ancho entre categorías (0.78)
-    const targetScaleX = 1.1 - 0.32 * between
-    return 1 + (targetScaleX - 1) * lens
-  })
+  const indicatorScaleX = useTransform(
+    [smoothPos, lensProgress, smoothPosVelocity],
+    (values) => {
+      if (shouldReduceMotion) return 1
+      const pos = values[0] as number
+      const lens = values[1] as number
+      const velocity = values[2] as number
+      // Micro-estiramiento líquido proporcional a la velocidad en tap directo (sin scrubbing)
+      const tapStretch = Math.tanh(Math.abs(velocity) / 14) * 0.11
+      const tapScaleX = 1 + tapStretch
+      if (lens <= 0.001) return tapScaleX
 
-  const indicatorScaleY = useTransform(lensProgress, (lens) => {
+      const distFromCenter = Math.min(0.5, Math.abs(pos - Math.round(pos)))
+      const rawBetween = distFromCenter * 2
+      const between = 0.5 - 0.5 * Math.cos(rawBetween * Math.PI)
+      // Pop centrado desbordando (1.10) -> reduce solo el ancho entre categorías (0.78)
+      const scrubScaleX = 1.1 - 0.32 * between
+      const clampedLens = Math.max(0, Math.min(1, lens))
+      return tapScaleX * (1 - clampedLens) + scrubScaleX * clampedLens
+    }
+  )
+
+  const indicatorScaleY = useTransform([lensProgress, smoothPosVelocity], (values) => {
     if (shouldReduceMotion) return 1
-    if (lens <= 0.001) return 1
+    const lens = values[0] as number
+    const velocity = values[1] as number
+    const tapStretch = Math.tanh(Math.abs(velocity) / 14) * 0.11
+    const tapScaleY = 1 - tapStretch * 0.35
+    if (lens <= 0.001) return tapScaleY
+
     // Mantiene la altura constante desbordando la barra durante todo el arrastre
-    return 1 + 0.36 * lens
+    const scrubScaleY = 1 + 0.36 * lens
+    const clampedLens = Math.max(0, Math.min(1, lens))
+    return tapScaleY * (1 - clampedLens) + scrubScaleY * clampedLens
   })
 
   const syncBarPinchPaths = useCallback(
@@ -624,7 +642,25 @@ export function FloatingBottomNav({
                   : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)] font-medium'
               )}
             >
-              <Icon className="relative z-10 w-[17px] h-[17px]" strokeWidth={isActive ? 2.3 : 1.9} />
+              <motion.span
+                data-nav-icon-active={isActive ? 'true' : 'false'}
+                initial={false}
+                animate={
+                  shouldReduceMotion
+                    ? { scale: 1, y: 0 }
+                    : isActive
+                      ? { scale: [1, 1.14, 1], y: [0, -1, 0] }
+                      : { scale: 1, y: 0 }
+                }
+                transition={
+                  shouldReduceMotion
+                    ? { duration: 0 }
+                    : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+                }
+                className="relative z-10 inline-flex items-center justify-center"
+              >
+                <Icon className="w-[17px] h-[17px]" strokeWidth={isActive ? 2.3 : 1.9} />
+              </motion.span>
               <span className="relative z-10 leading-none">{item.label}</span>
             </button>
           )
