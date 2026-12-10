@@ -368,6 +368,7 @@ export function TodayActivityCard({
                         partnerName={partnerName}
                         accentColor={meta.color}
                         gapClassName="gap-3"
+                        autoReplayDrawing
                       />
                     </motion.div>
                   )}
