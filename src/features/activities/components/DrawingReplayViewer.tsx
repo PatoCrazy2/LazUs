@@ -3,9 +3,11 @@ import { MotionConfigContext, useReducedMotion } from 'framer-motion'
 import { RotateCcw } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { DrawingPayload } from '../../../../shared'
-import { computeDrawingMetrics, renderDrawingToContext } from '../utils/drawing-engine'
-
-const REPLAY_DURATION_MS = 2000
+import {
+  computeAdaptiveReplayDurationMs,
+  computeDrawingMetrics,
+  renderDrawingToContext,
+} from '../utils/drawing-engine'
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
@@ -16,6 +18,7 @@ export interface DrawingReplayViewerProps {
   label?: string
   autoReplay?: boolean
   replayTrigger?: number
+  durationMsOverride?: number
   showReplayButton?: boolean
   className?: string
 }
@@ -30,6 +33,7 @@ export function DrawingReplayViewer({
   label,
   autoReplay = false,
   replayTrigger,
+  durationMsOverride,
   showReplayButton = true,
   className,
 }: DrawingReplayViewerProps) {
@@ -52,6 +56,11 @@ export function DrawingReplayViewer({
   const sizeRef = useRef<{ pxW: number; pxH: number }>({ pxW: 0, pxH: 0 })
 
   const metrics = useMemo(() => computeDrawingMetrics(payload.strokes), [payload.strokes])
+  const replayDurationMs = useMemo(
+    () =>
+      durationMsOverride ?? computeAdaptiveReplayDurationMs(metrics, payload.strokes.length),
+    [durationMsOverride, metrics, payload.strokes.length]
+  )
 
   const drawFrame = useCallback(
     (progress: number) => {
@@ -116,7 +125,7 @@ export function DrawingReplayViewer({
 
     const tick = (now: number) => {
       const elapsed = now - startTime
-      const raw = Math.min(1, Math.max(0, elapsed / REPLAY_DURATION_MS))
+      const raw = Math.min(1, Math.max(0, elapsed / replayDurationMs))
       const eased = easeInOutCubic(raw)
       progressRef.current = eased
       drawFrame(eased)
@@ -131,7 +140,7 @@ export function DrawingReplayViewer({
     }
 
     rafIdRef.current = requestAnimationFrame(tick)
-  }, [drawFrame, shouldReduceMotion])
+  }, [drawFrame, replayDurationMs, shouldReduceMotion])
 
   const hasTriggeredInitialAuto = useRef(false)
   useEffect(() => {

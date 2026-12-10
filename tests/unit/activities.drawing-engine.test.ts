@@ -5,7 +5,10 @@ import {
   type DrawingStroke,
 } from '../../shared'
 import {
+  DRAWING_REPLAY_MAX_MS,
+  DRAWING_REPLAY_MIN_MS,
   buildDrawingPayload,
+  computeAdaptiveReplayDurationMs,
   computeDrawingMetrics,
   countTotalDrawingPoints,
   normalizeDrawingPoint,
@@ -87,5 +90,30 @@ describe('drawing-engine — Motor vectorial agnóstico y replay', () => {
     expect(threeQuarters[1].points[1][1]).toBeCloseTo(0.25, 4)
 
     expect(sliceStrokesAtProgress(strokes, 1, metrics)).toHaveLength(2)
+  })
+
+  it('computeAdaptiveReplayDurationMs escala entre 2.8s y 5.5s según la complejidad del dibujo', () => {
+    const simple: DrawingStroke[] = [
+      { tool: 'pen', color: '#1D0E1B', size: 0.02, points: [[0.1, 0.1], [0.4, 0.1]] },
+    ]
+    const complex: DrawingStroke[] = Array.from({ length: 30 }, (_, idx) => ({
+      tool: 'pen' as const,
+      color: '#FF2E93',
+      size: 0.02,
+      points: [
+        [0, (idx % 10) * 0.1],
+        [1, (idx % 10) * 0.1],
+      ],
+    }))
+
+    const simpleMs = computeAdaptiveReplayDurationMs(computeDrawingMetrics(simple), simple.length)
+    const complexMs = computeAdaptiveReplayDurationMs(
+      computeDrawingMetrics(complex),
+      complex.length
+    )
+
+    expect(simpleMs).toBe(DRAWING_REPLAY_MIN_MS)
+    expect(complexMs).toBe(DRAWING_REPLAY_MAX_MS)
+    expect(complexMs).toBeGreaterThan(simpleMs)
   })
 })

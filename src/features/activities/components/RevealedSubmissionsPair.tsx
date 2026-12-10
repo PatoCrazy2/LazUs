@@ -1,7 +1,8 @@
 import { MotionConfigContext, useReducedMotion } from 'framer-motion'
 import { RotateCcw } from 'lucide-react'
-import { useContext, useRef, useState } from 'react'
+import { useContext, useMemo, useRef, useState } from 'react'
 import type { ActivityResponseType, SubmissionItem } from '../../../../shared'
+import { computeAdaptiveReplayDurationMs, computeDrawingMetrics } from '../utils/drawing-engine'
 import { SubmissionPreview } from './SubmissionPreview'
 
 interface RevealedSubmissionsPairProps {
@@ -45,6 +46,21 @@ export function RevealedSubmissionsPair({
     mySubmission?.payload?.type === 'drawing' ||
     partnerSubmission?.payload?.type === 'drawing'
 
+  // Sincronizar ambos dibujos a la duración adaptativa del dibujo más complejo
+  const syncedDrawingDurationMs = useMemo(() => {
+    if (!isDrawingPair) return undefined
+    const durations: number[] = []
+    if (partnerSubmission?.payload?.type === 'drawing') {
+      const s = partnerSubmission.payload.strokes
+      durations.push(computeAdaptiveReplayDurationMs(computeDrawingMetrics(s), s.length))
+    }
+    if (mySubmission?.payload?.type === 'drawing') {
+      const s = mySubmission.payload.strokes
+      durations.push(computeAdaptiveReplayDurationMs(computeDrawingMetrics(s), s.length))
+    }
+    return durations.length > 0 ? Math.max(...durations) : undefined
+  }, [isDrawingPair, mySubmission, partnerSubmission])
+
   const shouldUseSlide =
     !isDrawingPair &&
     (responseType === 'photo_only' ||
@@ -80,6 +96,7 @@ export function RevealedSubmissionsPair({
             accentColor={accentColor}
             autoReplayDrawing={autoReplayDrawing}
             drawingReplayTrigger={sharedReplaySeq}
+            drawingReplayDurationMs={syncedDrawingDurationMs}
             showDrawingReplayButton={false}
           />
           <SubmissionPreview
@@ -88,6 +105,7 @@ export function RevealedSubmissionsPair({
             accentColor={accentColor}
             autoReplayDrawing={autoReplayDrawing}
             drawingReplayTrigger={sharedReplaySeq}
+            drawingReplayDurationMs={syncedDrawingDurationMs}
             showDrawingReplayButton={false}
           />
         </div>

@@ -276,6 +276,21 @@ export function computeDrawingMetrics(strokes: readonly DrawingStroke[]): Drawin
   }
 }
 
+export const DRAWING_REPLAY_MIN_MS = 2800
+export const DRAWING_REPLAY_MAX_MS = 5500
+
+/**
+ * Calcula una duración de replay adaptativa entre 2.8s (dibujo simple) y 5.5s (dibujo detallado)
+ * a partir de la longitud de arco acumulada y el número de trazos.
+ */
+export function computeAdaptiveReplayDurationMs(
+  metrics: DrawingMetrics,
+  strokeCount: number
+): number {
+  const raw = 2400 + metrics.totalLength * 180 + Math.max(0, strokeCount) * 45
+  return Math.round(Math.min(DRAWING_REPLAY_MAX_MS, Math.max(DRAWING_REPLAY_MIN_MS, raw)))
+}
+
 /**
  * Recorta los trazos del dibujo al instante exacto `progress` en [0..1],
  * interpolando linealmente el último segmento activo para un replay suave a 60/120 fps.

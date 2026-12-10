@@ -11,6 +11,7 @@ interface SubmissionPreviewProps {
   accentColor?: string
   autoReplayDrawing?: boolean
   drawingReplayTrigger?: number
+  drawingReplayDurationMs?: number
   showDrawingReplayButton?: boolean
 }
 
@@ -20,6 +21,7 @@ export function SubmissionPreview({
   accentColor = 'var(--brand-magenta)',
   autoReplayDrawing = false,
   drawingReplayTrigger,
+  drawingReplayDurationMs,
   showDrawingReplayButton = true,
 }: SubmissionPreviewProps) {
   if (!submission) {
@@ -120,6 +122,7 @@ export function SubmissionPreview({
           label={label}
           autoReplay={autoReplayDrawing}
           replayTrigger={drawingReplayTrigger}
+          durationMsOverride={drawingReplayDurationMs}
           showReplayButton={showDrawingReplayButton}
         />
       )}
