@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { BookHeart, Images, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
+import { TabCascadeContainer, TabCascadeItem } from '../components/layout/TabCascade'
 import {
   ChromeButton,
   GlassPanel,
@@ -126,26 +127,29 @@ export function MomentsPage() {
 
   if (!partner) {
     return (
-      <div className="w-full flex-1 flex flex-col justify-center">
-        <GlassPanel radius={32} padding="lg" className="w-full text-center space-y-5 my-auto">
-          <div className="space-y-2">
-            <h1 className="font-brand-tagline text-[22px] font-bold tracking-[-0.02em] text-[var(--brand-text)]">
-              Sus recuerdos vivirán aquí
-            </h1>
-            <p className="font-ui-soft text-sm leading-relaxed text-[var(--brand-text-muted)]/85">
-              Vincula a tu pareja para empezar a guardar sus retos revelados, su álbum semanal y su
-              mural LazUs.
-            </p>
-          </div>
-          <ChromeButton onClick={openPairingModal}>Vincular pareja ahora</ChromeButton>
-        </GlassPanel>
-      </div>
+      <TabCascadeContainer tab="moments" className="w-full flex-1 flex flex-col justify-center">
+        <TabCascadeItem>
+          <GlassPanel radius={32} padding="lg" className="w-full text-center space-y-5 my-auto">
+            <div className="space-y-2">
+              <h1 className="font-brand-tagline text-[22px] font-bold tracking-[-0.02em] text-[var(--brand-text)]">
+                Sus recuerdos vivirán aquí
+              </h1>
+              <p className="font-ui-soft text-sm leading-relaxed text-[var(--brand-text-muted)]/85">
+                Vincula a tu pareja para empezar a guardar sus retos revelados, su álbum semanal y su
+                mural LazUs.
+              </p>
+            </div>
+            <ChromeButton onClick={openPairingModal}>Vincular pareja ahora</ChromeButton>
+          </GlassPanel>
+        </TabCascadeItem>
+      </TabCascadeContainer>
     )
   }
 
   return (
-    <div className="w-full space-y-3.5 text-left">
-      <header className="flex items-center gap-2 px-1">
+    <TabCascadeContainer tab="moments" className="w-full space-y-3.5 text-left">
+      <TabCascadeItem>
+        <header className="flex items-center gap-2 px-1">
         <h1 className="sr-only">Nuestros momentos</h1>
 
         <div
@@ -214,24 +218,27 @@ export function MomentsPage() {
             LazUs
           </ChromeButton>
         </motion.div>
-      </header>
+        </header>
+      </TabCascadeItem>
 
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={activeTab}
-          initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
-          animate={{ opacity: hidePageForTransition ? 0 : 1, y: 0 }}
-          exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
-          transition={{ duration: shouldReduceMotion ? 0 : 0.22, ease: 'easeOut' }}
-          className={hidePageForTransition ? 'pointer-events-none' : undefined}
-        >
-          {activeTab === 'history' ? (
-            <MomentsCalendar />
-          ) : (
-            <MomentsGallery mode="weekly" />
-          )}
-        </motion.div>
-      </AnimatePresence>
+      <TabCascadeItem>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: hidePageForTransition ? 0 : 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.22, ease: 'easeOut' }}
+            className={hidePageForTransition ? 'pointer-events-none' : undefined}
+          >
+            {activeTab === 'history' ? (
+              <MomentsCalendar />
+            ) : (
+              <MomentsGallery mode="weekly" />
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </TabCascadeItem>
 
       {morphAnchor && (
         <LiquidChromeBurstCanvas
@@ -255,6 +262,6 @@ export function MomentsPage() {
         onSelectMonthKey={handleSelectMonth}
         originPoint={originPoint}
       />
-    </div>
+    </TabCascadeContainer>
   )
 }

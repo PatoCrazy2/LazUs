@@ -76,7 +76,8 @@ export function getTabCascadeConfig(
 
   return {
     mode: 'switch',
-    initialX: direction * 16,
+    // Acompaña la inercia del indicador: al ir a la derecha (direction = 1), entra desde la izquierda (-16 -> 0)
+    initialX: -direction * 16,
     initialY: -6,
     initialScale: 0.97,
     staggerChildren: 0.028,

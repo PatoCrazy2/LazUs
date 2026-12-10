@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
+import { TabCascadeContainer, TabCascadeItem } from '../components/layout/TabCascade'
 import { UsSettingsModal } from '../components/layout/UsSettingsModal'
 import {
   ChromeButton,
@@ -222,27 +223,30 @@ export function UsPage() {
   }
 
   return (
-    <div className="w-full space-y-5 text-left">
+    <TabCascadeContainer tab="us" className="w-full space-y-5 text-left">
       {/* Barra superior mínima: presencia discreta */}
-      <header className="flex items-center justify-start px-1 min-h-[28px]">
-        <div className="min-w-0 flex items-center">
-          {partner ? (
-            <PartnerPresenceBadge isOnline={isPartnerOnline} />
-          ) : (
-            <span className="font-ui-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/80">
-              Espacio privado
-            </span>
-          )}
-        </div>
-      </header>
+      <TabCascadeItem>
+        <header className="flex items-center justify-start px-1 min-h-[28px]">
+          <div className="min-w-0 flex items-center">
+            {partner ? (
+              <PartnerPresenceBadge isOnline={isPartnerOnline} />
+            ) : (
+              <span className="font-ui-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-text-muted)]/80">
+                Espacio privado
+              </span>
+            )}
+          </div>
+        </header>
+      </TabCascadeItem>
 
       {partner ? (
         <>
           {/* Protagonista 1 (Nombres apilados en cromo) + Protagonista 2 (Sticker cromado de días juntos) */}
-          <section
-            aria-label="Nuestra historia"
-            className="flex flex-col items-center text-center pt-1 pb-1 space-y-2.5"
-          >
+          <TabCascadeItem>
+            <section
+              aria-label="Nuestra historia"
+              className="flex flex-col items-center text-center pt-1 pb-1 space-y-2.5"
+            >
             <h1 className="sr-only">
               Nosotros: {myFirstName} y {partnerFirstName}
             </h1>
@@ -305,77 +309,83 @@ export function UsPage() {
                 <Pencil className="w-3 h-3 opacity-70" />
               </button>
             )}
-          </section>
+            </section>
+          </TabCascadeItem>
 
           {/* Cápsula compacta de Estadísticas: Retos + Latidos enviados y recibidos */}
-          <section aria-label="Estadísticas de pareja" className="w-full">
-            <LiquidCrystalCard radius={999} className="w-full px-4 py-3">
-              <div className="grid grid-cols-3 divide-x divide-white/40 text-center items-center">
-                <div className="px-2 flex flex-col items-center gap-1">
-                  <Sparkles className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
-                  <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
-                    <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
-                      {stats.revealed_activities_count.toLocaleString('es-MX')}
-                    </strong>
-                    {stats.revealed_activities_count === 1 ? 'reto' : 'retos'}
-                  </p>
-                </div>
+          <TabCascadeItem>
+            <section aria-label="Estadísticas de pareja" className="w-full">
+              <LiquidCrystalCard radius={999} className="w-full px-4 py-3">
+                <div className="grid grid-cols-3 divide-x divide-white/40 text-center items-center">
+                  <div className="px-2 flex flex-col items-center gap-1">
+                    <Sparkles className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
+                    <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
+                      <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
+                        {stats.revealed_activities_count.toLocaleString('es-MX')}
+                      </strong>
+                      {stats.revealed_activities_count === 1 ? 'reto' : 'retos'}
+                    </p>
+                  </div>
 
-                <div className="px-2 flex flex-col items-center gap-1">
-                  <Heart className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
-                  <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
-                    <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
-                      {stats.affections_sent_count.toLocaleString('es-MX')}
-                    </strong>
-                    enviados
-                  </p>
-                </div>
+                  <div className="px-2 flex flex-col items-center gap-1">
+                    <Heart className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
+                    <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
+                      <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
+                        {stats.affections_sent_count.toLocaleString('es-MX')}
+                      </strong>
+                      enviados
+                    </p>
+                  </div>
 
-                <div className="px-2 flex flex-col items-center gap-1">
-                  <HeartHandshake className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
-                  <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
-                    <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
-                      {stats.affections_received_count.toLocaleString('es-MX')}
-                    </strong>
-                    recibidos
-                  </p>
+                  <div className="px-2 flex flex-col items-center gap-1">
+                    <HeartHandshake className="w-4 h-4 text-white drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
+                    <p className="font-ui-soft text-[12.5px] leading-none text-white/95 drop-shadow-[0_1px_6px_rgba(24,10,24,0.28)] whitespace-nowrap">
+                      <strong className="font-brand-tagline text-[15px] font-bold tabular-nums text-white mr-1">
+                        {stats.affections_received_count.toLocaleString('es-MX')}
+                      </strong>
+                      recibidos
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </LiquidCrystalCard>
-          </section>
+              </LiquidCrystalCard>
+            </section>
+          </TabCascadeItem>
         </>
       ) : (
         /* Estado sin vincular centrado, consistente con Hoy y Momentos */
-        <GlassPanel radius={32} padding="lg" className="text-center space-y-4">
-          <h1 className="sr-only">Nosotros</h1>
-          <div className="flex justify-center">
-            <CrystalTile size="lg">
-              <Heart className="w-6 h-6 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
-            </CrystalTile>
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="font-brand-tagline text-lg font-bold tracking-[-0.02em] text-[var(--brand-text)]">
-              Aún sin pareja vinculada
-            </h2>
-            <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/90 leading-relaxed max-w-[270px] mx-auto">
-              Acerca tu móvil a una pulsera LazUs o usa un código digital para abrir su espacio
-              privado.
-            </p>
-          </div>
-          <div className="pt-1 flex justify-center">
-            <ChromeButton
-              size="sm"
-              onClick={openPairingModal}
-              icon={<KeyRound className="w-4 h-4 shrink-0" />}
-            >
-              Vincular pareja
-            </ChromeButton>
-          </div>
-        </GlassPanel>
+        <TabCascadeItem>
+          <GlassPanel radius={32} padding="lg" className="text-center space-y-4">
+            <h1 className="sr-only">Nosotros</h1>
+            <div className="flex justify-center">
+              <CrystalTile size="lg">
+                <Heart className="w-6 h-6 text-[var(--brand-magenta)] fill-[var(--brand-magenta)]" />
+              </CrystalTile>
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="font-brand-tagline text-lg font-bold tracking-[-0.02em] text-[var(--brand-text)]">
+                Aún sin pareja vinculada
+              </h2>
+              <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/90 leading-relaxed max-w-[270px] mx-auto">
+                Acerca tu móvil a una pulsera LazUs o usa un código digital para abrir su espacio
+                privado.
+              </p>
+            </div>
+            <div className="pt-1 flex justify-center">
+              <ChromeButton
+                size="sm"
+                onClick={openPairingModal}
+                icon={<KeyRound className="w-4 h-4 shrink-0" />}
+              >
+                Vincular pareja
+              </ChromeButton>
+            </div>
+          </GlassPanel>
+        </TabCascadeItem>
       )}
 
       {/* Tarjeta secundaria: Atmósfera de seda (estilo liquid-glass horizontal) */}
-      <section aria-label="Atmósfera de seda" className="w-full">
+      <TabCascadeItem>
+        <section aria-label="Atmósfera de seda" className="w-full">
         <LiquidCrystalCard radius={34} className="w-full px-4 py-3.5">
           <div className="flex items-center gap-3">
             <div className="shrink-0 flex items-center justify-center">
@@ -429,10 +439,12 @@ export function UsPage() {
             </div>
           </div>
         </LiquidCrystalCard>
-      </section>
+        </section>
+      </TabCascadeItem>
 
       {/* Tarjeta inferior: Configuración / Ajustes */}
-      <section aria-label="Configuración" className="w-full">
+      <TabCascadeItem>
+        <section aria-label="Configuración" className="w-full">
         <LiquidCrystalCard radius={28} className="w-full">
           <button
             type="button"
@@ -467,7 +479,8 @@ export function UsPage() {
             <ChevronRight className="w-4 h-4 text-white/85 shrink-0 drop-shadow-[0_1px_4px_rgba(24,10,24,0.28)]" />
           </button>
         </LiquidCrystalCard>
-      </section>
+        </section>
+      </TabCascadeItem>
 
       {/* Modales */}
       <UsSettingsModal
@@ -513,6 +526,6 @@ export function UsPage() {
         isSaving={isUpdatingProfile}
         saveError={updateProfileError}
       />
-    </div>
+    </TabCascadeContainer>
   )
 }
