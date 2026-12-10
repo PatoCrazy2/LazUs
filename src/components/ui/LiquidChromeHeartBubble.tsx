@@ -1,5 +1,6 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useSyncExternalStore } from 'react'
 import lazusChromeMatcapSrc from '../../assets/lazus-chrome-matcap.png'
+import { getSilkThemeById, silkThemeStore, type RgbTuple } from '../../lib/silkThemeStore'
 
 export interface LiquidChromeHeartBubbleProps {
   /** Visual diameter in CSS pixels (default 92). */
@@ -144,7 +145,8 @@ function sampleMatcap(
   matcap: MatcapBuffer | null,
   nx: number,
   ny: number,
-  nz: number
+  nz: number,
+  bounceTint: RgbTuple
 ): [number, number, number] {
   let r: number
   let g: number
@@ -195,12 +197,12 @@ function sampleMatcap(
     b += (1 - b) * t3
   }
 
-  // Warm LazUs pink bottom-meniscus bounce so the chrome bubble sits naturally on liquid crystal
+  // Theme-matched bottom-meniscus bounce so the chrome bubble sits naturally on liquid crystal
   const fresnel = Math.pow(1 - Math.min(1, Math.max(0, nz)), 3.6)
-  const pinkBounce = smoothstep(0.35, 0.96, ny) * fresnel * 0.16
-  r = r + (1.0 - r) * pinkBounce
-  g = g + (0.68 - g) * pinkBounce
-  b = b + (0.86 - b) * pinkBounce
+  const bounce = smoothstep(0.35, 0.96, ny) * fresnel * 0.16
+  r = r + (bounceTint[0] - r) * bounce
+  g = g + (bounceTint[1] - g) * bounce
+  b = b + (bounceTint[2] - b) * bounce
 
   return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)]
 }
@@ -214,10 +216,16 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
   className = '',
 }: LiquidChromeHeartBubbleProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const themeId = useSyncExternalStore(
+    silkThemeStore.subscribe,
+    silkThemeStore.getThemeId,
+    () => 'rose' as const
+  )
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
     let cancelled = false
+    const bounceTint = getSilkThemeById(themeId).c2
 
     const paint = (matcap: MatcapBuffer | null) => {
       if (cancelled) return
@@ -234,7 +242,7 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
         canvas.height = ph
       }
 
-      const cacheKey = `${size}:${outDpr}:${matcap ? 'matcap' : 'fallback'}`
+      const cacheKey = `${size}:${outDpr}:${themeId}:${matcap ? 'matcap' : 'fallback'}`
       const cachedCanvas = bubbleRenderCache.get(cacheKey)
       if (cachedCanvas) {
         ctx.clearRect(0, 0, pw, ph)
@@ -273,7 +281,7 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
           const ny = -dhdy * invLen
           const nz = invLen
 
-          const [r, g, b] = sampleMatcap(matcap, nx, ny, nz)
+          const [r, g, b] = sampleMatcap(matcap, nx, ny, nz, bounceTint)
           const idx = (py * pw + px) * 4
           out[idx] = r
           out[idx + 1] = g
@@ -298,7 +306,7 @@ export const LiquidChromeHeartBubble = memo(function LiquidChromeHeartBubble({
       cancelled = true
       unsubscribe()
     }
-  }, [size])
+  }, [size, themeId])
 
   return (
     <div

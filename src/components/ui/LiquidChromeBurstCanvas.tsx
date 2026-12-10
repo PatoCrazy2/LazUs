@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import lazusChromeButtonSrc from '../../assets/lazus-chrome-button.webp'
 import lazusChromeMatcapSrc from '../../assets/lazus-chrome-matcap.png'
+import { silkThemeStore } from '../../lib/silkThemeStore'
 
 export interface LiquidChromeAnchor {
   startCenterX: number
@@ -146,6 +147,7 @@ const FRAGMENT_SHADER_SOURCE = `
   uniform float u_thinFilm;
   uniform float u_popHole;
   uniform vec2 u_popOffset;
+  uniform vec3 u_bounceTint;
 
   // xy = CSS position, z = tiny radius (1.0 - 2.8 px), w = alpha
   uniform vec4 u_mist[${MIST_COUNT}];
@@ -378,10 +380,10 @@ const FRAGMENT_SHADER_SOURCE = `
           matcapCol = texture2D(u_matcapTex, mUv).rgb;
         }
 
-        // Warm LazUs pink bounce on the extreme grazing bottom meniscus so metal sits in the scene
+        // Theme-matched ambient bounce on the extreme grazing bottom meniscus so metal sits in the scene
         float fresnel = pow(1.0 - clamp(N.z, 0.0, 1.0), 3.6);
-        float pinkBounce = smoothstep(0.35, 0.96, N.y) * fresnel * 0.16;
-        matcapCol = mix(matcapCol, vec3(1.0, 0.68, 0.86), pinkBounce);
+        float bounce = smoothstep(0.35, 0.96, N.y) * fresnel * 0.16;
+        matcapCol = mix(matcapCol, u_bounceTint, bounce);
 
         vec3 chrome = matcapCol;
 
@@ -400,22 +402,21 @@ const FRAGMENT_SHADER_SOURCE = `
           chrome = mix(btnRgb, matcapCol, u_matcapMix);
         }
 
-        // Pre-pop soap-film thinning: delicate ice + whisper of LazUs rose iridescence near highlight
+        // Pre-pop soap-film thinning: delicate ice + whisper of active silk iridescence near highlight
         if (u_thinFilm > 0.001) {
           float phase = atan(q.y, q.x) * 2.0 + length(q) * 0.06 - u_timeSec * 5.0;
-          float roseShift = 0.5 + 0.5 * sin(phase);
-          vec3 thinTint = mix(vec3(0.76, 0.90, 1.0), vec3(1.0, 0.72, 0.88), roseShift * 0.65);
+          float tintShift = 0.5 + 0.5 * sin(phase);
+          vec3 thinTint = mix(vec3(0.76, 0.90, 1.0), u_bounceTint, tintShift * 0.65);
           chrome = mix(chrome, thinTint, u_thinFilm * fresnel * 0.42);
         }
 
         // Crisp capillary rim roll-up along the retreating soap-bubble tear edge
-        // (obsidian inner contrast + dazzling ice/LazUs-pink prism highlight so it reads clearly on pastel bg)
         if (u_popHole > 0.001) {
           float rimDist = holeDist - holeR;
           float outerBand = smoothstep(7.5, 1.8, rimDist) * smoothstep(-0.5, 1.8, rimDist);
           float innerLip = smoothstep(2.6, 0.0, abs(rimDist));
           float iridWave = 0.5 + 0.5 * sin(atan(q.y, q.x) * 2.0 + u_popHole * 9.0);
-          vec3 prismCol = mix(vec3(0.80, 0.93, 1.0), vec3(1.0, 0.64, 0.86), iridWave * 0.62);
+          vec3 prismCol = mix(vec3(0.80, 0.93, 1.0), u_bounceTint, iridWave * 0.62);
           chrome = mix(chrome, vec3(0.03, 0.06, 0.14), outerBand * 0.55);
           chrome = mix(chrome, mix(prismCol, vec3(1.0), 0.55), innerLip * 0.94);
         }
@@ -727,7 +728,11 @@ export function LiquidChromeBurstCanvas({
     const locThinFilm = gl.getUniformLocation(program, 'u_thinFilm')
     const locPopHole = gl.getUniformLocation(program, 'u_popHole')
     const locPopOffset = gl.getUniformLocation(program, 'u_popOffset')
+    const locBounceTint = gl.getUniformLocation(program, 'u_bounceTint')
     const locMist = gl.getUniformLocation(program, 'u_mist')
+
+    const bounceTint = silkThemeStore.getPalette().c2
+    gl.uniform3f(locBounceTint, bounceTint[0], bounceTint[1], bounceTint[2])
 
     gl.uniform1i(locButtonTex, 0)
     gl.uniform1i(locMatcapTex, 1)

@@ -1,5 +1,6 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useSyncExternalStore } from 'react'
 import lazusChromeButtonSrc from '../../assets/lazus-chrome-button.webp'
+import { getSilkThemeById, silkThemeStore, type RgbTuple } from '../../lib/silkThemeStore'
 
 export interface VolumetricChromeHeartProps {
   /** Visual size in CSS pixels (default 40). */
@@ -149,7 +150,8 @@ function shadeHeartPixel(
   ny: number,
   nz: number,
   pxNorm: number,
-  pyNorm: number
+  pyNorm: number,
+  bounceTint: RgbTuple
 ): [number, number, number] {
   let r: number
   let g: number
@@ -196,11 +198,11 @@ function shadeHeartPixel(
   g = g * volumeShade + specBroad + specSharp + rimHighlight * 0.95
   b = b * volumeShade + specBroad + specSharp + rimHighlight * 1.0
 
-  // Warm LazUs rose-chrome bounce along the lower rim
-  const pinkBounce = smoothstep(0.25, 0.95, ny) * fresnel * 0.24
-  r = r + (1.0 - r) * pinkBounce
-  g = g + (0.58 - g) * pinkBounce
-  b = b + (0.82 - b) * pinkBounce
+  // Theme-matched ambient bounce along the lower rim so chrome sits naturally on the active silk backdrop
+  const bounce = smoothstep(0.25, 0.95, ny) * fresnel * 0.24
+  r = r + (bounceTint[0] - r) * bounce
+  g = g + (bounceTint[1] - g) * bounce
+  b = b + (bounceTint[2] - b) * bounce
 
   return [
     Math.round(clamp01(r) * 255),
@@ -218,10 +220,16 @@ export const VolumetricChromeHeart = memo(function VolumetricChromeHeart({
   className = '',
 }: VolumetricChromeHeartProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const themeId = useSyncExternalStore(
+    silkThemeStore.subscribe,
+    silkThemeStore.getThemeId,
+    () => 'rose' as const
+  )
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
     let cancelled = false
+    const bounceTint = getSilkThemeById(themeId).c2
 
     const paint = (tex: TextureBuffer | null) => {
       if (cancelled) return
@@ -238,7 +246,7 @@ export const VolumetricChromeHeart = memo(function VolumetricChromeHeart({
         canvas.height = ph
       }
 
-      const cacheKey = `${size}:${outDpr}:${tex ? 'chrome-btn' : 'fallback'}`
+      const cacheKey = `${size}:${outDpr}:${themeId}:${tex ? 'chrome-btn' : 'fallback'}`
       const cached = heartRenderCache.get(cacheKey)
       if (cached) {
         ctx.clearRect(0, 0, pw, ph)
@@ -290,7 +298,7 @@ export const VolumetricChromeHeart = memo(function VolumetricChromeHeart({
           const normalY = -gy / normLen
           const normalZ = 1.0 / normLen
 
-          const [r, g, b] = shadeHeartPixel(tex, normalX, normalY, normalZ, nx, ny)
+          const [r, g, b] = shadeHeartPixel(tex, normalX, normalY, normalZ, nx, ny, bounceTint)
           pixels[idx] = r
           pixels[idx + 1] = g
           pixels[idx + 2] = b
@@ -321,7 +329,7 @@ export const VolumetricChromeHeart = memo(function VolumetricChromeHeart({
       cancelled = true
       unsubscribe()
     }
-  }, [size])
+  }, [size, themeId])
 
   return (
     <canvas
