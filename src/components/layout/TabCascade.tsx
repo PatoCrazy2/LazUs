@@ -1,4 +1,5 @@
 import {
+  MotionConfigContext,
   motion,
   useAnimationControls,
   useReducedMotion,
@@ -86,7 +87,14 @@ export function TabCascadeContainer({
   transitionSeqOverride,
 }: TabCascadeContainerProps) {
   const shell = useContext(AppShellContext)
-  const shouldReduceMotion = Boolean(useReducedMotion())
+  const motionConfig = useContext(MotionConfigContext)
+  const osReduceMotion = Boolean(useReducedMotion())
+  const shouldReduceMotion =
+    motionConfig.reducedMotion === 'always'
+      ? true
+      : motionConfig.reducedMotion === 'never'
+        ? false
+        : osReduceMotion
 
   const isActive = isActiveOverride ?? shell?.activeTab === tab
   const direction: TabDirection = directionOverride ?? shell?.tabDirection ?? 0

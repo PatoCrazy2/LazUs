@@ -1,3 +1,4 @@
+import { MotionConfig } from 'framer-motion'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -30,6 +31,20 @@ describe('FloatingBottomNav — Liquid Glass Navigation Bar', () => {
     expect(html).toContain('glass-chip')
     expect(html).not.toContain('liquid-nav-lens')
     expect(html).toContain('max-w-[336px]')
+    expect(html).toContain('data-nav-icon-active="true"')
+    expect(html).toContain('data-nav-icon-active="false"')
+  })
+
+  it('respeta MotionConfig reducedMotion="always" manteniendo la barra e iconos estables en SSR', () => {
+    const html = renderToStaticMarkup(
+      <MotionConfig reducedMotion="always">
+        <FloatingBottomNav activeTab="us" onSelectTab={vi.fn()} />
+      </MotionConfig>
+    )
+
+    expect(html).toContain('aria-current="page"')
+    expect(html).toContain('data-nav-icon-active="true"')
+    expect(html).toContain('data-nav-indicator="true"')
   })
 
   it('oculta la barra y desactiva foco cuando isHidden es true', () => {
