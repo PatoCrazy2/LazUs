@@ -2,6 +2,7 @@ import { Check, Search } from 'lucide-react'
 import { useState, type RefObject } from 'react'
 import type {
   ActivityResponseType,
+  DrawingStroke,
   MusicTrack,
   PromptConfig,
   SubmissionPayload,
@@ -20,6 +21,8 @@ import {
   type SelectedPhotoMedia,
 } from '../../media'
 import { useMusicSearch } from '../hooks/useMusicSearch'
+import { buildDrawingPayload } from '../utils/drawing-engine'
+import { DrawingCanvasInput } from './DrawingCanvasInput'
 import { MusicPlayerCard } from './MusicPlayerCard'
 
 export interface ActivitySubmitMedia {
@@ -61,6 +64,8 @@ export function ActivityInputs({
   const [selectedPhoto, setSelectedPhoto] = useState<SelectedPhotoMedia | null>(null)
   const [photoCaption, setPhotoCaption] = useState('')
   const [recordedVoice, setRecordedVoice] = useState<RecordedVoiceNote | null>(null)
+  const [drawingStrokes, setDrawingStrokes] = useState<DrawingStroke[]>([])
+  const [drawingCaption, setDrawingCaption] = useState('')
 
   const {
     tracks,
@@ -171,6 +176,15 @@ export function ActivityInputs({
         })
         break
       }
+      case 'drawing': {
+        const drawingPayload = buildDrawingPayload(drawingStrokes, 1)
+        if (!drawingPayload) return
+        await onSubmit({
+          content: drawingCaption.trim() || undefined,
+          payload: drawingPayload,
+        })
+        break
+      }
     }
   }
 
@@ -192,6 +206,8 @@ export function ActivityInputs({
         return selectedPhoto !== null && photoCaption.trim().length > 0
       case 'voice':
         return recordedVoice !== null
+      case 'drawing':
+        return drawingStrokes.some((stroke) => stroke.tool === 'pen')
       default:
         return false
     }
@@ -443,6 +459,24 @@ export function ActivityInputs({
           onChange={setRecordedVoice}
           disabled={isSubmitting}
         />
+      )}
+
+      {responseType === 'drawing' && (
+        <div className="space-y-3">
+          <DrawingCanvasInput
+            strokes={drawingStrokes}
+            onChange={setDrawingStrokes}
+            disabled={isSubmitting}
+          />
+          <GlassInput
+            type="text"
+            value={drawingCaption}
+            onChange={(e) => setDrawingCaption(e.target.value)}
+            maxLength={140}
+            placeholder="Añade un título o nota opcional a tu dibujo..."
+            className="font-ui-soft text-sm"
+          />
+        </div>
       )}
 
       <ChromeButton

@@ -1,6 +1,7 @@
 export { ActivityHistoryList } from './ActivityHistoryList'
 export { ActivityInputs } from './ActivityInputs'
 export { CategoryBadge } from './CategoryBadge'
+export { DrawingCanvasInput, type DrawingCanvasInputProps } from './DrawingCanvasInput'
 export { MemoryDetailCard, type MemoryDetailCardProps } from './MemoryDetailCard'
 export { MomentsCalendar } from './MomentsCalendar'
 export { MusicPlayerCard } from './MusicPlayerCard'
