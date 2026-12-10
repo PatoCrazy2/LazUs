@@ -209,6 +209,16 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 ---
 
+## 6g. Navegación Líquida, Cascada Direccional y Tematización Dinámica
+
+- **Barra Flotante Liquid Glass (`FloatingBottomNav`):** Cápsula inferior con indicador continuo por *spring* (`smoothPos`), modo *scrubbing* por pulsación/arrastre con deformación SVG en tiempo real (`buildPinchedPillPath` + `liquid-nav-lens`), estiramiento líquido proporcional a la velocidad en tap directo (`useVelocity`) y micro-pulso en el icono activo para feedback visual en iOS.
+- **Cascada Direccional entre Secciones (`TabCascade`):** `PairedAppShellContent` mantiene montadas las 3 vistas (`Hoy`, `Momentos`, `Nosotros`) para conmutación instantánea y coordina `TabCascadeContainer` / `TabCascadeItem` con dos perfiles GPU-friendly (`transform` + `opacity`):
+  - `unlock`: caída vertical suave al abrir la app.
+  - `switch`: micro-cascada direccional izquierda ↔ derecha siguiendo la inercia del indicador de la navbar, con soporte `preserveBackdrop` para no interrumpir el `backdrop-filter` de tarjetas `.glass-panel` y degradación instantánea con `useReducedMotion` / `MotionConfig`.
+- **Sombras, Bordes y Reflejos Sincronizados con la Atmósfera (`silkThemeStore`):** Al alternar entre las 5 atmósferas de seda (*Rosa*, *Azul Metálico*, *Plata Titanio*, *Lavanda Perlado*, *Champagne*), `deriveSilkCssRgbTokens` actualiza `--silk-shadow-rgb`, `--silk-accent-rgb`, `--silk-tint-rgb` y `--silk-magenta-rgb` para adaptar dinámicamente las sombras/bordes CSS, el contorno SVG de la navbar, el shader WebGL de `LiquidCrystalCard` y los rebotes de luz en el borde del cromo (`VolumetricChromeHeart`, `LiquidChromeHeartBubble`, `LiquidChromeBurstCanvas`).
+
+---
+
 ## 7. Tests Automatizados y Calidad de Código
 
 El proyecto cuenta con una suite completa de pruebas unitarias, de integración, middleware y seguridad ejecutadas secuencialmente (`fileParallelism: false`) para garantizar aislamiento por `TRUNCATE` *(nota: `pnpm test` limpia las tablas de usuario/pareja en la BD local; para probar resiliencia offline con recarga de página usa `pnpm run build && pnpm run preview`)*:
@@ -240,6 +250,9 @@ pnpm run build
   - `tests/unit/activities.photo-cadence.test.ts`: Cadencia semanal de prompts con foto (1 L–V + 1 S–D y aplazamiento anti-consecutivos).
   - `tests/unit/media.cutout.test.ts`: `WebSubjectCutoutProvider` (mock WASM, paisajes y guarda de RAM), caché Dexie `subject_cutouts`, fallback limpio y cola secuencial (= 1).
   - `tests/unit/media.offline-store.test.ts`: Cola offline `pending_media` + sincronización Outbox y purga automática.
+  - `tests/unit/silk-theme.store.test.ts`: Derivación de tripletas RGB (`0–255`) para las 5 paletas de `silkThemeStore` y sincronización de variables CSS.
+  - `tests/frontend/navigation.floating-nav.test.tsx`: `FloatingBottomNav`, deformación `buildPinchedPillPath`, indicador activo y `reducedMotion`.
+  - `tests/frontend/navigation.tab-cascade.test.tsx`: Dirección física (`-1 | 0 | 1`), perfiles `unlock` / `switch` / `reduced` y `preserveBackdrop`.
 - **Middleware:**
   - `tests/middleware/auth.middleware.test.ts`: Tokens válidos/manipulados, sliding expiration y código 401.
 - **API & Integración:**
@@ -296,6 +309,7 @@ LazUs/
 │
 ├── src/                        # Frontend PWA (React + Vite)
 │   ├── sw.ts                   # Service Worker tipado (Workbox injectManifest + Web Push)
+│   ├── components/layout/      # Shell PWA, FloatingBottomNav Liquid Glass y TabCascade direccional
 │   ├── components/ui/          # Primitivas WebGL/Canvas (LiquidSilk, LiquidCrystalCard, LiquidChrome, PairingSuccessScene)
 │   ├── db/                     # Dexie.js local y motor Outbox con Dead-Letter Queue
 │   ├── features/               # Slices modulares de frontend
