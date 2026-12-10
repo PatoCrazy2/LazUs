@@ -209,7 +209,7 @@ export function MomentsPage() {
             type="button"
             size="sm"
             fullWidth={false}
-            hiddenForMorph={isMorphing}
+            hiddenForMorph={hidePageForTransition}
             onClick={openLazUsMode}
             icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
             aria-label="Abrir Modo LazUs"
