@@ -119,12 +119,50 @@ function readStoredThemeId(): SilkThemeId {
   }
 }
 
+function tupleToCssRgbSpace(tuple: RgbTuple, scale = 1): string {
+  const r = Math.min(255, Math.max(0, Math.round(tuple[0] * 255 * scale)))
+  const g = Math.min(255, Math.max(0, Math.round(tuple[1] * 255 * scale)))
+  const b = Math.min(255, Math.max(0, Math.round(tuple[2] * 255 * scale)))
+  return `${r} ${g} ${b}`
+}
+
+function hexToCssRgbSpace(hex: string): string {
+  const cleaned = hex.replace('#', '')
+  if (cleaned.length !== 6) return '255 46 147'
+  const r = Number.parseInt(cleaned.slice(0, 2), 16)
+  const g = Number.parseInt(cleaned.slice(2, 4), 16)
+  const b = Number.parseInt(cleaned.slice(4, 6), 16)
+  if ([r, g, b].some((n) => Number.isNaN(n))) return '255 46 147'
+  return `${r} ${g} ${b}`
+}
+
+export interface SilkCssRgbTokens {
+  shadowRgb: string
+  accentRgb: string
+  tintRgb: string
+  magentaRgb: string
+}
+
+export function deriveSilkCssRgbTokens(palette: SilkThemePalette): SilkCssRgbTokens {
+  return {
+    shadowRgb: tupleToCssRgbSpace(palette.c0, 0.66),
+    accentRgb: tupleToCssRgbSpace(palette.c2, 1),
+    tintRgb: tupleToCssRgbSpace(palette.c3, 1),
+    magentaRgb: hexToCssRgbSpace(palette.brandMagenta),
+  }
+}
+
 function applyThemeToDocument(palette: SilkThemePalette): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
+  const tokens = deriveSilkCssRgbTokens(palette)
   root.style.setProperty('--brand-pink', palette.brandPink)
   root.style.setProperty('--brand-magenta', palette.brandMagenta)
   root.style.setProperty('--brand-blush', palette.brandBlush)
+  root.style.setProperty('--silk-shadow-rgb', tokens.shadowRgb)
+  root.style.setProperty('--silk-accent-rgb', tokens.accentRgb)
+  root.style.setProperty('--silk-tint-rgb', tokens.tintRgb)
+  root.style.setProperty('--silk-magenta-rgb', tokens.magentaRgb)
 
   const themeMeta = document.querySelector('meta[name="theme-color"]')
   if (themeMeta) {

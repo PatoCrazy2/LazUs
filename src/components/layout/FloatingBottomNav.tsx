@@ -587,9 +587,9 @@ export function FloatingBottomNav({
                 </clipPath>
                 <linearGradient id={borderGradId} x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stopColor="rgba(255, 255, 255, 0.98)" />
-                  <stop offset="28%" stopColor="rgba(255, 226, 242, 0.84)" />
-                  <stop offset="54%" stopColor="rgba(255, 162, 212, 0.50)" />
-                  <stop offset="80%" stopColor="rgba(255, 228, 244, 0.86)" />
+                  <stop offset="28%" stopColor="rgb(var(--silk-tint-rgb) / 0.84)" />
+                  <stop offset="54%" stopColor="rgb(var(--silk-accent-rgb) / 0.50)" />
+                  <stop offset="80%" stopColor="rgb(var(--silk-tint-rgb) / 0.86)" />
                   <stop offset="100%" stopColor="rgba(255, 255, 255, 0.96)" />
                 </linearGradient>
               </defs>
