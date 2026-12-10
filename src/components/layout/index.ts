@@ -9,3 +9,17 @@ export {
   type FloatingBottomNavProps,
 } from './FloatingBottomNav'
 export { PwaUpdateToast } from './PwaUpdateToast'
+export {
+  TabCascadeContainer,
+  TabCascadeItem,
+  type TabCascadeContainerProps,
+  type TabCascadeItemProps,
+} from './TabCascade'
+export {
+  getTabCascadeConfig,
+  getTabOrderIndex,
+  resolveTabDirection,
+  type TabCascadeConfig,
+  type TabCascadeMode,
+  type TabDirection,
+} from './tabCascadeConfig'

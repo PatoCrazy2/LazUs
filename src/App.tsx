@@ -12,7 +12,9 @@ import {
   AppShellContext,
   FloatingBottomNav,
   PwaUpdateToast,
+  resolveTabDirection,
   type AppNavTab,
+  type TabDirection,
 } from './components/layout'
 import { LiquidSilkBackdropHost, LiquidSilkBackground } from './components/ui'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
@@ -155,6 +157,22 @@ function PairedAppShellContent({
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
   const [autoRevealLatched, setAutoRevealLatched] = useState(false)
   const activeTab = resolveActiveTab(pathname)
+  const [tabTransition, setTabTransition] = useState<{
+    tab: AppNavTab
+    direction: TabDirection
+    seq: number
+  }>({
+    tab: activeTab,
+    direction: 0,
+    seq: 0,
+  })
+  if (tabTransition.tab !== activeTab) {
+    setTabTransition({
+      tab: activeTab,
+      direction: resolveTabDirection(tabTransition.tab, activeTab),
+      seq: tabTransition.seq + 1,
+    })
+  }
   const [mountedTabs, setMountedTabs] = useState<{ moments: boolean; us: boolean }>({
     moments: activeTab === 'moments',
     us: activeTab === 'us',
@@ -197,6 +215,8 @@ function PairedAppShellContent({
   const shellContextValue = useMemo(
     () => ({
       activeTab,
+      tabDirection: tabTransition.direction,
+      tabTransitionSeq: tabTransition.seq,
       openPushModal: () => setIsPushModalOpen(true),
       openPairingModal: () => setIsPairingModalOpen(true),
       sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => {
@@ -209,7 +229,16 @@ function PairedAppShellContent({
       autoRevealLatched: autoRevealLatched || tapIntent === 'reveal',
       setBottomNavHidden,
     }),
-    [activeTab, setIsPairingModalOpen, sendAffection, isSendingAffection, autoRevealLatched, tapIntent]
+    [
+      activeTab,
+      tabTransition.direction,
+      tabTransition.seq,
+      setIsPairingModalOpen,
+      sendAffection,
+      isSendingAffection,
+      autoRevealLatched,
+      tapIntent,
+    ]
   )
 
   return (

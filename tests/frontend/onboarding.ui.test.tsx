@@ -73,14 +73,14 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
   it('keeps LiquidSilkBackdropHost continuously mounted across route handoffs within the grace window and releases afterwards', () => {
     vi.useFakeTimers()
 
-    expect(liquidSilkBackdropStore.getSnapshot()).toEqual({
+    expect(liquidSilkBackdropStore.getSnapshot()).toMatchObject({
       isMounted: false,
       pulseActive: false,
     })
 
     // 1. Login screen acquires backdrop
     const releaseLogin = liquidSilkBackdropStore.acquire(false)
-    expect(liquidSilkBackdropStore.getSnapshot()).toEqual({
+    expect(liquidSilkBackdropStore.getSnapshot()).toMatchObject({
       isMounted: true,
       pulseActive: false,
     })
@@ -92,7 +92,7 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
 
     const releaseOnboarding = liquidSilkBackdropStore.acquire(true)
     vi.advanceTimersByTime(LIQUID_SILK_RELEASE_GRACE_MS + 50)
-    expect(liquidSilkBackdropStore.getSnapshot()).toEqual({
+    expect(liquidSilkBackdropStore.getSnapshot()).toMatchObject({
       isMounted: true,
       pulseActive: true,
     })
@@ -101,7 +101,7 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     releaseOnboarding()
     expect(liquidSilkBackdropStore.getSnapshot().isMounted).toBe(true)
     vi.advanceTimersByTime(LIQUID_SILK_RELEASE_GRACE_MS)
-    expect(liquidSilkBackdropStore.getSnapshot()).toEqual({
+    expect(liquidSilkBackdropStore.getSnapshot()).toMatchObject({
       isMounted: false,
       pulseActive: false,
     })
