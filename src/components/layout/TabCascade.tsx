@@ -41,22 +41,22 @@ const containerVariants: Variants = {
 }
 
 const itemVariants: Variants = {
-  hidden: (config: TabCascadeConfig) => ({
-    opacity: config.mode === 'reduced' ? 1 : 0,
-    x: config.initialX,
-    y: config.initialY,
-    scale: config.initialScale,
+  hidden: (custom: { config: TabCascadeConfig; preserveBackdrop: boolean }) => ({
+    opacity: custom.config.mode === 'reduced' || custom.preserveBackdrop ? 1 : 0,
+    x: custom.config.initialX,
+    y: custom.config.initialY,
+    scale: custom.preserveBackdrop ? 1 : custom.config.initialScale,
   }),
-  visible: (config: TabCascadeConfig) => ({
+  visible: (custom: { config: TabCascadeConfig; preserveBackdrop: boolean }) => ({
     opacity: 1,
     x: 0,
     y: 0,
     scale: 1,
     transition: {
-      x: config.spring,
-      y: config.spring,
-      scale: config.spring,
-      opacity: config.opacityTransition,
+      x: custom.config.spring,
+      y: custom.config.spring,
+      scale: custom.preserveBackdrop ? { duration: 0 } : custom.config.spring,
+      opacity: custom.preserveBackdrop ? { duration: 0 } : custom.config.opacityTransition,
     },
   }),
 }
@@ -153,13 +153,22 @@ export function TabCascadeContainer({
 export interface TabCascadeItemProps {
   children: ReactNode
   className?: string
+  /**
+   * Mantiene `opacity: 1` y `scale: 1` animando solo `x`/`y` para no suspender
+   * ni recalcular de golpe el `backdrop-filter` en tarjetas `.glass-panel` (iOS/Chrome).
+   */
+  preserveBackdrop?: boolean
 }
 
 /**
  * Bloque estructural individual dentro de un `TabCascadeContainer`.
  * Anima únicamente `transform` (`x`, `y`, `scale`) y `opacity` para rendimiento GPU en iOS.
  */
-export function TabCascadeItem({ children, className }: TabCascadeItemProps) {
+export function TabCascadeItem({
+  children,
+  className,
+  preserveBackdrop = false,
+}: TabCascadeItemProps) {
   const ctx = useContext(TabCascadeContext)
   const [mountedAfterActivation] = useState(() =>
     ctx ? ctx.hasStartedCurrentActivation() : false
@@ -174,8 +183,9 @@ export function TabCascadeItem({ children, className }: TabCascadeItemProps) {
   return (
     <motion.div
       data-tab-cascade-item="true"
+      data-tab-cascade-preserve-backdrop={preserveBackdrop ? 'true' : undefined}
       variants={itemVariants}
-      custom={ctx.config}
+      custom={{ config: ctx.config, preserveBackdrop }}
       initial={skipInitialHidden ? false : undefined}
       className={className}
     >

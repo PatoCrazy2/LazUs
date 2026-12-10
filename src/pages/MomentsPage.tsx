@@ -221,7 +221,7 @@ export function MomentsPage() {
         </header>
       </TabCascadeItem>
 
-      <TabCascadeItem>
+      <TabCascadeItem preserveBackdrop>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={activeTab}
