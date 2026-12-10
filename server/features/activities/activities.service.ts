@@ -1,5 +1,6 @@
 import {
   ActivityCalendarMonthSchema,
+  DRAWING_MAX_TOTAL_POINTS,
   type ActivityCalendarResponse,
   type ActivityHistoryResponse,
   type MusicSearchResult,
@@ -353,6 +354,26 @@ export class ActivitiesService {
         this.assertValidSubmissionMediaKey(input.media_key, activity.coupleId, 'voice')
         if (input.payload && input.payload.type !== 'voice') {
           throw new ActivityValidationError('Metadatos de nota de voz inválidos')
+        }
+        break
+      }
+      case 'drawing': {
+        if (input.payload?.type !== 'drawing' || input.payload.strokes.length === 0) {
+          throw new ActivityValidationError('Debes dibujar al menos un trazo para responder')
+        }
+        let totalPoints = 0
+        let hasPenStroke = false
+        for (const stroke of input.payload.strokes) {
+          if (stroke.tool === 'pen') hasPenStroke = true
+          totalPoints += stroke.points.length
+        }
+        if (!hasPenStroke) {
+          throw new ActivityValidationError('El dibujo debe incluir al menos un trazo visible')
+        }
+        if (totalPoints > DRAWING_MAX_TOTAL_POINTS) {
+          throw new ActivityValidationError(
+            `El dibujo excede el límite de ${DRAWING_MAX_TOTAL_POINTS} puntos`
+          )
         }
         break
       }

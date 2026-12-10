@@ -50,6 +50,13 @@
       "when": 1796621547683,
       "tag": "0006_flat_morg",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796891587008,
+      "tag": "0007_pink_nightmare",
+      "breakpoints": true
     }
   ]
 }

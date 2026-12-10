@@ -50,6 +50,7 @@ export const activityResponseTypeEnum = pgEnum('activity_response_type', [
   'photo_only',
   'both',
   'voice',
+  'drawing',
 ])
 export const weeklyCollageStatusEnum = pgEnum('weekly_collage_status', ['ready', 'rendered'])
 

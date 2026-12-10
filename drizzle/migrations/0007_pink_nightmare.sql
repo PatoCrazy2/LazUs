@@ -1,0 +1,1 @@
+ALTER TYPE "public"."activity_response_type" ADD VALUE 'drawing';
