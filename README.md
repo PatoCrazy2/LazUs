@@ -161,7 +161,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 - **Taxonomía de 3 Ejes:** Separación estricta de **Tema/Categoría** (10 categorías con color e ícono propios), **Tono** (`light`, `playful`, `tender`, `deep`) y **Ocasión** (`daily`, `special_date`, `long_distance`) en `activity_prompts`.
 - **Zona Horaria y Fechas Especiales:** Cálculo de `logical_date` según `couples.timezone` con prioridad para `anniversary_date` y fechas `MM-DD` (`02-14`, `12-25`, `01-01`).
-- **Formatos Interactivos y Cadencia de Fotos:** `text_only`, `choice`, `scale`, `prediction`, `music` híbrido (buscador iTunes Search API con portada HD + preview 30s + enlace externo), `photo_only` y `both` (subida privada directa a R2). El selector diario (`prompt-cadence.ts`) garantiza **~2 actividades con foto por semana** (1 entre semana L–V + 1 en fin de semana S–D) sobre un catálogo ampliado de 20 prompts con foto para nutrir el Mural Mensual sin repetir prompts recientes.
+- **Formatos Interactivos y Cadencia de Fotos:** `text_only`, `choice`, `scale`, `prediction`, `music` híbrido (buscador iTunes Search API con portada HD + preview 30s + enlace externo), `photo_only`, `both` (subida privada directa a R2), `voice` y **`drawing`** (trazos vectoriales normalizados `[0..1]` con `perfect-freehand`, lienzo táctil Liquid Crystal y *replay* paralelo de ~2s en el Blind Reveal). El selector diario (`prompt-cadence.ts`) garantiza **~2 actividades con foto por semana** (1 entre semana L–V + 1 en fin de semana S–D) sobre un catálogo ampliado de 20 prompts con foto para nutrir el Mural Mensual sin repetir prompts recientes.
 - **Invariante *Zero-Leak* e Inmutabilidad:** Mientras `status !== 'revealed'`, SQL omite físicamente el contenido/payload de la pareja; las respuestas quedan selladas (`409` ante re-envío) y se desbloquean atómicamente al llegar la segunda respuesta.
 - **Calendario de Recuerdos Bajo Demanda (`/moments`):** `GET /api/activities/calendar?month=YYYY-MM` consulta únicamente fechas `revealed` (cero `submissions` ni firmas R2 al cargar la vista). `MomentsCalendar` renderiza los días con recuerdos en círculos cromados Liquid Crystal y descarga el detalle (`GET /api/activities/:id/results` vía `MemoryDetailCard`) solo al tocar un día.
 
@@ -248,6 +248,8 @@ pnpm run build
   - `tests/unit/schemas.test.ts`: Validación de contratos de dominio y outbox.
   - `tests/unit/calendar-utils.test.ts`: Grilla mensual Lunes→Domingo en fechas locales y formateo en español.
   - `tests/unit/activities.photo-cadence.test.ts`: Cadencia semanal de prompts con foto (1 L–V + 1 S–D y aplazamiento anti-consecutivos).
+  - `tests/unit/activities.drawing-engine.test.ts`: Normalización `[0..1]`, simplificación RDP, presupuesto de puntos y *replay* por longitud de arco.
+  - `tests/frontend/activities.drawing-viewer.test.tsx`: `DrawingReplayViewer` SSR, layout lado a lado (`RevealedSubmissionsPair`) y `reducedMotion`.
   - `tests/unit/media.cutout.test.ts`: `WebSubjectCutoutProvider` (mock WASM, paisajes y guarda de RAM), caché Dexie `subject_cutouts`, fallback limpio y cola secuencial (= 1).
   - `tests/unit/media.offline-store.test.ts`: Cola offline `pending_media` + sincronización Outbox y purga automática.
   - `tests/unit/silk-theme.store.test.ts`: Derivación de tripletas RGB (`0–255`) para las 5 paletas de `silkThemeStore` y sincronización de variables CSS.
