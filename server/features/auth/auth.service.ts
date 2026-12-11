@@ -26,6 +26,20 @@ export interface AuthServiceEnv {
   RESEND_API_KEY?: string
   RESEND_FROM_EMAIL?: string
   APP_BASE_URL?: string
+  ENVIRONMENT?: string
+}
+
+type OAuthErrorCode = 'not_configured' | 'invalid_state' | 'expired' | 'unverified_email' | 'failed'
+
+function createOAuthError(message: string, status: number, oauthCode: OAuthErrorCode) {
+  const err = new Error(message) as Error & { status?: number; oauthCode?: OAuthErrorCode }
+  err.status = status
+  err.oauthCode = oauthCode
+  return err
+}
+
+function isPlaceholderCredential(value?: string): boolean {
+  return Boolean(value && value.trim().toLowerCase().startsWith('mock-'))
 }
 
 export class AuthService {
@@ -423,10 +437,12 @@ export class AuthService {
 
   // --- Google OAuth 2.0 PKCE & State ---
   async getGoogleAuthUrl(env: AuthServiceEnv, redirectUri: string, returnTo?: string) {
-    if (!env.GOOGLE_CLIENT_ID || !env.AUTH_SECRET) {
-      const err = new Error('Google OAuth o AUTH_SECRET no configurado') as Error & { status?: number }
-      err.status = 500
-      throw err
+    if (
+      !env.GOOGLE_CLIENT_ID ||
+      !env.AUTH_SECRET ||
+      (env.ENVIRONMENT === 'production' && isPlaceholderCredential(env.GOOGLE_CLIENT_ID))
+    ) {
+      throw createOAuthError('Google OAuth o AUTH_SECRET no configurado', 500, 'not_configured')
     }
 
     const { codeVerifier, codeChallenge } = await generatePkcePair()
@@ -461,10 +477,15 @@ export class AuthService {
     redirectUri: string,
     env: AuthServiceEnv
   ) {
-    if (!env.AUTH_SECRET || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-      const err = new Error('Google OAuth credentials no configuradas') as Error & { status?: number }
-      err.status = 500
-      throw err
+    if (
+      !env.AUTH_SECRET ||
+      !env.GOOGLE_CLIENT_ID ||
+      !env.GOOGLE_CLIENT_SECRET ||
+      (env.ENVIRONMENT === 'production' &&
+        (isPlaceholderCredential(env.GOOGLE_CLIENT_ID) ||
+          isPlaceholderCredential(env.GOOGLE_CLIENT_SECRET)))
+    ) {
+      throw createOAuthError('Google OAuth credentials no configuradas', 500, 'not_configured')
     }
 
     // 1. Validar firma del state y caducidad (10 minutos)
@@ -476,15 +497,11 @@ export class AuthService {
     }>(state, env.AUTH_SECRET)
 
     if (!stateData) {
-      const err = new Error('Estado de OAuth inválido o alterado') as Error & { status?: number }
-      err.status = 400
-      throw err
+      throw createOAuthError('Estado de OAuth inválido o alterado', 400, 'invalid_state')
     }
 
     if (Date.now() - stateData.timestamp > 10 * 60 * 1000) {
-      const err = new Error('La solicitud de Google OAuth ha caducado') as Error & { status?: number }
-      err.status = 400
-      throw err
+      throw createOAuthError('La solicitud de Google OAuth ha caducado', 400, 'expired')
     }
 
     // 2. Intercambio de código por tokens con PKCE
@@ -502,11 +519,20 @@ export class AuthService {
     })
 
     if (!tokenResponse.ok) {
-      const errText = await tokenResponse.text()
-      console.error('[GoogleOAuth] Error al canjear token:', errText)
-      const err = new Error('Error al autenticar con Google') as Error & { status?: number }
-      err.status = 401
-      throw err
+      let googleErrorCode = 'unknown_error'
+      try {
+        const errPayload = (await tokenResponse.json()) as { error?: string }
+        if (typeof errPayload?.error === 'string') {
+          googleErrorCode = errPayload.error
+        }
+      } catch {
+        // Ignorar si la respuesta no es JSON
+      }
+      console.error('[GoogleOAuth] Token exchange failed', {
+        status_code: tokenResponse.status,
+        error: googleErrorCode,
+      })
+      throw createOAuthError('Error al autenticar con Google', 401, 'failed')
     }
 
     const tokens = (await tokenResponse.json()) as { access_token: string }
@@ -517,11 +543,7 @@ export class AuthService {
     })
 
     if (!userInfoResponse.ok) {
-      const err = new Error('No se pudo obtener información del usuario de Google') as Error & {
-        status?: number
-      }
-      err.status = 401
-      throw err
+      throw createOAuthError('No se pudo obtener información del usuario de Google', 401, 'failed')
     }
 
     const userInfo = (await userInfoResponse.json()) as {
@@ -533,11 +555,11 @@ export class AuthService {
     }
 
     if (!userInfo.email_verified) {
-      const err = new Error('La cuenta de Google debe tener un correo electrónico verificado') as Error & {
-        status?: number
-      }
-      err.status = 400
-      throw err
+      throw createOAuthError(
+        'La cuenta de Google debe tener un correo electrónico verificado',
+        400,
+        'unverified_email'
+      )
     }
 
     // 4. Vinculación o creación de usuario con protección integral de Squatting (§2.1)

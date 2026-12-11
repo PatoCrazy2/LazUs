@@ -132,4 +132,70 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     expect(dbUser.emailVerified).toBe(true)
     expect(dbUser.passwordHash).toBeNull()
   })
+
+  it('debe redirigir a /login?oauth_error=cancelled cuando el usuario cancela en Google', async () => {
+    const res = await app.request('/api/auth/google/callback?error=access_denied', {}, env)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe(`${env.APP_BASE_URL}/login?oauth_error=cancelled`)
+  })
+
+  it('debe redirigir a /login con oauth_error cuando el navegador solicita HTML y el state es inválido', async () => {
+    const res = await app.request(
+      '/api/auth/google/callback?code=mock_code&state=invalid_tampered_state',
+      { headers: { Accept: 'text/html,application/xhtml+xml' } },
+      env
+    )
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe(`${env.APP_BASE_URL}/login?oauth_error=invalid_state`)
+  })
+
+  it('debe usar APP_BASE_URL para construir redirect_uri de forma consistente', async () => {
+    const customEnv = { ...env, APP_BASE_URL: 'https://lazus.app' }
+    const res = await app.request('/api/auth/google', {}, customEnv)
+    expect(res.status).toBe(302)
+
+    const location = res.headers.get('location')
+    const url = new URL(location!)
+    expect(url.searchParams.get('redirect_uri')).toBe('https://lazus.app/api/auth/google/callback')
+  })
+
+  it('debe bloquear open redirect (//evil.com) en returnTo tras callback exitoso', async () => {
+    const validState = await signOAuthState(
+      {
+        codeVerifier: 'mock_code_verifier_open_redirect',
+        nonce: 'nonce_open_redirect',
+        timestamp: Date.now(),
+        returnTo: '//evil.com/phish',
+      },
+      env.AUTH_SECRET
+    )
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const urlStr = String(url)
+      if (urlStr.includes('oauth2.googleapis.com/token')) {
+        return new Response(JSON.stringify({ access_token: 'google_token_safe' }), { status: 200 })
+      }
+      if (urlStr.includes('googleapis.com/oauth2/v3/userinfo')) {
+        return new Response(
+          JSON.stringify({
+            sub: 'google_id_safe_redirect',
+            email: 'safe.redirect@gmail.com',
+            email_verified: true,
+            name: 'Safe Redirect User',
+          }),
+          { status: 200 }
+        )
+      }
+      return new Response('Not Found', { status: 404 })
+    })
+
+    const res = await app.request(
+      `/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(validState)}`,
+      {},
+      env
+    )
+
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe(`${env.APP_BASE_URL}/`)
+  })
 })
