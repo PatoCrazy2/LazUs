@@ -71,6 +71,12 @@ pnpm run vapid:generate
 ```
 Añade `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT` en `.dev.vars` (en local) o mediante `wrangler secret put VAPID_PRIVATE_KEY` en Cloudflare Workers.
 
+Para habilitar **Google OAuth 2.0**:
+1. En [Google Cloud Console](https://console.cloud.google.com/) crea un **ID de cliente de OAuth** (*Aplicación web*):
+   - **Orígenes de JavaScript autorizados:** `http://localhost:5173` (y tu dominio HTTPS en producción).
+   - **URI de redireccionamiento autorizados:** `http://localhost:5173/api/auth/google/callback` (y `https://tu-dominio.com/api/auth/google/callback` en producción).
+2. Añade `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `APP_BASE_URL` en `.dev.vars` (en local) o súbelos como secretos en Cloudflare Workers (`pnpm wrangler secret put GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `AUTH_SECRET`).
+
 > [!TIP]
 > **Resiliencia en Windows / Docker:** Se utiliza la dirección IPv4 directa `127.0.0.1` en lugar de `localhost` en la cadena de conexión (`postgresql://postgres:postgrespassword@127.0.0.1:5432/lazus_db`). Esto evita que el stack de red de Windows intente resolver primero por IPv6 (`::1`), previniendo el congelamiento de 21 segundos por timeout TCP.
 
@@ -120,6 +126,7 @@ La autenticación de LazUs sigue los estándares más estrictos de seguridad edg
 
 - **Zero-Leak Data Transfer Object:** El endpoint `GET /api/auth/me` y los endpoints de sesión devuelven estrictamente un DTO seguro (`id`, `email`, `displayName`, `avatarUrl`, `emailVerified`, `hasPassword`), omitiendo en la capa de datos cualquier hash de contraseña o token.
 - **Sesiones Criptográficas Hasheadas con Sliding Expiration:** Las cookies de sesión (`lazus_session`) se almacenan con hash SHA-256 en la tabla `sessions` con flags `HttpOnly`, `SameSite=Lax` y `Secure`. Si la sesión tiene menos de 7 días restantes, se renueva automáticamente por 30 días adicionales.
+- **Google OAuth 2.0 Endurecido (PKCE + HMAC State + `run_worker_first`):** Flujo completo con PKCE (`S256`), `state` firmado con HMAC-SHA256 (expiración 10 min), `redirect_uri` consistente desde `APP_BASE_URL`, protección contra *open redirect* (`//...`), redirección amigable a `/login?oauth_error=...` ante cancelaciones o fallos en navegador, y `"run_worker_first": ["/api/*"]` en `wrangler.jsonc` para que las navegaciones `GET` a `/api/auth/google` y `/api/auth/google/callback` lleguen directo a Hono antes del fallback SPA.
 - **Prevención Integral de Toma de Cuentas (Caso B - Squatting):** Si un usuario inicia sesión con Google OAuth verificado sobre un correo previamente registrado pero no verificado (`email_verified = false`), el sistema de forma atómica:
   1. Transfiere la titularidad y marca `email_verified = true`.
   2. Anula la contraseña previa (`password_hash = NULL`).
@@ -276,7 +283,7 @@ pnpm run build
   - `tests/api/couple.pairing.test.ts`: Auto-discovery JIT, auto-claim de pulsera, reconocimiento propio, vinculación atómica, idempotencia, rechazo de autovinculación, conflictos concurrentes 409, invitaciones digitales `LZ-XXXX` y aislamiento de BD.
   - `tests/api/auth.email.test.ts`: Register, login, concurrencia (409 Conflict), logout y endpoint `GET /me`.
   - `tests/api/auth.takeover.test.ts`: Neutralización atómica de squatting y revocación de sesiones (Caso B).
-  - `tests/api/auth.google.test.ts`: Flujo PKCE, verificación de estado HMAC y UserInfo de Google.
+  - `tests/api/auth.google.test.ts`: Flujo PKCE, verificación de estado HMAC, UserInfo de Google, cancelación (`oauth_error=cancelled`), redirección HTML en error, consistencia de `APP_BASE_URL` y bloqueo de *open redirect*.
   - `tests/api/auth.verify-email.test.ts`: Verificación mutante POST, Referrer-Policy y reenvío silencioso.
   - `tests/api/auth.password-reset.test.ts`: Recuperación de contraseña y orden estricto de purga.
   - `tests/api/auth.set-password.test.ts`: Asignación de contraseña y revocación de sesiones concurrentes.
