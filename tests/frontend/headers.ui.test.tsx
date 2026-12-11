@@ -100,7 +100,7 @@ describe('Authenticated Headers & Presence - UI Regression', () => {
     expect(html).not.toContain('>Tema<')
   })
 
-  it('MomentsPage merges the segmented tablist and LazUs button inside a single semantic header with sr-only title', () => {
+  it('MomentsPage renders sr-only title, calendar, and bottom LazUs button without tablist or Álbum', () => {
     const client = createPreloadedClient()
 
     const html = renderToStaticMarkup(
@@ -111,15 +111,10 @@ describe('Authenticated Headers & Presence - UI Regression', () => {
       </QueryClientProvider>
     )
 
-    const headerMatch = html.match(/<header[\s\S]*?<\/header>/)
-    expect(headerMatch).not.toBeNull()
-    const headerHtml = headerMatch![0]
-
-    expect(headerHtml).toContain('<h1 class="sr-only">Nuestros momentos</h1>')
-    expect(headerHtml).toContain('role="tablist"')
-    expect(headerHtml).toContain('Recuerdos')
-    expect(headerHtml).toContain('Álbum')
-    expect(headerHtml).toContain('aria-label="Abrir Modo LazUs"')
+    expect(html).toContain('<h1 class="sr-only">Nuestros momentos</h1>')
+    expect(html).not.toContain('role="tablist"')
+    expect(html).not.toContain('>Álbum<')
+    expect(html).toContain('aria-label="Abrir Modo LazUs"')
   })
 
   it('PartnerPresenceBadge renders as an autonomous glass-chip without orphan left border and UsPage keeps stable header height', () => {
