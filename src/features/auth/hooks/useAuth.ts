@@ -53,7 +53,7 @@ export function useAuth() {
           await clearLocalSessionData()
           clearNonAuthQueries(queryClient)
           queryClient.setQueryData(AUTH_QUERY_KEY, null)
-          throw err
+          return null
         }
         // Fallos de red, ECONNREFUSED o 5xx: recuperar perfil de Dexie para mantener sesión offline
         const localUser = await authStore.getProfile()
