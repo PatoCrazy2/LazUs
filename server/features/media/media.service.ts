@@ -3,6 +3,8 @@ import {
   VIEW_URL_TTL_SECONDS,
   getExtensionForMimeType,
   type CollageMusicTrack,
+  type CreateMuralPhotoInput,
+  type CreateMuralPhotoResponse,
   type MonthlyCollageCategoryStat,
   type MonthlyCollageItem,
   type MonthlyCollageListResponse,
@@ -21,6 +23,8 @@ import {
 import type { DbClient } from '../../db'
 import type { monthlyCollages, weeklyCollages } from '../../db/schema'
 import { computeLogicalDateParts } from '../activities/activities.service'
+import type { MuralPushNotifier } from '../notifications/notifications.service'
+import type { CoupleEventPublisher } from '../realtime/realtime.publisher'
 import { MediaForbiddenError, MediaNotFoundError, MediaValidationError } from './media.errors'
 import { MediaRepository, type RevealedWeekActivityRow } from './media.repository'
 import type { MediaStorageSigner } from './r2.signer'
@@ -40,7 +44,11 @@ interface StoredHighlightEntry {
   }>
 }
 
-const MAX_MONTHLY_PHOTOS = 12
+export const MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE = 2
+
+export function isMonthlyCollageUnlocked(photosCount: number): boolean {
+  return photosCount >= MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE
+}
 
 /**
  * Calcula el rango de mes (YYYY-MM, YYYY-MM-01, YYYY-MM-DD) al que pertenece una fecha lógica.
@@ -166,7 +174,12 @@ export class MediaService {
   constructor(
     db: DbClient,
     private readonly signer: MediaStorageSigner,
-    private readonly nowProvider: () => Date = () => new Date()
+    private readonly nowProvider: () => Date = () => new Date(),
+    private readonly publisher?: CoupleEventPublisher,
+    private readonly dispatchTask: (task: Promise<unknown>) => Promise<void> = async (task) => {
+      await task.catch(() => undefined)
+    },
+    private readonly pushNotifier?: MuralPushNotifier
   ) {
     this.repo = new MediaRepository(db)
   }
@@ -419,7 +432,72 @@ export class MediaService {
     }
   }
 
-  // --- Collages Mensuales (Yope-style, desbloqueo últimos 3 días del mes) ---
+  // --- Mural Mensual vivo (fotos de retos revelados + fotos espontáneas) ---
+
+  async createMuralPhoto(
+    userId: string,
+    input: CreateMuralPhotoInput
+  ): Promise<{ body: CreateMuralPhotoResponse; statusCode: 200 | 201 }> {
+    const coupleCtx = await this.requireCoupleContext(userId)
+    this.assertKeyBelongsToCouple(input.media_key, coupleCtx.coupleId, 'photo')
+
+    // Garantía Zero-Leak: impedir registrar como foto espontánea un archivo ya vinculado a una submission
+    const submissionOwnership = await this.repo.findSubmissionByMediaKey(input.media_key)
+    if (submissionOwnership) {
+      throw new MediaForbiddenError(
+        'Esta imagen pertenece a una actividad diaria y no puede registrarse en el mural'
+      )
+    }
+
+    const now = this.nowProvider()
+    const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
+    const { monthKey } = computeMonthRange(logicalDate)
+    const normalizedCaption = input.caption?.trim() ? input.caption.trim() : null
+
+    const txResult = await this.repo.createMuralPhotoIdempotent({
+      coupleId: coupleCtx.coupleId,
+      userId,
+      mediaKey: input.media_key,
+      caption: normalizedCaption,
+      logicalDate,
+      monthKey,
+      clientMutationId: input.client_mutation_id,
+      now,
+    })
+
+    if (!txResult.isReplay) {
+      await this.compileMonthlyCollageForCouple(coupleCtx.coupleId, coupleCtx.timezone, now)
+
+      const sideEffects: Array<Promise<unknown>> = []
+      if (this.publisher) {
+        sideEffects.push(
+          this.publisher.publish({
+            coupleId: coupleCtx.coupleId,
+            audience: 'partner_only',
+            excludeUserId: userId,
+            event: {
+              type: 'mural_photo_added',
+              monthKey,
+              timestamp: now.toISOString(),
+            },
+          })
+        )
+      }
+      if (this.pushNotifier) {
+        sideEffects.push(
+          this.pushNotifier.notifyPartnerMuralPhotoAdded(coupleCtx.coupleId, userId, monthKey)
+        )
+      }
+      if (sideEffects.length > 0) {
+        await this.dispatchTask(Promise.allSettled(sideEffects))
+      }
+    }
+
+    return {
+      body: txResult.responseBody,
+      statusCode: txResult.statusCode,
+    }
+  }
 
   async compileMonthlyCollageForCouple(
     coupleId: string,
@@ -431,33 +509,55 @@ export class MediaService {
     const { monthKey, monthStartDate, monthEndDate } = computeMonthRange(logicalDate)
 
     // Invariante Zero-Leak: findRevealedActivitiesInDateRange solo devuelve status = 'revealed'
-    const revealedRows = await this.repo.findRevealedActivitiesInDateRange(
-      coupleId,
-      monthStartDate,
-      monthEndDate
-    )
+    const [revealedRows, muralRows] = await Promise.all([
+      this.repo.findRevealedActivitiesInDateRange(coupleId, monthStartDate, monthEndDate),
+      this.repo.findMuralPhotosByMonth(coupleId, monthKey),
+    ])
 
-    if (revealedRows.length === 0) {
+    if (revealedRows.length === 0 && muralRows.length === 0) {
       return null
     }
 
-    // Recopilar hasta 12 fotos del mes (priorizando más recientes)
+    // Fusionar todas las fotos del mes: retos revelados + fotos espontáneas del mural
     const photos: MonthlyCollagePhoto[] = []
     for (const row of revealedRows) {
+      if (row.activity.responseType === 'voice') continue
       for (const sub of row.submissions) {
-        if (!sub.mediaKey) continue
+        if (!sub.mediaKey || sub.mediaKey.includes('/voice/')) continue
         photos.push({
+          id: sub.submissionId,
+          source: 'activity',
           activity_id: row.activity.id,
           logical_date: row.activity.logicalDate,
           category: row.activity.category,
           media_key: sub.mediaKey,
           owner_name: sub.displayName,
           caption: summarizeSubmissionText(sub),
+          created_at: sub.completedAt.toISOString(),
         })
-        if (photos.length >= MAX_MONTHLY_PHOTOS) break
       }
-      if (photos.length >= MAX_MONTHLY_PHOTOS) break
     }
+
+    for (const mural of muralRows) {
+      photos.push({
+        id: mural.id,
+        source: 'mural',
+        activity_id: null,
+        logical_date: mural.logicalDate,
+        category: null,
+        media_key: mural.mediaKey,
+        owner_name: mural.displayName,
+        caption: mural.caption ?? null,
+        created_at: mural.createdAt.toISOString(),
+      })
+    }
+
+    // Ordenar de la más reciente a la más antigua (el frontend toma las 14 más recientes para el collage 9:16)
+    photos.sort((a, b) => {
+      const dateCmp = b.logical_date.localeCompare(a.logical_date)
+      if (dateCmp !== 0) return dateCmp
+      return (b.created_at ?? '').localeCompare(a.created_at ?? '')
+    })
 
     // Top 3 categorías del mes
     const categoryCounts = new Map<MonthlyCollageCategoryStat['category'], number>()
@@ -552,15 +652,22 @@ export class MediaService {
     const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
     const lockInfo = computeMonthlyLockInfo(logicalDate)
 
-    // Compilación perezosa del mes activo si hay actividades reveladas
+    // Compilación perezosa del mes activo si hay actividades reveladas o fotos espontáneas
     await this.compileMonthlyCollageForCouple(coupleCtx.coupleId, coupleCtx.timezone, now)
 
     const rows = await this.repo.listMonthlyCollagesForCouple(coupleCtx.coupleId)
+    const currentMonthRow = rows.find((row) => row.monthKey === lockInfo.month_key)
+    const currentMonthUnlocked = isMonthlyCollageUnlocked(currentMonthRow?.photosCount ?? 0)
+
     return {
       items: rows.map((row) =>
-        this.mapMonthlyCollageRowForUser(row, userId, isMonthUnlocked(row.monthKey, logicalDate))
+        this.mapMonthlyCollageRowForUser(row, userId, isMonthlyCollageUnlocked(row.photosCount))
       ),
-      current_month_lock: lockInfo,
+      current_month_lock: {
+        ...lockInfo,
+        is_unlocked: currentMonthUnlocked,
+        days_remaining: currentMonthUnlocked ? 0 : lockInfo.days_remaining,
+      },
     }
   }
 
@@ -581,10 +688,9 @@ export class MediaService {
     }
 
     const now = this.nowProvider()
-    const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
-    if (!isMonthUnlocked(existing.monthKey, logicalDate)) {
+    if (!isMonthlyCollageUnlocked(existing.photosCount)) {
       throw new MediaForbiddenError(
-        'El álbum mensual se desbloquea en los últimos 3 días del mes'
+        `Necesitan al menos ${MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE} fotos en el mural del mes para exportar el collage`
       )
     }
 

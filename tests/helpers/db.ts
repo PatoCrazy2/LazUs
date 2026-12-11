@@ -27,6 +27,6 @@ export async function truncateAuthTables(client?: DbClient) {
   }
   const db = client || getDb(databaseUrl)
   await db.execute(
-    sql`TRUNCATE TABLE users, sessions, auth_tokens, login_attempts, couples, couple_members, nfc_tags, couple_invitations, daily_activities, submissions, affection_events, idempotency_keys, weekly_collages, push_subscriptions CASCADE;`
+    sql`TRUNCATE TABLE users, sessions, auth_tokens, login_attempts, couples, couple_members, nfc_tags, couple_invitations, daily_activities, submissions, affection_events, idempotency_keys, weekly_collages, monthly_collages, mural_photos, push_subscriptions CASCADE;`
   )
 }

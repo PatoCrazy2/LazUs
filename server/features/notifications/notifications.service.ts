@@ -43,6 +43,14 @@ export interface ActivityPushNotifier {
   ): Promise<PushDispatchSummary>
 }
 
+export interface MuralPushNotifier {
+  notifyPartnerMuralPhotoAdded(
+    coupleId: string,
+    senderUserId: string,
+    monthKey: string
+  ): Promise<PushDispatchSummary>
+}
+
 export function resolveVapidConfig(env?: VapidEnvBindings): VapidConfig | null {
   const publicKey = (env?.VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '').trim()
   const privateKey = (env?.VAPID_PRIVATE_KEY || process.env.VAPID_PRIVATE_KEY || '').trim()
@@ -66,7 +74,7 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export class NotificationsService implements ActivityPushNotifier {
+export class NotificationsService implements ActivityPushNotifier, MuralPushNotifier {
   private readonly repo: NotificationsRepository
 
   constructor(
@@ -257,6 +265,38 @@ export class NotificationsService implements ActivityPushNotifier {
         activityStatus === 'revealed'
           ? 'activity_ready_to_reveal'
           : 'partner_submission_completed',
+      urgency: 'normal',
+      ttlSeconds: 43200,
+    })
+  }
+
+  async notifyPartnerMuralPhotoAdded(
+    coupleId: string,
+    senderUserId: string,
+    monthKey: string
+  ): Promise<PushDispatchSummary> {
+    if (!this.vapidConfig) {
+      return { sent: 0, pruned: 0, failed: 0, skipped: true }
+    }
+
+    const target = await this.repo.findPartnerSubscriptionsForCouple(coupleId, senderUserId)
+    if (target.subscriptions.length === 0) {
+      return { sent: 0, pruned: 0, failed: 0, skipped: false }
+    }
+
+    const senderFirstName = getDisplayFirstName(target.senderName)
+    // Garantía Zero-Leak: nunca incluir media_key ni caption en la notificación Push
+    const payload: SafePushPayload = {
+      title: 'LazUs',
+      body: `📸 ${senderFirstName} sumó un momento al mural del mes`,
+      tag: 'lazus-mural',
+      renotify: true,
+      url: `/moments?tab=lazus&month=${monthKey}`,
+    }
+
+    return this.dispatchToSubscriptions(target.subscriptions, payload, {
+      coupleId,
+      eventType: 'mural_photo_added',
       urgency: 'normal',
       ttlSeconds: 43200,
     })

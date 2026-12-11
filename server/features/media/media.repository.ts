@@ -1,14 +1,18 @@
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm'
+import type { CreateMuralPhotoResponse } from '../../../shared'
 import type { DbClient } from '../../db'
 import {
   coupleMembers,
   couples,
   dailyActivities,
+  idempotencyKeys,
   monthlyCollages,
+  muralPhotos,
   submissions,
   users,
   weeklyCollages,
 } from '../../db/schema'
+import { MediaForbiddenError } from './media.errors'
 
 export interface MediaCoupleContext {
   coupleId: string
@@ -27,6 +31,7 @@ export interface SubmissionMediaOwnership {
 export interface RevealedWeekActivityRow {
   activity: typeof dailyActivities.$inferSelect
   submissions: Array<{
+    submissionId: string
     userId: string
     displayName: string
     content: string | null
@@ -34,6 +39,18 @@ export interface RevealedWeekActivityRow {
     payload: unknown
     completedAt: Date
   }>
+}
+
+export interface MuralPhotoRow {
+  id: string
+  coupleId: string
+  userId: string
+  displayName: string
+  mediaKey: string
+  caption: string | null
+  logicalDate: string
+  monthKey: string
+  createdAt: Date
 }
 
 export class MediaRepository {
@@ -106,6 +123,7 @@ export class MediaRepository {
     const activityIds = activities.map((a) => a.id)
     const subs = await this.db
       .select({
+        submissionId: submissions.id,
         activityId: submissions.activityId,
         userId: submissions.userId,
         displayName: users.displayName,
@@ -122,6 +140,7 @@ export class MediaRepository {
     for (const s of subs) {
       const list = byActivity.get(s.activityId) ?? []
       list.push({
+        submissionId: s.submissionId,
         userId: s.userId,
         displayName: s.displayName,
         content: s.content,
@@ -339,5 +358,103 @@ export class MediaRepository {
       .returning()
 
     return updated ?? null
+  }
+
+  async findMuralPhotosByMonth(coupleId: string, monthKey: string): Promise<MuralPhotoRow[]> {
+    return await this.db
+      .select({
+        id: muralPhotos.id,
+        coupleId: muralPhotos.coupleId,
+        userId: muralPhotos.userId,
+        displayName: users.displayName,
+        mediaKey: muralPhotos.mediaKey,
+        caption: muralPhotos.caption,
+        logicalDate: muralPhotos.logicalDate,
+        monthKey: muralPhotos.monthKey,
+        createdAt: muralPhotos.createdAt,
+      })
+      .from(muralPhotos)
+      .innerJoin(users, eq(muralPhotos.userId, users.id))
+      .where(and(eq(muralPhotos.coupleId, coupleId), eq(muralPhotos.monthKey, monthKey)))
+      .orderBy(desc(muralPhotos.createdAt))
+  }
+
+  async createMuralPhotoIdempotent(params: {
+    coupleId: string
+    userId: string
+    mediaKey: string
+    caption: string | null
+    logicalDate: string
+    monthKey: string
+    clientMutationId: string
+    now: Date
+  }): Promise<{
+    isReplay: boolean
+    statusCode: 200 | 201
+    responseBody: CreateMuralPhotoResponse
+  }> {
+    return await this.db.transaction(async (tx) => {
+      const [existingKey] = await tx
+        .select({
+          userId: idempotencyKeys.userId,
+          responseCode: idempotencyKeys.responseCode,
+          responseBody: idempotencyKeys.responseBody,
+        })
+        .from(idempotencyKeys)
+        .where(eq(idempotencyKeys.key, params.clientMutationId))
+        .limit(1)
+
+      if (existingKey) {
+        if (existingKey.userId !== params.userId) {
+          throw new MediaForbiddenError('La llave de idempotencia no pertenece a este usuario')
+        }
+        return {
+          isReplay: true,
+          statusCode: existingKey.responseCode === 200 ? 200 : 201,
+          responseBody: existingKey.responseBody as CreateMuralPhotoResponse,
+        }
+      }
+
+      const [inserted] = await tx
+        .insert(muralPhotos)
+        .values({
+          coupleId: params.coupleId,
+          userId: params.userId,
+          mediaKey: params.mediaKey,
+          caption: params.caption,
+          logicalDate: params.logicalDate,
+          monthKey: params.monthKey,
+          createdAt: params.now,
+        })
+        .returning()
+
+      const responseBody: CreateMuralPhotoResponse = {
+        status: 'success',
+        photo: {
+          id: inserted!.id,
+          couple_id: inserted!.coupleId,
+          user_id: inserted!.userId,
+          media_key: inserted!.mediaKey,
+          caption: inserted!.caption ?? null,
+          logical_date: inserted!.logicalDate,
+          month_key: inserted!.monthKey,
+          created_at: inserted!.createdAt.toISOString(),
+        },
+      }
+
+      await tx.insert(idempotencyKeys).values({
+        key: params.clientMutationId,
+        userId: params.userId,
+        operationType: 'CREATE_MURAL_PHOTO',
+        responseCode: 201,
+        responseBody,
+      })
+
+      return {
+        isReplay: false,
+        statusCode: 201,
+        responseBody,
+      }
+    })
   }
 }

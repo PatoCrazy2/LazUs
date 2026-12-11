@@ -101,6 +101,7 @@ export type TestPushResponse = z.infer<typeof TestPushResponseSchema>
 export const PushNotificationTagSchema = z.enum([
   'lazus-affection',
   'lazus-daily-activity',
+  'lazus-mural',
   'lazus-test',
 ])
 

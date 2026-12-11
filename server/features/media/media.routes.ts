@@ -1,12 +1,18 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
 import {
+  CreateMuralPhotoInputSchema,
   RequestUploadUrlInputSchema,
   RequestViewUrlInputSchema,
   SaveRenderedCollageInputSchema,
 } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
+import {
+  createNotificationsService,
+  type VapidEnvBindings,
+} from '../notifications/notifications.service'
+import { createRealtimePublisher, dispatchRealtimeTask } from '../realtime/realtime.publisher'
 import { MediaForbiddenError, MediaNotFoundError, MediaValidationError } from './media.errors'
 import { MediaService } from './media.service'
 import {
@@ -20,7 +26,16 @@ import {
 function getMediaService(c: any): MediaService {
   const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
   const signer = createMediaSigner(c.env as MediaSignerEnv)
-  return new MediaService(db, signer)
+  const publisher = createRealtimePublisher(c.env?.COUPLE_ROOM)
+  const pushNotifier = createNotificationsService(db, c.env)
+  return new MediaService(
+    db,
+    signer,
+    () => new Date(),
+    publisher,
+    (task) => dispatchRealtimeTask(c, task),
+    pushNotifier
+  )
 }
 
 function mapMediaError(c: any, error: unknown) {
@@ -47,9 +62,11 @@ function isDevOrTestEnvironment(env?: MediaSignerEnv): boolean {
 }
 
 export const mediaRouter = new Hono<{
-  Bindings: MediaSignerEnv & {
-    DATABASE_URL?: string
-  }
+  Bindings: MediaSignerEnv &
+    VapidEnvBindings & {
+      DATABASE_URL?: string
+      COUPLE_ROOM?: DurableObjectNamespace
+    }
   Variables: AuthContextVariables & { db: DbClient }
 }>()
 
@@ -151,6 +168,25 @@ mediaRouter.post(
     try {
       const result = await service.saveRenderedMonthlyCollage(user.id, collageId, input)
       return c.json(result, 200)
+    } catch (error) {
+      return mapMediaError(c, error)
+    }
+  }
+)
+
+// 7. POST /api/media/mural-photos — Registra una foto espontánea ("Capturar momento") con idempotencia + Realtime + Push
+mediaRouter.post(
+  '/mural-photos',
+  authMiddleware,
+  zValidator('json', CreateMuralPhotoInputSchema),
+  async (c) => {
+    const user = c.get('user')
+    const input = c.req.valid('json')
+    const service = getMediaService(c)
+
+    try {
+      const result = await service.createMuralPhoto(user.id, input)
+      return c.json(result.body, result.statusCode)
     } catch (error) {
       return mapMediaError(c, error)
     }

@@ -1,14 +1,18 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../../server'
 import { getDb } from '../../server/db'
-import { dailyActivities, monthlyCollages } from '../../server/db/schema'
+import { dailyActivities, monthlyCollages, muralPhotos } from '../../server/db/schema'
+import { eq } from 'drizzle-orm'
 import { computeLogicalDateParts } from '../../server/features/activities/activities.service'
 import {
   MediaService,
   computeMonthlyLockInfo,
   isMonthUnlocked,
+  isMonthlyCollageUnlocked,
 } from '../../server/features/media/media.service'
 import { createMediaSigner, localDevMediaStore } from '../../server/features/media/r2.signer'
+import type { CoupleEventPublisher } from '../../server/features/realtime/realtime.publisher'
+import type { MuralPushNotifier } from '../../server/features/notifications/notifications.service'
 import { getTestEnv, truncateAuthTables } from '../helpers/db'
 
 const env = getTestEnv()
@@ -237,14 +241,18 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
     expect(revealedData.items[0]!.photos_count).toBe(2)
   })
 
-  it('3. Bloquea render mensual antes de los últimos 3 días, permite en ventana y aísla parejas', async () => {
+  it('3. Desbloquea render mensual libremente desde 2 fotos, bloquea con <2 y aísla parejas', async () => {
     const couple1 = await createPairedCouple('monthly-lock-1')
     const couple2 = await createPairedCouple('monthly-lock-2')
     const db = getDb(env.DATABASE_URL)
     const signer = createMediaSigner(env)
 
-    // Sembrar collage de diciembre 2026 para couple1 y un mes pasado (noviembre 2026)
-    const [decCollage] = await db
+    expect(isMonthlyCollageUnlocked(0)).toBe(false)
+    expect(isMonthlyCollageUnlocked(1)).toBe(false)
+    expect(isMonthlyCollageUnlocked(2)).toBe(true)
+
+    // Sembrar un mes con 1 foto (bloqueado) y un mes con 2 fotos (desbloqueado en cualquier día)
+    const [singlePhotoCollage] = await db
       .insert(monthlyCollages)
       .values({
         coupleId: couple1.coupleId,
@@ -252,12 +260,12 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
         monthStartDate: '2026-12-01',
         monthEndDate: '2026-12-31',
         status: 'ready',
-        activitiesCount: 5,
-        photosCount: 3,
+        activitiesCount: 1,
+        photosCount: 1,
       })
       .returning()
 
-    const [novCollage] = await db
+    const [readyCollage] = await db
       .insert(monthlyCollages)
       .values({
         coupleId: couple1.coupleId,
@@ -265,8 +273,8 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
         monthStartDate: '2026-11-01',
         monthEndDate: '2026-11-30',
         status: 'ready',
-        activitiesCount: 8,
-        photosCount: 6,
+        activitiesCount: 2,
+        photosCount: 2,
       })
       .returning()
 
@@ -277,34 +285,25 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
       new TextEncoder().encode('monthly-png')
     )
 
-    // A) Día 10 de diciembre -> debe rechazar sellado del mes actual (403)
+    // A) Menos de 2 fotos -> debe rechazar sellado (403)
     const serviceEarly = new MediaService(db, signer, () => new Date('2026-12-10T18:00:00Z'))
     await expect(
-      serviceEarly.saveRenderedMonthlyCollage(couple1.userA.userId, decCollage!.id, {
+      serviceEarly.saveRenderedMonthlyCollage(couple1.userA.userId, singlePhotoCollage!.id, {
         media_key: collageUpload.media_key,
       })
-    ).rejects.toThrow(/últimos 3 días/i)
+    ).rejects.toThrow(/al menos 2 fotos/i)
 
-    // B) Mes pasado (noviembre 2026) sí está desbloqueado aunque sea 10 de diciembre
-    const savedPast = await serviceEarly.saveRenderedMonthlyCollage(
+    // B) Con 2 o más fotos -> desbloqueado incluso a mitad de mes (día 10)
+    const savedReady = await serviceEarly.saveRenderedMonthlyCollage(
       couple1.userA.userId,
-      novCollage!.id,
+      readyCollage!.id,
       { media_key: collageUpload.media_key }
     )
-    expect(savedPast.collage.status).toBe('rendered')
-    expect(savedPast.collage.is_unlocked).toBe(true)
+    expect(savedReady.collage.status).toBe('rendered')
+    expect(savedReady.collage.is_unlocked).toBe(true)
+    expect(savedReady.collage.media_key).toBe(collageUpload.media_key)
 
-    // C) Día 29 de diciembre -> entra en ventana de últimos 3 días (29, 30, 31) -> éxito
-    const serviceWindow = new MediaService(db, signer, () => new Date('2026-12-29T18:00:00Z'))
-    const savedDec = await serviceWindow.saveRenderedMonthlyCollage(
-      couple1.userA.userId,
-      decCollage!.id,
-      { media_key: collageUpload.media_key }
-    )
-    expect(savedDec.collage.status).toBe('rendered')
-    expect(savedDec.collage.media_key).toBe(collageUpload.media_key)
-
-    // D) Aislamiento entre parejas vía HTTP: couple2 no puede sellar el collage de couple1 -> 403
+    // C) Aislamiento entre parejas vía HTTP: couple2 no puede sellar el collage de couple1 -> 403
     const intruderUpload = await requestUploadAndPut(
       couple2.userA.cookie,
       'collage',
@@ -312,7 +311,7 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
       new TextEncoder().encode('intruder-monthly-png')
     )
     const intruderRes = await app.request(
-      `/api/media/collages/monthly/${decCollage!.id}/render`,
+      `/api/media/collages/monthly/${readyCollage!.id}/render`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: couple2.userA.cookie },
@@ -321,5 +320,160 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
       env
     )
     expect(intruderRes.status).toBe(403)
+  })
+
+  it('4. POST /api/media/mural-photos: idempotencia, fusión activity+mural, Zero-Leak, Realtime y Push no bloqueante', async () => {
+    const { userA, userB, coupleId } = await createPairedCouple('mural-live')
+    const outsider = await createPairedCouple('mural-outsider')
+    const db = getDb(env.DATABASE_URL)
+    const signer = createMediaSigner(env)
+
+    // A) Subir foto espontánea vía HTTP con client_mutation_id y verificar replay idempotente
+    const spontaneous1 = await requestUploadAndPut(
+      userA.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('spontaneous-photo-1')
+    )
+    const mutationId = crypto.randomUUID()
+
+    const firstRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: spontaneous1.media_key,
+          caption: 'Café improvisado juntos',
+          client_mutation_id: mutationId,
+        }),
+      },
+      env
+    )
+    expect(firstRes.status).toBe(201)
+    const firstData = (await firstRes.json()) as {
+      status: string
+      photo: { id: string; media_key: string; caption: string | null; month_key: string }
+    }
+    expect(firstData.status).toBe('success')
+    expect(firstData.photo.media_key).toBe(spontaneous1.media_key)
+    expect(firstData.photo.caption).toBe('Café improvisado juntos')
+
+    // Replay con el mismo client_mutation_id -> mismo photo.id y sin duplicados en DB
+    const replayRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: spontaneous1.media_key,
+          caption: 'Café improvisado juntos',
+          client_mutation_id: mutationId,
+        }),
+      },
+      env
+    )
+    expect(replayRes.status).toBe(201)
+    const replayData = (await replayRes.json()) as { photo: { id: string } }
+    expect(replayData.photo.id).toBe(firstData.photo.id)
+
+    const persistedRows = await db
+      .select()
+      .from(muralPhotos)
+      .where(eq(muralPhotos.coupleId, coupleId))
+    expect(persistedRows).toHaveLength(1)
+
+    // B) Aislamiento: outsider no puede registrar una clave de coupleId -> 403
+    const crossCoupleRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: outsider.userA.cookie },
+        body: JSON.stringify({
+          media_key: spontaneous1.media_key,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      env
+    )
+    expect(crossCoupleRes.status).toBe(403)
+
+    // C) Emitir Realtime Zero-Leak (partner_only, sin media_key) y Push no bloqueante aunque Push falle
+    const publishedPayloads: unknown[] = []
+    const mockPublisher: CoupleEventPublisher = {
+      publish: vi.fn(async (opts) => {
+        publishedPayloads.push(opts)
+        return true
+      }),
+    }
+    const failingPushNotifier: MuralPushNotifier = {
+      notifyPartnerMuralPhotoAdded: vi.fn(async () => {
+        throw new Error('Simulated push outage')
+      }),
+    }
+
+    const spontaneous2 = await requestUploadAndPut(
+      userB.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('spontaneous-photo-2')
+    )
+    const serviceWithHooks = new MediaService(
+      db,
+      signer,
+      () => new Date(),
+      mockPublisher,
+      async (task) => {
+        await task.catch(() => undefined)
+      },
+      failingPushNotifier
+    )
+
+    const secondResult = await serviceWithHooks.createMuralPhoto(userB.userId, {
+      media_key: spontaneous2.media_key,
+      caption: 'Atardecer sin filtro',
+      client_mutation_id: crypto.randomUUID(),
+    })
+    expect(secondResult.statusCode).toBe(201)
+    expect(mockPublisher.publish).toHaveBeenCalledTimes(1)
+    expect(failingPushNotifier.notifyPartnerMuralPhotoAdded).toHaveBeenCalledWith(
+      coupleId,
+      userB.userId,
+      secondResult.body.photo.month_key
+    )
+
+    const publishedCall = publishedPayloads[0] as {
+      audience: string
+      excludeUserId: string
+      event: Record<string, unknown>
+    }
+    expect(publishedCall.audience).toBe('partner_only')
+    expect(publishedCall.excludeUserId).toBe(userB.userId)
+    expect(publishedCall.event.type).toBe('mural_photo_added')
+    expect(publishedCall.event.monthKey).toBe(secondResult.body.photo.month_key)
+    expect('media_key' in publishedCall.event).toBe(false)
+    expect('caption' in publishedCall.event).toBe(false)
+
+    // D) El mural mensual ahora tiene 2 fotos espontáneas -> is_unlocked === true inmediatamente
+    const listRes = await app.request(
+      '/api/media/collages/monthly',
+      { method: 'GET', headers: { Cookie: userA.cookie } },
+      env
+    )
+    expect(listRes.status).toBe(200)
+    const listData = (await listRes.json()) as {
+      items: Array<{
+        is_unlocked: boolean
+        photos_count: number
+        photos: Array<{ source?: string; media_key: string; activity_id?: string | null }>
+      }>
+      current_month_lock: { is_unlocked: boolean }
+    }
+    expect(listData.items).toHaveLength(1)
+    expect(listData.items[0]!.is_unlocked).toBe(true)
+    expect(listData.current_month_lock.is_unlocked).toBe(true)
+    expect(listData.items[0]!.photos_count).toBe(2)
+    expect(listData.items[0]!.photos.every((p) => p.source === 'mural')).toBe(true)
+    expect(listData.items[0]!.photos.every((p) => p.activity_id === null)).toBe(true)
   })
 })
