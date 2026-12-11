@@ -1,5 +1,8 @@
 import type { CutoutEdgeTouch } from '../cutout'
 
+/** Tope de fotos más recientes procesadas en el collage 9:16 y SubjectCutoutProvider (protección de memoria iOS Safari) */
+export const MAX_MONTHLY_COLLAGE_PHOTOS = 14
+
 export type YopeSlotScale = 'hero' | 'medium' | 'accent'
 export type YopeLayerRole = 'backdrop' | 'foreground'
 export type YopeSlotAnchor =
@@ -269,7 +272,7 @@ function buildBackdropSlots(count: number, shuffleSeed: number): YopeWallSlot[] 
           ? templateB
           : templateB.map(mirrorSlot)
 
-  // Si el usuario alternó más de 6 fotos a "completa", agregar piezas rectangulares zine encima del tapiz
+  // Si el usuario alternó más de 6 fotos a "completa", agregar piezas rectangulares zine encima del tapiz (hasta 14)
   const extras: YopeWallSlot[] = [
     { cxPct: 50, cyPct: 33, widthPct: 52, maxHeightPct: 34, angleDeg: -3.2 * flip, zOrder: 7, scale: 'accent', layer: 'backdrop', anchor: 'center' },
     { cxPct: 48, cyPct: 66, widthPct: 52, maxHeightPct: 34, angleDeg: 2.8 * flip, zOrder: 8, scale: 'accent', layer: 'backdrop', anchor: 'center' },
@@ -277,6 +280,8 @@ function buildBackdropSlots(count: number, shuffleSeed: number): YopeWallSlot[] 
     { cxPct: 78, cyPct: 64, widthPct: 46, maxHeightPct: 32, angleDeg: -3.1 * flip, zOrder: 10, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
     { cxPct: 50, cyPct: 16, widthPct: 46, maxHeightPct: 30, angleDeg: 2.2 * flip, zOrder: 11, scale: 'accent', layer: 'backdrop', anchor: 'top-center' },
     { cxPct: 50, cyPct: 84, widthPct: 48, maxHeightPct: 32, angleDeg: -2.0 * flip, zOrder: 12, scale: 'accent', layer: 'backdrop', anchor: 'bottom-center' },
+    { cxPct: 24, cyPct: 52, widthPct: 44, maxHeightPct: 30, angleDeg: -2.6 * flip, zOrder: 13, scale: 'accent', layer: 'backdrop', anchor: 'left-edge' },
+    { cxPct: 76, cyPct: 48, widthPct: 44, maxHeightPct: 30, angleDeg: 2.6 * flip, zOrder: 14, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
   ]
 
   return [...base6, ...extras].slice(0, count)
@@ -344,7 +349,7 @@ function buildForegroundSlots(count: number, shuffleSeed: number): YopeWallSlot[
       { cxPct: 65, cyPct: 84, widthPct: 62, maxHeightPct: 44, angleDeg: -1.6, zOrder: 24, scale: 'hero', layer: 'foreground', anchor: 'bottom-right' },
     ]
   } else {
-    // 6+ siluetas frontales (hasta 12 si el usuario activó todo en silueta): escalonado anti-caras
+    // 6+ siluetas frontales (hasta 14 si el usuario activó todo en silueta): escalonado anti-caras
     const base6: YopeWallSlot[] = [
       { cxPct: 50, cyPct: 15, widthPct: 38, maxHeightPct: 26, angleDeg: -2.0, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'top-center' },
       { cxPct: 19, cyPct: 42, widthPct: 44, maxHeightPct: 34, angleDeg: 3.0, zOrder: 21, scale: 'medium', layer: 'foreground', anchor: 'left-edge' },
@@ -352,13 +357,15 @@ function buildForegroundSlots(count: number, shuffleSeed: number): YopeWallSlot[
       { cxPct: 85, cyPct: 56, widthPct: 40, maxHeightPct: 34, angleDeg: -3.4, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
       { cxPct: 22, cyPct: 83, widthPct: 50, maxHeightPct: 40, angleDeg: 2.0, zOrder: 24, scale: 'medium', layer: 'foreground', anchor: 'bottom-left' },
       { cxPct: 66, cyPct: 85, widthPct: 62, maxHeightPct: 44, angleDeg: -1.4, zOrder: 25, scale: 'hero', layer: 'foreground', anchor: 'bottom-right' },
-      // Extras si el usuario forzó >6 siluetas
+      // Extras si hay >6 siluetas (hasta 14)
       { cxPct: 82, cyPct: 24, widthPct: 38, maxHeightPct: 30, angleDeg: 3.4, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
       { cxPct: 18, cyPct: 22, widthPct: 38, maxHeightPct: 30, angleDeg: -3.2, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'left-edge' },
       { cxPct: 18, cyPct: 65, widthPct: 42, maxHeightPct: 32, angleDeg: -2.6, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'left-edge' },
       { cxPct: 50, cyPct: 68, widthPct: 44, maxHeightPct: 34, angleDeg: 2.2, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'center' },
       { cxPct: 84, cyPct: 82, widthPct: 42, maxHeightPct: 34, angleDeg: -2.8, zOrder: 25, scale: 'accent', layer: 'foreground', anchor: 'bottom-right' },
       { cxPct: 44, cyPct: 85, widthPct: 46, maxHeightPct: 36, angleDeg: 1.6, zOrder: 26, scale: 'medium', layer: 'foreground', anchor: 'bottom-center' },
+      { cxPct: 34, cyPct: 32, widthPct: 38, maxHeightPct: 28, angleDeg: -2.4, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'center' },
+      { cxPct: 68, cyPct: 34, widthPct: 38, maxHeightPct: 28, angleDeg: 2.6, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'center' },
     ]
     templates = base6.slice(0, count)
   }
@@ -414,7 +421,7 @@ export function planMonthlyYopeComposition(
   rawItems: YopePhotoMetaInput[],
   prefs: MonthlyWallLayoutPrefs = { shuffleSeed: 0, modeOverrides: {} }
 ): PlannedYopePlacement[] {
-  const items = rawItems.slice(0, 12)
+  const items = rawItems.slice(0, MAX_MONTHLY_COLLAGE_PHOTOS)
   const count = items.length
   if (count === 0) return []
 
@@ -599,10 +606,10 @@ export function planMonthlyYopeComposition(
 }
 
 /**
- * Helper compatible para obtener los slots curados de 1 a 12 fotos (usado por `computeMonthlyYopeSlots` y tests).
+ * Helper compatible para obtener los slots curados de 1 a 14 fotos (usado por `computeMonthlyYopeSlots` y tests).
  */
 export function computeMonthlyYopeWallSlots(photoCount: number): YopeWallSlot[] {
-  const count = Math.max(0, Math.min(12, photoCount))
+  const count = Math.max(0, Math.min(MAX_MONTHLY_COLLAGE_PHOTOS, photoCount))
   if (count === 0) return []
 
   if (count === 1) {

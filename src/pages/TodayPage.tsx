@@ -13,6 +13,7 @@ import {
 import { AffectionGestureCard } from '../features/affection'
 import { useAuth } from '../features/auth/hooks/useAuth'
 import { useCouple } from '../features/couple/hooks/useCouple'
+import { CaptureMomentButton } from '../features/media'
 import {
   ContextualPushPrompt,
   markPostSealPushModalSeen,
@@ -136,7 +137,7 @@ export function TodayPage() {
         />
       </TabCascadeItem>
 
-      {hasAnsweredToday && !isSealing && (
+      {!isSealing && (
         <TabCascadeItem>
           <motion.div
             initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
@@ -144,13 +145,17 @@ export function TodayPage() {
             transition={{ duration: shouldReduceMotion ? 0 : 0.28, ease: 'easeOut' }}
             className="space-y-3"
           >
-            <AffectionGestureCard
-              partnerName={partner.display_name}
-              disabled={isSendingAffection}
-              onSend={() => sendQuickAffection({ skipFloatingBurst: true })}
-            />
+            {hasAnsweredToday && (
+              <AffectionGestureCard
+                partnerName={partner.display_name}
+                disabled={isSendingAffection}
+                onSend={() => sendQuickAffection({ skipFloatingBurst: true })}
+              />
+            )}
 
-            {!isNfcTipDismissed && (
+            <CaptureMomentButton variant="card" />
+
+            {hasAnsweredToday && !isNfcTipDismissed && (
               <div className="relative w-full">
                 <div className="absolute -top-2.5 -right-2.5 z-20">
                   <CrystalIconButton

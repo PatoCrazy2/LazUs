@@ -196,7 +196,8 @@ export function LazUsModeOverlayContent({
                       </span>
                       <span>
                         <strong className="font-semibold text-white">Crece foto a foto:</strong>{' '}
-                        cada reto con foto revelado del mes se suma aquí automáticamente.
+                        cada reto con foto revelado y cada momento que capturen se suma aquí
+                        automáticamente.
                       </span>
                     </li>
                     <li className="flex items-start gap-3">
@@ -214,8 +215,9 @@ export function LazUsModeOverlayContent({
                         <Share2 className="h-3.5 w-3.5" />
                       </span>
                       <span>
-                        <strong className="font-semibold text-white">Póster 9:16:</strong> al cierre
-                        del mes podrás guardarlo y compartirlo tal cual lo armaron.
+                        <strong className="font-semibold text-white">Póster 9:16:</strong> a partir
+                        de 2 fotos podrás guardarlo y compartirlo en cualquier momento tal cual lo
+                        armaron.
                       </span>
                     </li>
                   </ul>

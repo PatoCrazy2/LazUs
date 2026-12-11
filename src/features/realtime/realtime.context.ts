@@ -38,6 +38,7 @@ export interface RealtimeDomainHandlers {
   setPartnerOnline: (online: boolean) => void
   invalidateTodayActivity: () => void
   invalidateActivityHistory: () => void
+  invalidateMonthlyCollages?: () => void
   invalidateCoupleState?: () => void
   triggerAffection: (eventType: string) => void
   triggerPairingCelebration?: (coupleId: string, partnerDisplayName: string) => void
@@ -74,6 +75,10 @@ export function handleRealtimeDomainEvent(
     case 'activity_ready_to_reveal':
       handlers.invalidateTodayActivity()
       handlers.invalidateActivityHistory()
+      handlers.invalidateMonthlyCollages?.()
+      return
+    case 'mural_photo_added':
+      handlers.invalidateMonthlyCollages?.()
       return
     case 'affection_received':
       triggerHaptics(AFFECTION_VIBRATION_PATTERN, handlers.vibrate)

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AlertCircle, Calendar, ChevronDown, Download, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { AlertCircle, Calendar, ChevronDown, Download, Loader2, Plus, X } from 'lucide-react'
+import { type ChangeEvent, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type {
   MonthlyCollageItem,
@@ -11,6 +11,7 @@ import { CrystalPillButton, GlassPanel } from '../../../components/ui'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useMonthlyCollages } from '../hooks/useMonthlyCollages'
+import { useUploadMuralPhoto } from '../hooks/useUploadMuralPhoto'
 import { useWeeklyCollages } from '../hooks/useWeeklyCollages'
 import {
   extractStickerCategories,
@@ -56,6 +57,8 @@ interface MomentsGalleryViewProps {
   feedbackMessage: string | null
   errorMessage: string | null
   onDismissToast?: () => void
+  onUploadMuralPhoto?: (file: File) => Promise<void>
+  isUploadingMuralPhoto?: boolean
 }
 
 export function MomentsGalleryView({
@@ -79,10 +82,13 @@ export function MomentsGalleryView({
   feedbackMessage,
   errorMessage,
   onDismissToast,
+  onUploadMuralPhoto,
+  isUploadingMuralPhoto = false,
 }: MomentsGalleryViewProps) {
   const shouldReduceMotion = useReducedMotion()
   const [internalMonthKey, setInternalMonthKey] = useState<string | null>(null)
   const [visibleWeeksCount, setVisibleWeeksCount] = useState(INITIAL_VISIBLE_WEEKS)
+  const emptyUploadInputRef = useRef<HTMLInputElement | null>(null)
   const period: AlbumPeriod = mode ?? initialPeriod
   const visibleWeeklyCollages = collages.slice(0, visibleWeeksCount)
   const remainingWeeksCount = Math.max(0, collages.length - visibleWeeklyCollages.length)
@@ -96,44 +102,48 @@ export function MomentsGalleryView({
     }
   }
 
-  const lockedCurrentMonthItem =
-    currentMonthLock && !currentMonthLock.is_unlocked
-      ? monthlyCollages.find((c) => c.month_key === currentMonthLock.month_key) ?? null
-      : null
+  const handleEmptyUploadChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !onUploadMuralPhoto) return
+    await onUploadMuralPhoto(file)
+  }
 
-  const unlockedMonthlyCollages = monthlyCollages.filter((c) => c.is_unlocked)
+  const hasCurrentMonthInList = Boolean(
+    currentMonthLock && monthlyCollages.some((c) => c.month_key === currentMonthLock.month_key)
+  )
 
-  // Lista unificada (mes actual en progreso primero + meses pasados desbloqueados) para mostrar solo 1 mural a la vez
-  const monthlyEntries: Array<
-    | {
-        monthKey: string
-        isUnlocked: false
-        collage: MonthlyCollageItem | null
-        lockInfo: MonthlyCollageLockInfo
-      }
-    | {
-        monthKey: string
-        isUnlocked: true
-        collage: MonthlyCollageItem
-        lockInfo: null
-      }
-  > = [
-    ...(currentMonthLock && !currentMonthLock.is_unlocked
+  // Lista unificada (mes actual primero + meses anteriores) mostrando 1 mural a la vez.
+  // Desbloqueo libre en cualquier momento a partir de 2 fotos.
+  const monthlyEntries: Array<{
+    monthKey: string
+    isUnlocked: boolean
+    collage: MonthlyCollageItem | null
+    lockInfo: MonthlyCollageLockInfo | null
+  }> = [
+    ...(currentMonthLock && !currentMonthLock.is_unlocked && !hasCurrentMonthInList
       ? [
           {
             monthKey: currentMonthLock.month_key,
-            isUnlocked: false as const,
-            collage: lockedCurrentMonthItem,
+            isUnlocked: false,
+            collage: null,
             lockInfo: currentMonthLock,
           },
         ]
       : []),
-    ...unlockedMonthlyCollages.map((collage) => ({
-      monthKey: collage.month_key,
-      isUnlocked: true as const,
-      collage,
-      lockInfo: null,
-    })),
+    ...monthlyCollages.map((collage) => {
+      const unlocked =
+        collage.is_unlocked || collage.photos_count >= 2 || collage.photos.length >= 2
+      return {
+        monthKey: collage.month_key,
+        isUnlocked: unlocked,
+        collage,
+        lockInfo:
+          currentMonthLock && currentMonthLock.month_key === collage.month_key
+            ? currentMonthLock
+            : null,
+      }
+    }),
   ]
 
   const activeMonthlyEntry =
@@ -266,57 +276,25 @@ export function MomentsGalleryView({
                 {(() => {
                   const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
                   const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
-
-                  if (!activeMonthlyEntry.isUnlocked) {
-                    const lockedCollage = activeMonthlyEntry.collage
-                    const inProgressPhotos = (lockedCollage?.photos ?? [])
-                      .slice(0, 12)
-                      .map((p, idx) => ({
-                        id: `${lockedCollage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
-                        mediaKey: p.media_key,
-                        dateLabel: formatShortDateLabel(p.logical_date),
-                      }))
-
-                    return (
-                      <MonthlyYopeWall
-                        key={activeMonthlyEntry.monthKey}
-                        monthKey={activeMonthlyEntry.monthKey}
-                        monthTitle={monthLabel}
-                        stampTop={stamp.monthShort}
-                        stampBottom={stamp.year}
-                        photos={inProgressPhotos}
-                        activitiesCount={lockedCollage?.activities_count ?? 0}
-                        photosCount={lockedCollage?.photos_count ?? inProgressPhotos.length}
-                        isUnlocked={false}
-                        lockInfo={activeMonthlyEntry.lockInfo}
-                        monthOptions={monthOptions}
-                        onSelectMonth={handleSelectMonth}
-                        isFullScreen={isFullScreen}
-                        onCloseFullScreen={onCloseFullScreen}
-                        revealReady={revealReady}
-                        isClosing={isClosing}
-                        suctionTarget={suctionTarget}
-                      />
-                    )
-                  }
-
                   const collage = activeMonthlyEntry.collage
+                  const allPhotos = (collage?.photos ?? []).map((p, idx) => ({
+                    id: `${collage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
+                    mediaKey: p.media_key,
+                    dateLabel: formatShortDateLabel(p.logical_date),
+                  }))
 
                   return (
                     <MonthlyYopeWall
-                      key={collage.id}
-                      monthKey={collage.month_key}
+                      key={collage?.id ?? activeMonthlyEntry.monthKey}
+                      monthKey={activeMonthlyEntry.monthKey}
                       monthTitle={monthLabel}
                       stampTop={stamp.monthShort}
                       stampBottom={stamp.year}
-                      photos={collage.photos.slice(0, 12).map((p, idx) => ({
-                        id: `${collage.id}-${idx}-${p.media_key}`,
-                        mediaKey: p.media_key,
-                        dateLabel: formatShortDateLabel(p.logical_date),
-                      }))}
-                      activitiesCount={collage.activities_count}
-                      photosCount={collage.photos_count}
-                      isUnlocked={true}
+                      photos={allPhotos}
+                      activitiesCount={collage?.activities_count ?? 0}
+                      photosCount={collage?.photos_count ?? allPhotos.length}
+                      isUnlocked={activeMonthlyEntry.isUnlocked}
+                      lockInfo={activeMonthlyEntry.lockInfo}
                       monthOptions={monthOptions}
                       onSelectMonth={handleSelectMonth}
                       isFullScreen={isFullScreen}
@@ -324,10 +302,14 @@ export function MomentsGalleryView({
                       revealReady={revealReady}
                       isClosing={isClosing}
                       suctionTarget={suctionTarget}
-                      isExporting={exportingId === collage.id}
-                      onExportPng={(layoutPrefs) =>
-                        onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
+                      isExporting={collage ? exportingId === collage.id : false}
+                      onExportPng={
+                        collage && onExportMonthly
+                          ? (layoutPrefs) => onExportMonthly(collage, layoutPrefs)
+                          : undefined
                       }
+                      isUploadingPhoto={isUploadingMuralPhoto}
+                      onUploadPhoto={onUploadMuralPhoto}
                     />
                   )
                 })()}
@@ -347,14 +329,41 @@ export function MomentsGalleryView({
               <X className="h-4 w-4" />
             </button>
           )}
-          <div className="w-full max-w-xs rounded-[28px] border border-white/18 bg-white/[0.08] px-5 py-7 text-center space-y-2 backdrop-blur-xl">
+          <div className="w-full max-w-xs rounded-[28px] border border-white/18 bg-white/[0.08] px-5 py-7 text-center space-y-3 backdrop-blur-xl">
             <Calendar className="w-5 h-5 text-white/90 mx-auto" />
             <p className="font-brand-tagline text-sm font-semibold text-white">
               Tu mural mensual te espera
             </p>
             <p className="text-xs font-ui-soft text-white/75">
-              Al revelar fotos durante el mes, aquí aparecerá su mural listo para compartir.
+              Revela fotos en retos diarios o captura un momento espontáneo para dar vida a tu mural.
             </p>
+            {onUploadMuralPhoto && (
+              <>
+                <input
+                  ref={emptyUploadInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleEmptyUploadChange(e)}
+                  className="sr-only"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                />
+                <button
+                  type="button"
+                  disabled={isUploadingMuralPhoto}
+                  onClick={() => emptyUploadInputRef.current?.click()}
+                  aria-label="Capturar momento"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/14 hover:bg-white/22 px-4 py-2 text-xs font-ui-soft font-semibold text-white backdrop-blur-xl transition-all active:scale-95 disabled:opacity-65 cursor-pointer"
+                >
+                  {isUploadingMuralPhoto ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isUploadingMuralPhoto ? 'Subiendo...' : 'Capturar momento'}</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : (
@@ -449,10 +458,25 @@ export function MomentsGallery({
     currentMonthLock,
     isLoading: isMonthlyLoading,
   } = useMonthlyCollages()
+  const { uploadMuralPhoto, isUploading: isUploadingMuralPhoto } = useUploadMuralPhoto()
 
   const [exportingId, setExportingId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
+
+  const handleUploadMuralPhoto = async (file: File) => {
+    setFeedback(null)
+    setExportError(null)
+    try {
+      const result = await uploadMuralPhoto({ file })
+      if (onSelectMonthKey) {
+        onSelectMonthKey(result.photo.month_key)
+      }
+      setFeedback('Momento agregado al mural ✨')
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'No se pudo subir la foto al mural')
+    }
+  }
 
   useEffect(() => {
     if (!feedback) return
@@ -545,6 +569,8 @@ export function MomentsGallery({
         setFeedback(null)
         setExportError(null)
       }}
+      onUploadMuralPhoto={handleUploadMuralPhoto}
+      isUploadingMuralPhoto={isUploadingMuralPhoto}
     />
   )
 }

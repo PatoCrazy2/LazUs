@@ -28,6 +28,7 @@ import {
   type CollageTheme,
 } from './collage-stickers'
 import {
+  MAX_MONTHLY_COLLAGE_PHOTOS,
   computeMonthlyYopeWallSlots,
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,
@@ -543,8 +544,8 @@ export async function renderMonthlyCollageCanvas(
   // 1. Fondo Seda Obsidiana sincronizado con el Modo LazUs
   drawObsidianSilkBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
 
-  // 2. Resolver hasta 12 recortes + versiones completas desde Dexie / cola secuencial (1 foto a la vez)
-  const photoItems = collage.photos.slice(0, 12)
+  // 2. Resolver como máximo las 14 fotos más recientes desde Dexie / cola secuencial (protección de memoria iOS Safari)
+  const photoItems = collage.photos.slice(0, MAX_MONTHLY_COLLAGE_PHOTOS)
   const loadedEntries: Array<{
     id: string
     photo: MonthlyCollageItem['photos'][number]

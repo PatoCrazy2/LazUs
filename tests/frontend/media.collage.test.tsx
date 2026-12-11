@@ -167,7 +167,8 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(computeMonthlyYopeSlots(5)).toHaveLength(5)
     expect(computeMonthlyYopeSlots(9)).toHaveLength(9)
     expect(computeMonthlyYopeSlots(12)).toHaveLength(12)
-    expect(computeMonthlyYopeSlots(18)).toHaveLength(12)
+    expect(computeMonthlyYopeSlots(14)).toHaveLength(14)
+    expect(computeMonthlyYopeSlots(18)).toHaveLength(14)
 
     expect(formatMonthLabel('2026-12')).toContain('2026')
     const stamp = formatMonthStampParts('2026-12')
@@ -254,7 +255,7 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     )
     expect(lockedHtml).toContain('Mural LazUs')
     expect(lockedHtml).not.toContain('Periodo del álbum')
-    expect(lockedHtml).toContain('Faltan 23d')
+    expect(lockedHtml).toContain('0/2 fotos')
     expect(lockedHtml).toContain('data-yope-hud="true"')
     expect(lockedHtml).toContain('data-yope-state="in-progress"')
     expect(lockedHtml).not.toContain('Descargar / Compartir PNG 9:16')
@@ -322,16 +323,19 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(combinedHtml.match(/data-yope-wall="true"/g)).toHaveLength(1)
   })
 
-  it('renderiza MonthlyYopeWall en construcción desde el día 1 y desbloquea detalles finales al cierre del mes', () => {
+  it('renderiza MonthlyYopeWall en construcción con <2 fotos, desbloquea desde 2 fotos y muestra grilla 3 cols si supera 14', () => {
     const queryClient = new QueryClient()
     const noop = async () => undefined
 
-    const wallSlots = computeMonthlyYopeWallSlots(12)
-    expect(wallSlots).toHaveLength(12)
+    const wallSlots = computeMonthlyYopeWallSlots(14)
+    expect(wallSlots).toHaveLength(14)
     expect(wallSlots.every((s) => s.cxPct >= 0 && s.cxPct <= 100)).toBe(true)
 
-    const photos = [
+    const singlePhoto = [
       { id: 'p1', mediaKey: 'couples/c1/photo/yope-1.webp', dateLabel: '3 dic' },
+    ]
+    const photos = [
+      ...singlePhoto,
       { id: 'p2', mediaKey: 'couples/c1/photo/yope-2.webp', dateLabel: '6 dic' },
     ]
 
@@ -342,9 +346,9 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
           monthTitle="Diciembre de 2026"
           stampTop="DIC"
           stampBottom="2026"
-          photos={photos}
-          activitiesCount={4}
-          photosCount={2}
+          photos={singlePhoto}
+          activitiesCount={1}
+          photosCount={1}
           isUnlocked={false}
           lockInfo={{
             month_key: '2026-12',
@@ -355,6 +359,7 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
             days_in_month: 31,
           }}
           onExportPng={noop}
+          onUploadPhoto={async () => undefined}
         />
       </QueryClientProvider>
     )
@@ -363,12 +368,15 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(inProgressHtml).toContain('data-yope-hud="true"')
     expect(inProgressHtml).toContain('data-cutout-tile="true"')
     expect(inProgressHtml).toContain('touch-pan-y')
+    expect(inProgressHtml).toContain('aria-label="Capturar momento"')
     expect(inProgressHtml).not.toContain('Arrastra las siluetas para moverlas')
     expect(inProgressHtml).not.toContain('Editar mural')
-    expect(inProgressHtml).toContain('Faltan 20d')
+    expect(inProgressHtml).toContain('1/2 fotos')
     expect(inProgressHtml).not.toContain('Póster listo')
     expect(inProgressHtml).not.toContain('Descargar / Compartir PNG 9:16')
+    expect(inProgressHtml).not.toContain('data-mural-overflow-grid="true"')
 
+    // Con 2 fotos ya desbloquea Descargar / Compartir PNG 9:16 sin esperar a fin de mes
     const unlockedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MonthlyYopeWall
@@ -377,12 +385,13 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
           stampTop="DIC"
           stampBottom="2026"
           photos={photos}
-          activitiesCount={12}
+          activitiesCount={2}
           photosCount={2}
-          isUnlocked={true}
+          isUnlocked={false}
           isFullScreen={true}
           onCloseFullScreen={() => undefined}
           onExportPng={noop}
+          onUploadPhoto={async () => undefined}
         />
       </QueryClientProvider>
     )
@@ -391,12 +400,43 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(unlockedHtml).toContain('data-yope-fullscreen="true"')
     expect(unlockedHtml).toContain('data-cutout-tile="true"')
     expect(unlockedHtml).toContain('DIC 2026')
+    expect(unlockedHtml).toContain('aria-label="Capturar momento"')
     expect(unlockedHtml).toContain('aria-label="Salir del modo LazUs"')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
     expect(unlockedHtml).toContain('Compartir')
     expect(unlockedHtml).toContain('aria-label="Reordenar composición del mural"')
-    expect(unlockedHtml).not.toContain('Faltan')
+    expect(unlockedHtml).not.toContain('1/2 fotos')
     expect(unlockedHtml).not.toContain('Póster listo')
+
+    // Con 17 fotos (> 14): collage procesa solo 14 tiles y debajo aparece la grilla de 3 columnas con las 17 fotos
+    const manyPhotos = Array.from({ length: 17 }, (_, idx) => ({
+      id: `many-${idx + 1}`,
+      mediaKey: `couples/c1/photo/yope-${idx + 1}.webp`,
+      dateLabel: `${idx + 1} dic`,
+    }))
+    const overflowHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthKey="2026-12"
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={manyPhotos}
+          activitiesCount={6}
+          photosCount={17}
+          isUnlocked={true}
+          isFullScreen={true}
+          onCloseFullScreen={() => undefined}
+          onExportPng={noop}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(overflowHtml.match(/data-cutout-tile="true"/g)).toHaveLength(14)
+    expect(overflowHtml).toContain('data-mural-overflow-grid="true"')
+    expect(overflowHtml).toContain('grid-cols-3')
+    expect(overflowHtml).toContain('Todas las fotos del mes (17)')
+    expect(overflowHtml.match(/data-mural-grid-tile="true"/g)).toHaveLength(17)
 
     const onboardingInProgressHtml = renderToStaticMarkup(
       <LazUsModeOverlayContent

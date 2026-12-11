@@ -6,13 +6,15 @@ import {
   ImageOff,
   Loader2,
   Lock,
+  Plus,
   RotateCcw,
   Share,
   Shuffle,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
+import { mediaApi } from '../api/media.api'
 import {
   fetchPrivatePhotoBlob,
   getOrCreateSubjectCutout,
@@ -20,6 +22,7 @@ import {
   type CutoutMode,
 } from '../cutout'
 import {
+  MAX_MONTHLY_COLLAGE_PHOTOS,
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,
   type PlannedYopePlacement,
@@ -59,6 +62,120 @@ export interface MonthlyYopeWallProps {
   suctionTarget?: { x: number; y: number } | null
   isExporting?: boolean
   onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs) => Promise<void>
+  isUploadingPhoto?: boolean
+  onUploadPhoto?: (file: File) => Promise<void>
+}
+
+// Caché ligera en memoria (10 min < 15 min TTL R2) para las miniaturas lazy de la grilla (>14 fotos)
+const lazyGridUrlCache = new Map<string, { url: string; expiresAt: number }>()
+const LAZY_GRID_TTL_MS = 10 * 60 * 1000
+
+function LazyMuralGridTile({
+  photo,
+  preloadedUrl,
+  isFullScreen,
+}: {
+  photo: MonthlyYopePhotoItem
+  preloadedUrl?: string
+  isFullScreen: boolean
+}) {
+  const tileRef = useRef<HTMLDivElement | null>(null)
+  const [isInView, setIsInView] = useState(Boolean(preloadedUrl))
+  const [signedUrl, setSignedUrl] = useState<string | null>(() => {
+    if (preloadedUrl) return preloadedUrl
+    const cached = lazyGridUrlCache.get(photo.mediaKey)
+    return cached && cached.expiresAt > Date.now() ? cached.url : null
+  })
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (preloadedUrl) return
+    const el = tileRef.current
+    if (!el) return
+    if (typeof IntersectionObserver === 'undefined') {
+      return
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsInView(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '200px 0px' }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [preloadedUrl])
+
+  useEffect(() => {
+    if (preloadedUrl || signedUrl || !isInView) return
+
+    let cancelled = false
+    const cached = lazyGridUrlCache.get(photo.mediaKey)
+    const fetchUrl =
+      cached && cached.expiresAt > Date.now()
+        ? Promise.resolve(cached.url)
+        : mediaApi.requestViewUrl(photo.mediaKey).then((res) => {
+            lazyGridUrlCache.set(photo.mediaKey, {
+              url: res.view_url,
+              expiresAt: Date.now() + LAZY_GRID_TTL_MS,
+            })
+            return res.view_url
+          })
+
+    void fetchUrl
+      .then((url) => {
+        if (!cancelled) setSignedUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [isInView, photo.mediaKey, preloadedUrl, signedUrl])
+
+  const resolvedSrc = preloadedUrl ?? signedUrl
+
+  return (
+    <div
+      ref={tileRef}
+      data-mural-grid-tile="true"
+      className={`relative aspect-square overflow-hidden rounded-xl border ${
+        isFullScreen
+          ? 'border-white/15 bg-white/[0.06]'
+          : 'border-white/75 bg-white/45'
+      }`}
+    >
+      {resolvedSrc ? (
+        <img
+          src={resolvedSrc}
+          alt={`Recuerdo ${photo.dateLabel}`}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          className="h-full w-full object-cover select-none"
+        />
+      ) : failed ? (
+        <div className="flex h-full w-full items-center justify-center text-white/40">
+          <ImageOff className="h-4 w-4" />
+        </div>
+      ) : (
+        <div
+          aria-label="Cargando foto del mes"
+          className={`h-full w-full animate-pulse ${
+            isFullScreen ? 'bg-white/10' : 'bg-white/50'
+          }`}
+        />
+      )}
+      <span className="pointer-events-none absolute bottom-1 left-1 rounded-full bg-black/45 px-1.5 py-0.5 text-[9px] font-ui-soft font-medium text-white/90 backdrop-blur-xs">
+        {photo.dateLabel}
+      </span>
+    </div>
+  )
 }
 
 // Preserva ajustes manuales (reordenar, modo silueta/completa y posiciones) en sesión por mes
@@ -251,7 +368,6 @@ export function MonthlyYopeWall({
   activitiesCount,
   photosCount,
   isUnlocked,
-  lockInfo = null,
   monthOptions = [],
   onSelectMonth,
   isFullScreen = false,
@@ -261,13 +377,27 @@ export function MonthlyYopeWall({
   suctionTarget = null,
   isExporting = false,
   onExportPng,
+  isUploadingPhoto = false,
+  onUploadPhoto,
 }: MonthlyYopeWallProps) {
   const shouldReduceMotion = useReducedMotion()
   const storageKey = monthKey ?? `${stampTop}-${stampBottom}`
   const [initialPrefs] = useState<MonthlyWallLayoutPrefs | undefined>(() =>
     monthlyWallSessionPrefs.get(storageKey)
   )
-  const visiblePhotos = useMemo(() => photos.slice(0, 12), [photos])
+  // Protección de memoria iOS Safari: collage 9:16 y SubjectCutoutProvider procesan como máximo las 14 más recientes
+  const visiblePhotos = useMemo(() => photos.slice(0, MAX_MONTHLY_COLLAGE_PHOTOS), [photos])
+  const hasOverflowGrid = photos.length > MAX_MONTHLY_COLLAGE_PHOTOS
+  const effectivePhotosCount = Math.max(photosCount, photos.length)
+  const isExportUnlocked = isUnlocked || effectivePhotosCount >= 2
+  const addPhotoInputRef = useRef<HTMLInputElement | null>(null)
+
+  const handleAddPhotoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !onUploadPhoto) return
+    await onUploadPhoto(file)
+  }
   const [shuffleSeed, setShuffleSeed] = useState(initialPrefs?.shuffleSeed ?? 0)
   const [modeOverrides, setModeOverrides] = useState<Record<string, 'silhouette' | 'full'>>(
     () => initialPrefs?.modeOverrides ?? {}
@@ -602,43 +732,33 @@ export function MonthlyYopeWall({
   }
 
   const stageSizeClass = isFullScreen
-    ? 'h-full w-full'
+    ? hasOverflowGrid
+      ? 'h-[100dvh] w-full shrink-0'
+      : 'h-full w-full'
     : visiblePhotos.length === 0
       ? 'min-h-[300px] w-[calc(100%+2.5rem)]'
       : visiblePhotos.length <= 3
         ? 'min-h-[420px] sm:min-h-[480px] w-[calc(100%+2.5rem)]'
         : 'aspect-[9/15] w-[calc(100%+2.5rem)]'
 
-  const progressPct = lockInfo
-    ? Math.min(
-        100,
-        Math.max(
-          8,
-          Math.round((lockInfo.current_day / Math.max(1, lockInfo.days_in_month - 2)) * 100)
-        )
-      )
-    : 0
+  const photosNeeded = Math.max(0, 2 - effectivePhotosCount)
+  const progressPct = Math.min(100, Math.max(12, Math.round((Math.min(2, effectivePhotosCount) / 2) * 100)))
 
   const subtitle =
-    activitiesCount > 0 || photosCount > 0
-      ? `${activitiesCount} ${activitiesCount === 1 ? 'recuerdo' : 'recuerdos'} · ${photosCount} ${
-          photosCount === 1 ? 'foto' : 'fotos'
+    activitiesCount > 0 || effectivePhotosCount > 0
+      ? `${activitiesCount} ${activitiesCount === 1 ? 'recuerdo' : 'recuerdos'} · ${effectivePhotosCount} ${
+          effectivePhotosCount === 1 ? 'foto' : 'fotos'
         }`
       : 'Guardando sus recuerdos del mes'
 
-  const remainingLabel = lockInfo
-    ? lockInfo.days_remaining === 1
-      ? 'Falta 1 día para desbloquear tu póster final y descargarlo'
-      : `Faltan ${lockInfo.days_remaining} días para desbloquear tu póster final y descargarlo`
-    : 'En progreso para el cierre del mes'
+  const remainingLabel =
+    photosNeeded === 1
+      ? 'Sube 1 foto más (reto o momento) para descargar y compartir tu póster 9:16'
+      : 'Sube 2 fotos este mes (retos o momentos) para descargar y compartir tu póster 9:16'
 
   const canSwitchMonth = monthOptions.length > 1 && Boolean(onSelectMonth)
   const activeShortMonth = `${stampTop} ${stampBottom}`
-  const compactRemaining = lockInfo
-    ? lockInfo.days_remaining === 1
-      ? 'Falta 1d'
-      : `Faltan ${lockInfo.days_remaining}d`
-    : 'En progreso'
+  const compactRemaining = `${Math.min(2, effectivePhotosCount)}/2 fotos`
 
   // Orden de aparición de abajo hacia arriba (mayor cyPct primero) con ritmo más pausado en las primeras fotos
   const revealDelayById = useMemo(() => {
@@ -741,11 +861,28 @@ export function MonthlyYopeWall({
   return (
     <article
       data-yope-wall="true"
-      data-yope-state={isUnlocked ? 'unlocked' : 'in-progress'}
+      data-yope-state={isExportUnlocked ? 'unlocked' : 'in-progress'}
       data-yope-fullscreen={isFullScreen ? 'true' : 'false'}
       aria-label={`${monthTitle} · ${subtitle}`}
-      className={isFullScreen ? 'w-full h-full' : 'w-full'}
+      className={
+        isFullScreen
+          ? hasOverflowGrid
+            ? 'w-full h-full overflow-y-auto overscroll-y-contain'
+            : 'w-full h-full'
+          : 'w-full'
+      }
     >
+      {onUploadPhoto && (
+        <input
+          ref={addPhotoInputRef}
+          type="file"
+          accept="image/*"
+          onChange={(e) => void handleAddPhotoFileChange(e)}
+          className="sr-only"
+          aria-hidden="true"
+          tabIndex={-1}
+        />
+      )}
       {/* Contenedor Canvas-First edge-to-edge: lienzo con overflow-hidden + HUD flotante encima */}
       <div className={isFullScreen ? `relative ${stageSizeClass}` : `relative -mx-5 ${stageSizeClass}`}>
         {/* Lienzo Mural Yope (2 capas: tapiz 100% + siluetas encima) */}
@@ -782,9 +919,24 @@ export function MonthlyYopeWall({
                   isFullScreen ? 'text-white/75' : 'text-[var(--brand-text-muted)]/85'
                 }`}
               >
-                Cada reto con foto revelado aparecerá aquí recortado como sticker hasta llenar el
-                mes.
+                Cada reto con foto revelado o momento que capturen aparecerá aquí recortado como
+                sticker.
               </p>
+              {onUploadPhoto && (
+                <button
+                  type="button"
+                  disabled={isUploadingPhoto}
+                  onClick={() => addPhotoInputRef.current?.click()}
+                  className={`mt-2 inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-ui-soft font-semibold transition-all active:scale-95 disabled:opacity-65 cursor-pointer ${hudPillClass}`}
+                >
+                  {isUploadingPhoto ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isUploadingPhoto ? 'Subiendo...' : 'Capturar momento'}</span>
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -1066,7 +1218,7 @@ export function MonthlyYopeWall({
               </span>
             )}
 
-            {!isUnlocked && lockInfo && (
+            {!isExportUnlocked && (
               <button
                 type="button"
                 onClick={() => {
@@ -1128,8 +1280,8 @@ export function MonthlyYopeWall({
               </div>
             )}
 
-            {/* Popover compacto de progreso del mes */}
-            {isProgressOpen && !isUnlocked && lockInfo && (
+            {/* Popover compacto de progreso del mes (desbloquea desde 2 fotos) */}
+            {isProgressOpen && !isExportUnlocked && (
               <div
                 role="dialog"
                 aria-label="Progreso del mural mensual"
@@ -1148,7 +1300,7 @@ export function MonthlyYopeWall({
                       isFullScreen ? 'text-white/70' : 'text-[var(--brand-text-muted)]'
                     }`}
                   >
-                    Día {lockInfo.current_day} de {lockInfo.days_in_month}
+                    {compactRemaining}
                   </span>
                 </div>
                 <div
@@ -1179,8 +1331,25 @@ export function MonthlyYopeWall({
             )}
           </div>
 
-          {/* Derecha: Cápsula de iconos (Reordenar / Restablecer) + icono X para salir */}
+          {/* Derecha: Botón '+' discreto + Cápsula de iconos (Reordenar / Restablecer) + icono X para salir */}
           <div className="pointer-events-auto flex items-center gap-1.5">
+            {onUploadPhoto && (
+              <button
+                type="button"
+                disabled={isUploadingPhoto}
+                onClick={() => addPhotoInputRef.current?.click()}
+                aria-label="Capturar momento"
+                title="Capturar momento para el mural"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-all active:scale-95 disabled:opacity-65 cursor-pointer ${hudPillClass}`}
+              >
+                {isUploadingPhoto ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
+              </button>
+            )}
+
             {visiblePhotos.length >= 2 && (
               <div
                 className={`inline-flex items-center gap-0.5 p-0.5 rounded-full border ${hudStaticPillClass}`}
@@ -1237,7 +1406,7 @@ export function MonthlyYopeWall({
             role="status"
             aria-live="polite"
             className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-40 rounded-full border px-3 py-1 text-[11px] font-ui-soft font-semibold ${
-              isUnlocked && onExportPng
+              isExportUnlocked && onExportPng
                 ? isFullScreen
                   ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
                   : 'bottom-16'
@@ -1250,8 +1419,8 @@ export function MonthlyYopeWall({
           </div>
         )}
 
-        {/* Botón Compartir centrado abajo en Liquid Glass (solo cuando el mes está desbloqueado) */}
-        {isUnlocked && onExportPng && (
+        {/* Botón Compartir centrado abajo en Liquid Glass (desbloqueado en cualquier momento desde 2 fotos) */}
+        {isExportUnlocked && onExportPng && (
           <button
             type="button"
             disabled={isExporting}
@@ -1293,6 +1462,47 @@ export function MonthlyYopeWall({
           </button>
         )}
       </div>
+
+      {/* Grilla vertical de 3 columnas con lazy loading cuando el mes supera las 14 fotos del collage 9:16 */}
+      {hasOverflowGrid && (
+        <section
+          data-mural-overflow-grid="true"
+          aria-label={`Todas las fotos del mes (${photos.length})`}
+          className={
+            isFullScreen
+              ? 'w-full px-3.5 pt-5 pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] space-y-3'
+              : 'w-full pt-4 pb-2 space-y-2.5'
+          }
+        >
+          <div className="flex items-center justify-between px-1">
+            <h3
+              className={`font-brand-tagline text-xs font-bold tracking-wide uppercase ${
+                isFullScreen ? 'text-white/90' : 'text-[var(--brand-text)]'
+              }`}
+            >
+              Todas las fotos del mes ({photos.length})
+            </h3>
+            <span
+              className={`text-[11px] font-ui-soft ${
+                isFullScreen ? 'text-white/60' : 'text-[var(--brand-text-muted)]'
+              }`}
+            >
+              Top {MAX_MONTHLY_COLLAGE_PHOTOS} en el póster
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {photos.map((photo) => (
+              <LazyMuralGridTile
+                key={photo.id}
+                photo={photo}
+                preloadedUrl={assets[photo.mediaKey]?.fullUrl}
+                isFullScreen={isFullScreen}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </article>
   )
 }

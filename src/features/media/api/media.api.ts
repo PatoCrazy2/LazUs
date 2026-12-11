@@ -1,10 +1,13 @@
 import {
+  CreateMuralPhotoResponseSchema,
   MonthlyCollageListResponseSchema,
   RequestUploadUrlResponseSchema,
   RequestViewUrlResponseSchema,
   SaveRenderedCollageResponseSchema,
   SaveRenderedMonthlyCollageResponseSchema,
   WeeklyCollageListResponseSchema,
+  type CreateMuralPhotoInput,
+  type CreateMuralPhotoResponse,
   type MediaKind,
   type MonthlyCollageListResponse,
   type RequestUploadUrlInput,
@@ -196,5 +199,23 @@ export const mediaApi = {
     }
 
     return SaveRenderedMonthlyCollageResponseSchema.parse(await res.json())
+  },
+
+  async createMuralPhoto(input: CreateMuralPhotoInput): Promise<CreateMuralPhotoResponse> {
+    const res = await fetch('/api/media/mural-photos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(input),
+    })
+
+    if (!res.ok) {
+      throw new MediaApiError(
+        await parseErrorMessage(res, 'No se pudo guardar el momento en el mural'),
+        res.status
+      )
+    }
+
+    return CreateMuralPhotoResponseSchema.parse(await res.json())
   },
 }
