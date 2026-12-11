@@ -6,7 +6,7 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
 import {
   AppShellContext,
@@ -80,9 +80,44 @@ export function AuthenticatedAppShell() {
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
   const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(Boolean(postpone))
-  const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
+  const [isHoldingForOAuthBurst, setIsHoldingForOAuthBurst] = useState(() =>
+    authTransitionStore.hasPendingOAuthBurst()
+  )
+  const [enteredFromAuthBurst, setEnteredFromAuthBurst] = useState(() =>
+    authTransitionStore.consumeRecentBurstPop()
+  )
   const [latchedOnboardingStep, setLatchedOnboardingStep] = useState(onboardingStep)
   const [latchedOpenRadar, setLatchedOpenRadar] = useState(Boolean(openRadar))
+  const oauthBurstStartedRef = useRef(false)
+
+  // Tras regresar del callback de Google OAuth, disparar la gota -> burbuja cromada (center_check)
+  // sobre el fondo seda continuo y revelar Onboarding / App exactamente en el frame T_POP.
+  useEffect(() => {
+    if (!isHoldingForOAuthBurst || oauthBurstStartedRef.current) return
+    oauthBurstStartedRef.current = true
+    authTransitionStore.clearPendingOAuthBurst()
+
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 390
+    const viewportH = typeof window !== 'undefined' ? window.innerHeight : 844
+    const shouldReduceMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
+
+    authTransitionStore.startBurst({
+      mode: 'center_check',
+      anchor: {
+        startCenterX: viewportW / 2,
+        startCenterY: viewportH / 2,
+        width: 84,
+        height: 84,
+      },
+      shouldReduceMotion,
+      onPop: () => {
+        setEnteredFromAuthBurst(true)
+        setIsHoldingForOAuthBurst(false)
+      },
+    })
+  }, [isHoldingForOAuthBurst])
 
   useEffect(() => {
     if (!onboardingStep && !openCode && !openRadar && !postpone) return
@@ -104,7 +139,7 @@ export function AuthenticatedAppShell() {
 
   return (
     <>
-      {!partner && isLoadingCouple && !hasPostponedOnboarding ? (
+      {isHoldingForOAuthBurst || (!partner && isLoadingCouple && !hasPostponedOnboarding) ? (
         <div className="relative z-10 min-h-[100dvh] w-full bg-transparent" aria-busy="true">
           <LiquidSilkBackground />
         </div>

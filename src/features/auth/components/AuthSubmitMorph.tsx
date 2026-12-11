@@ -84,6 +84,7 @@ function AuthBurstOverlay({ burst }: AuthBurstOverlayProps) {
       ) : (
         <LiquidChromeBurstCanvas
           anchor={burst.anchor}
+          mode={burst.mode}
           onPopStart={handlePopStart}
           onBurstComplete={handleBurstComplete}
           onFallback={handleWebGLFallback}

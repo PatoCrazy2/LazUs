@@ -1,4 +1,5 @@
 import { memo, useState } from 'react'
+import { authTransitionStore } from '../store/authTransition'
 
 interface GoogleAuthButtonProps {
   label?: string
@@ -23,6 +24,7 @@ export const GoogleAuthButton = memo(function GoogleAuthButton({
   const handleGoogleSignIn = () => {
     if (disabled || isRedirecting) return
     setIsRedirecting(true)
+    authTransitionStore.markPendingOAuthBurst()
     // Direct native browser redirection: lets Edge Worker handle OAuth 302 directly
     const targetUrl = redirect ? `/api/auth/google?redirect=${encodeURIComponent(redirect)}` : '/api/auth/google'
     window.location.href = targetUrl

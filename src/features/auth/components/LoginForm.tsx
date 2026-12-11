@@ -7,6 +7,7 @@ import { LoginInputSchema } from '../../../../shared'
 import { AuthApiError } from '../api/auth.api'
 import { useAuth } from '../hooks/useAuth'
 import { useRetryAfterCountdown } from '../hooks/useRetryAfterCountdown'
+import { authTransitionStore } from '../store/authTransition'
 import { AUTH_MIN_SPLASH_MS, AuthSubmitMorph, type AuthSubmitPhase } from './AuthSubmitMorph'
 import { GoogleAuthButton } from './GoogleAuthButton'
 
@@ -43,11 +44,14 @@ export function LoginForm() {
 
   useEffect(() => {
     isMountedRef.current = true
+    if (search.oauth_error) {
+      authTransitionStore.clearPendingOAuthBurst()
+    }
     return () => {
       isMountedRef.current = false
       finishAuthTransition()
     }
-  }, [finishAuthTransition])
+  }, [finishAuthTransition, search.oauth_error])
 
   const handleBurstComplete = useCallback(() => {
     finishAuthTransition()
