@@ -9,11 +9,16 @@ import { PartnerPresenceBadge } from '../../src/features/realtime/components/Par
 import { MomentsPage } from '../../src/pages/MomentsPage'
 import { TodayPage } from '../../src/pages/TodayPage'
 import { UsPage } from '../../src/pages/UsPage'
+import { momentsRoute } from '../../src/router'
 
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
-  useSearch: () => ({}),
-}))
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    useNavigate: () => vi.fn(),
+    useSearch: () => ({}),
+  }
+})
 
 function createMockShell(activeTab: AppShellContextValue['activeTab']): AppShellContextValue {
   return {
@@ -96,11 +101,13 @@ describe('Authenticated Headers & Presence - UI Regression', () => {
 
     expect(html).toContain('<header')
     expect(html).toContain('Emilio')
+    expect(html).toContain('Capturar momento')
+    expect(html).toContain('aria-label="Capturar momento para el mural del mes"')
     expect(html).not.toContain('Cambiar tema de fondo')
     expect(html).not.toContain('>Tema<')
   })
 
-  it('MomentsPage renders sr-only title, calendar, and bottom LazUs button without tablist or Álbum', () => {
+  it('MomentsPage renders sr-only title, calendar, and bottom LazUs button without tablist or Álbum, and router falls back ?tab=album safely', () => {
     const client = createPreloadedClient()
 
     const html = renderToStaticMarkup(
@@ -115,6 +122,11 @@ describe('Authenticated Headers & Presence - UI Regression', () => {
     expect(html).not.toContain('role="tablist"')
     expect(html).not.toContain('>Álbum<')
     expect(html).toContain('aria-label="Abrir Modo LazUs"')
+
+    const fallbackSearch = momentsRoute.options.validateSearch?.({ tab: 'album', month: '2026-12' })
+    expect(fallbackSearch).toEqual({ tab: 'history', month: '2026-12' })
+    const lazusSearch = momentsRoute.options.validateSearch?.({ tab: 'lazus', month: '2026-12' })
+    expect(lazusSearch).toEqual({ tab: 'lazus', month: '2026-12' })
   })
 
   it('PartnerPresenceBadge renders as an autonomous glass-chip without orphan left border and UsPage keeps stable header height', () => {

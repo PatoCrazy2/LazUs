@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SafeRealtimeEvent } from '../../shared'
+import { SafeRealtimeEventSchema, type SafeRealtimeEvent } from '../../shared'
 import {
   CoupleRealtimeClient,
   type RealtimeConnectionStatus,
@@ -291,5 +291,40 @@ describe('CoupleRealtimeClient & Domain Event Handlers - Fase 3', () => {
     expect(invalidateCoupleState).toHaveBeenCalledTimes(1)
     expect(invalidateTodayActivity).toHaveBeenCalledTimes(1)
     expect(triggerPairingCelebration).toHaveBeenCalledWith(coupleId, 'Emilio')
+  })
+
+  it('6. mural_photo_added cumple Zero-Leak (rechaza media_key) e invalida el mural mensual', () => {
+    const valid = SafeRealtimeEventSchema.safeParse({
+      type: 'mural_photo_added',
+      monthKey: '2026-12',
+      timestamp: '2026-12-11T06:00:00.000Z',
+    })
+    expect(valid.success).toBe(true)
+
+    const leaked = SafeRealtimeEventSchema.safeParse({
+      type: 'mural_photo_added',
+      monthKey: '2026-12',
+      media_key: 'couples/123/photo/secret.webp',
+      timestamp: '2026-12-11T06:00:00.000Z',
+    })
+    expect(leaked.success).toBe(false)
+
+    const invalidateMonthlyCollages = vi.fn()
+    handleRealtimeDomainEvent(
+      {
+        type: 'mural_photo_added',
+        monthKey: '2026-12',
+        timestamp: '2026-12-11T06:00:00.000Z',
+      },
+      {
+        setPartnerOnline: vi.fn(),
+        invalidateTodayActivity: vi.fn(),
+        invalidateActivityHistory: vi.fn(),
+        invalidateMonthlyCollages,
+        triggerAffection: vi.fn(),
+      }
+    )
+
+    expect(invalidateMonthlyCollages).toHaveBeenCalledTimes(1)
   })
 })

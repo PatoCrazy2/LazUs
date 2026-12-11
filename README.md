@@ -170,7 +170,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 ## 6c. Sincronización en Tiempo Real con Durable Objects (Hito 4: `feature/realtime`)
 
 - **WebSocket Hibernation API ($0/mes):** `CoupleDurableObject` (1 instancia por `couple_id`) usa `acceptWebSocket`, `serializeAttachment` y `setWebSocketAutoResponse('ping', 'pong')` para no consumir memoria ni CPU mientras los sockets hibernan.
-- **Zero-Leak en Tiempo Real:** Todos los eventos pasan por `SafeRealtimeEventSchema` (`.strict()`). Nunca viaja contenido de respuestas por WebSocket antes de `status === 'revealed'`; solo señales seguras (`partner_online`, `partner_offline`, `partner_submission_completed`, `activity_ready_to_reveal`, `affection_received`, `couple_paired`).
+- **Zero-Leak en Tiempo Real:** Todos los eventos pasan por `SafeRealtimeEventSchema` (`.strict()`). Nunca viaja contenido de respuestas ni `media_key` por WebSocket; solo señales seguras (`partner_online`, `partner_offline`, `partner_submission_completed`, `activity_ready_to_reveal`, `affection_received`, `couple_paired`, `mural_photo_added`).
 - **Emparejamiento Instantáneo en Vivo:** Sala de espera hibernada `user:<userId>` (0 polling contra Neon) que entrega `couple_paired` al instante con autolimpieza (`close(1000)` + `storage.deleteAll()`), vibración háptica y transición determinista hacia `couple:<coupleId>`.
 - **Cliente Resiliente:** Reconexión automática con backoff exponencial + jitter, reconciliación en `online` / `visibilitychange`, indicador discreto *"En línea"* y animación háptica de corazón flotante.
 
@@ -194,12 +194,15 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 ---
 
-## 6f. Álbum Semanal, Mural Mensual tipo Yope y Recorte de Siluetas (`feature/media`)
+## 6f. Momentos, Mural Mensual Vivo tipo Yope y Recorte de Siluetas (`feature/media`)
 
-- **Media Privada Zero-Egress (Cloudflare R2):** Subidas directas desde el cliente con URLs prefirmadas de corta duración y lectura mediante URLs firmadas efímeras (`useSignedMediaUrl`), sin exponer buckets públicos ni hacer proxy por Workers.
-- **Álbum Semanal vs. Mural Mensual (`/moments?tab=album`):**
-  - **Semanal (`AlbumScrapbookBoard`):** Polaroids brillantes en vivo sobre `LiquidSilkBackground` con stickers die-cut de categoría, sello de fecha y exportación PNG 9:16.
-  - **Mensual (`MonthlyYopeWall`):** Sin Polaroids. Muestra **1 solo mural a la vez** con una tira horizontal de pills de meses (`DIC 2026 · En progreso`, `NOV 2026`, ...). Durante el mes crece foto a foto desde el día 1 con aviso discreto (*"En progreso · Faltan X días..."*); en los **últimos 3 días del mes** y meses pasados desbloquea el sello postal, corazón cromado, stickers de categoría y **Descargar / Compartir PNG 9:16** sincronizado con la paleta activa de `silkThemeStore`.
+- **Media Privada Zero-Egress (Cloudflare R2):** Subidas directas desde el cliente (compresión WebP/JPEG) con URLs prefirmadas de corta duración y lectura mediante URLs firmadas efímeras (`useSignedMediaUrl`), sin exponer buckets públicos ni hacer proxy por Workers.
+- **Sección Momentos Simplificada (`/moments`):** `MomentsPage` muestra `MomentsCalendar` arriba y el botón cromado **`LazUs`** en la zona del pulgar abajo para abrir `LazUsModeOverlay` (manteniendo fallback seguro en `router.tsx` para enlaces antiguos con `?tab=album`).
+- **Fotos Espontáneas ("Capturar momento"):** Accesible desde `TodayPage` (junto a `AffectionGestureCard`) y mediante el botón `+` discreto dentro del Mural. Se registra de forma idempotente en `mural_photos` (`POST /api/media/mural-photos` con `client_mutation_id`), dispara el evento Realtime Zero-Leak `mural_photo_added` (`partner_only`, sin `media_key`) y envía una notificación Web Push no bloqueante hacia `/moments?tab=lazus&month=YYYY-MM`.
+- **Mural Mensual Vivo (`MonthlyYopeWall` / `LazUsModeOverlay`):**
+  - Fusiona automáticamente fotos de retos revelados (`status === 'revealed'`, Zero-Leak intacto) + fotos espontáneas del mes (`source: 'activity' | 'mural'`).
+  - Desbloquea **Descargar / Compartir PNG 9:16** en cualquier momento a partir de **2 fotos** del mes (sin esperar al cierre de mes).
+  - **Protección de memoria en iOS Safari:** El collage 9:16 y `SubjectCutoutProvider` procesan como máximo las **14 fotos más recientes** del mes; cuando el mes supera 14 fotos, debajo del mural aparece una grilla vertical de **3 columnas con lazy loading** (`IntersectionObserver` + `loading="lazy"`) para ver todas las fotos del mes.
 - **Recorte de Silueta Desacoplado (`SubjectCutoutProvider`):**
   - Interfaz agnóstica (`extractSubjectCutout(blob): Promise<Blob | null>`) lista para migrar a app nativa (Capacitor + Apple Vision / ML Kit) sin tocar el mural ni la caché.
   - Implementación Web (`WebSubjectCutoutProvider`) con carga dinámica de `@imgly/background-removal` (`isnet_quint8`, CPU/WASM, excluido del precache inicial en `vite.config.ts`), redimensionado a ~600 px, cola estrictamente secuencial de 1 foto a la vez (`SequentialCutoutQueue`), limpieza de halos alfa, detección de bordes cortados (`touchesEdges`) y caché local en **Dexie v6 (`subject_cutouts`)** con poda LRU y fallback rectangular limpio para paisajes.
@@ -261,8 +264,9 @@ pnpm run build
   - `tests/api/notifications.push.test.ts`: Suscripciones multi-dispositivo, `POST /test`, auto-purga `410 Gone`, disparadores Zero-Leak e idempotencia.
   - `tests/frontend/notifications.ui.test.tsx`: Guía iOS 2 pasos, *Contextual Soft-Ask* y modal de Ajustes Push.
   - `tests/api/activities.test.ts`: Concurrencia diaria, Zero-Leak en JSON, `403` antes de revelar, inmutabilidad (`409`), idempotencia, vigencia diaria, fechas especiales, buscador musical, cadencia semanal de fotos y calendario mensual `GET /api/activities/calendar` Zero-Leak.
-  - `tests/api/media.monthly.test.ts`: Ventana de desbloqueo de últimos 3 días del mes, compilación Zero-Leak y aislamiento entre parejas.
-  - `tests/frontend/media.collage.test.tsx`: Álbum semanal Polaroid, `MonthlyYopeWall` (en progreso vs. desbloqueado), selector horizontal de meses (1 mural a la vez), plantillas asimétricas, Painter's Algorithm, `positionOffsets` y Web Share API Level 2.
+  - `tests/api/media.monthly.test.ts`: `POST /api/media/mural-photos` idempotente, fusión `activity + mural` sin truncar (>14 fotos), desbloqueo libre desde 2 fotos, Zero-Leak, aislamiento entre parejas, Realtime (`mural_photo_added`) y Push no bloqueante.
+  - `tests/frontend/media.collage.test.tsx`: `MonthlyYopeWall` (desbloqueo desde 2 fotos, botón `+`, tope de 14 fotos en collage y grilla vertical de 3 columnas con >14 fotos), plantillas asimétricas, Painter's Algorithm, `positionOffsets` y Web Share API Level 2.
+  - `tests/frontend/headers.ui.test.tsx`: Encabezados semánticos, acción "Capturar momento" en `TodayPage`, `MomentsPage` simplificada (calendario + botón `LazUs`, sin pestaña `Álbum`) y fallback seguro de `?tab=album` en `router.tsx`.
   - `tests/api/realtime.durable-object.test.ts`: Hibernation API (`ping`/`pong`, `serializeAttachment`), presencia multi-pestaña, rechazo Zero-Leak y autolimpieza de sala de espera `user:<userId>`.
   - `tests/api/realtime.routes.test.ts`: Autorización en `GET /api/realtime/ws`, enrutamiento dinámico `user:<id>` vs `couple:<id>` y anti-spoofing.
   - `tests/api/realtime.activities-events.test.ts`: Emisión de `partner_submission_completed`, `activity_ready_to_reveal` y `affection_received` sin duplicados por idempotencia.

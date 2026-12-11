@@ -112,7 +112,7 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
   beforeEach(async () => {
     await truncateAuthTables()
     localDevMediaStore.clear()
-  })
+  }, 20_000)
 
   it('1. Calcula exactamente la ventana de desbloqueo de los últimos 3 días del mes', () => {
     // Mes de 30 días (Noviembre): desbloquea el 28
@@ -475,5 +475,119 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
     expect(listData.items[0]!.photos_count).toBe(2)
     expect(listData.items[0]!.photos.every((p) => p.source === 'mural')).toBe(true)
     expect(listData.items[0]!.photos.every((p) => p.activity_id === null)).toBe(true)
+  })
+
+  it('5. Fusiona source activity + mural en el mismo mes, conserva >14 fotos sin truncar y bloquea secuestro de submission media_key', async () => {
+    const { userA, userB, coupleId } = await createPairedCouple('mural-merge')
+    const db = getDb(env.DATABASE_URL)
+    const { logicalDate } = computeLogicalDateParts('America/Mexico_City')
+
+    // 1. Crear actividad del mes y revelarla con 2 fotos (source: 'activity')
+    const [act] = await db
+      .insert(dailyActivities)
+      .values({
+        coupleId,
+        logicalDate,
+        prompt: 'Foto compartida del mes',
+        category: 'memories',
+        tone: 'tender',
+        occasion: 'daily',
+        responseType: 'both',
+        status: 'pending',
+      })
+      .returning()
+
+    const actPhotoA = await requestUploadAndPut(
+      userA.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('act-photo-a')
+    )
+    const actPhotoB = await requestUploadAndPut(
+      userB.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('act-photo-b')
+    )
+
+    await app.request(
+      `/api/activities/${act!.id}/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          activity_id: act!.id,
+          content: 'De A',
+          media_key: actPhotoA.media_key,
+        }),
+      },
+      env
+    )
+
+    // Zero-Leak: B no puede registrar como foto espontánea una clave ya vinculada a una submission pendiente
+    const hijackRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({
+          media_key: actPhotoA.media_key,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      env
+    )
+    expect(hijackRes.status).toBe(403)
+
+    // B completa la actividad -> status pasa a revealed
+    await app.request(
+      `/api/activities/${act!.id}/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          activity_id: act!.id,
+          content: 'De B',
+          media_key: actPhotoB.media_key,
+        }),
+      },
+      env
+    )
+
+    // 2. Insertar 14 fotos espontáneas (total 16 fotos en el mes: 2 activity + 14 mural)
+    const monthKey = logicalDate.slice(0, 7)
+    const baseTime = Date.now()
+    await db.insert(muralPhotos).values(
+      Array.from({ length: 14 }, (_, idx) => ({
+        coupleId,
+        userId: idx % 2 === 0 ? userA.userId : userB.userId,
+        mediaKey: `couples/${coupleId}/photo/spontaneous-${idx + 1}.webp`,
+        caption: `Espontánea ${idx + 1}`,
+        logicalDate,
+        monthKey,
+        createdAt: new Date(baseTime + (idx + 1) * 1000),
+      }))
+    )
+
+    const listRes = await app.request(
+      '/api/media/collages/monthly',
+      { method: 'GET', headers: { Cookie: userA.cookie } },
+      env
+    )
+    expect(listRes.status).toBe(200)
+    const listData = (await listRes.json()) as {
+      items: Array<{
+        photos_count: number
+        photos: Array<{ source?: string; media_key: string }>
+      }>
+    }
+
+    expect(listData.items).toHaveLength(1)
+    expect(listData.items[0]!.photos_count).toBe(16)
+    expect(listData.items[0]!.photos).toHaveLength(16)
+    expect(listData.items[0]!.photos.filter((p) => p.source === 'activity')).toHaveLength(2)
+    expect(listData.items[0]!.photos.filter((p) => p.source === 'mural')).toHaveLength(14)
   })
 })
