@@ -52,6 +52,14 @@ export const CouplePairedEventSchema = z
   })
   .strict()
 
+export const MuralPhotoAddedEventSchema = z
+  .object({
+    type: z.literal('mural_photo_added'),
+    monthKey: z.string().regex(/^\d{4}-\d{2}$/),
+    timestamp: isoTimestampSchema,
+  })
+  .strict()
+
 // Unión discriminada estricta — Garantía Zero-Leak: imposible incluir content/payload/media_key
 export const SafeRealtimeEventSchema = z.discriminatedUnion('type', [
   PartnerOnlineEventSchema,
@@ -60,6 +68,7 @@ export const SafeRealtimeEventSchema = z.discriminatedUnion('type', [
   ActivityReadyToRevealEventSchema,
   AffectionReceivedEventSchema,
   CouplePairedEventSchema,
+  MuralPhotoAddedEventSchema,
 ])
 
 export type SafeRealtimeEvent = z.infer<typeof SafeRealtimeEventSchema>

@@ -358,3 +358,26 @@ export const monthlyCollages = pgTable(
     index('idx_monthly_collages_couple_created').on(t.coupleId, t.createdAt),
   ]
 )
+
+// 15. Fotos espontáneas del Mural Mensual ("Capturar momento")
+export const muralPhotos = pgTable(
+  'mural_photos',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    coupleId: uuid('couple_id')
+      .references(() => couples.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: uuid('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    mediaKey: varchar('media_key', { length: 512 }).notNull(),
+    caption: text('caption'),
+    logicalDate: varchar('logical_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    monthKey: varchar('month_key', { length: 7 }).notNull(), // YYYY-MM
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_mural_photos_couple_month').on(t.coupleId, t.monthKey, t.createdAt),
+    index('idx_mural_photos_user').on(t.userId),
+  ]
+)
