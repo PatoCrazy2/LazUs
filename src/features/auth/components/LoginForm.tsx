@@ -139,9 +139,6 @@ export function LoginForm() {
           <p className="font-brand-tagline text-[15.5px] font-medium leading-snug text-[#1F0F1E]/90 tracking-[-0.01em]">
             El espacio compartido para los dos.
           </p>
-          <p className="text-[12.5px] text-[#3A1E37]/80 leading-snug max-w-[300px] mx-auto">
-            Aplicación privada para parejas: preguntas diarias, notas, recuerdos y mural mensual.
-          </p>
         </div>
       </motion.section>
 
