@@ -1,6 +1,7 @@
 import {
   ALLOWED_PHOTO_MIME_TYPES,
   MAX_BATCH_VIEW_URLS,
+  MAX_DAILY_MURAL_PHOTOS_PER_COUPLE,
   MAX_PHOTO_SIZE_BYTES,
   UPLOAD_URL_TTL_SECONDS,
   VIEW_URL_TTL_SECONDS,
@@ -179,6 +180,7 @@ function summarizeSubmissionText(sub: RevealedWeekActivityRow['submissions'][num
 export class MediaService {
   private readonly repo: MediaRepository
   private readonly objectInspector: MediaObjectInspector
+  private readonly maxDailyMuralPhotos: number
 
   constructor(
     db: DbClient,
@@ -189,10 +191,15 @@ export class MediaService {
       await task.catch(() => undefined)
     },
     private readonly pushNotifier?: MuralPushNotifier,
-    objectInspector?: MediaObjectInspector
+    objectInspector?: MediaObjectInspector,
+    maxDailyMuralPhotos: number = MAX_DAILY_MURAL_PHOTOS_PER_COUPLE
   ) {
     this.repo = new MediaRepository(db)
     this.objectInspector = objectInspector ?? createMediaObjectInspector()
+    this.maxDailyMuralPhotos =
+      Number.isInteger(maxDailyMuralPhotos) && maxDailyMuralPhotos > 0
+        ? maxDailyMuralPhotos
+        : MAX_DAILY_MURAL_PHOTOS_PER_COUPLE
   }
 
   private async requireCoupleContext(userId: string) {
@@ -568,6 +575,7 @@ export class MediaService {
       logicalDate,
       monthKey,
       clientMutationId: input.client_mutation_id,
+      maxDailyPhotos: this.maxDailyMuralPhotos,
       now,
     })
 
@@ -812,6 +820,68 @@ export class MediaService {
     return {
       status: 'success',
       collage: this.mapMonthlyCollageRowForUser(updated, userId, true),
+    }
+  }
+
+  /**
+   * Limpieza periódica de objetos huérfanos en R2 bajo `couples/` que fueron subidos
+   * pero nunca registrados en PostgreSQL (respeta ventana de gracia de 24h y nunca toca
+   * fotos referenciadas ni `assets/segmentation/`).
+   */
+  async cleanupOrphanedR2Objects(
+    bucket: Pick<R2Bucket, 'list' | 'delete'>,
+    options?: {
+      minAgeMs?: number
+      maxObjectsPerRun?: number
+      now?: Date
+    }
+  ): Promise<{ scanned: number; candidates: number; referenced: number; deleted: number }> {
+    const now = options?.now ?? this.nowProvider()
+    const minAgeMs = options?.minAgeMs ?? 24 * 60 * 60 * 1000
+    const maxObjectsPerRun = options?.maxObjectsPerRun ?? 200
+    const cutoffTime = now.getTime() - minAgeMs
+
+    let scanned = 0
+    let cursor: string | undefined
+    const agedKeys: string[] = []
+
+    while (scanned < maxObjectsPerRun) {
+      const remaining = maxObjectsPerRun - scanned
+      const page = await bucket.list({
+        prefix: 'couples/',
+        limit: Math.min(100, remaining),
+        cursor,
+      })
+
+      for (const obj of page.objects) {
+        scanned++
+        if (obj.uploaded.getTime() <= cutoffTime) {
+          agedKeys.push(obj.key)
+        }
+      }
+
+      if (!page.truncated || !page.cursor) {
+        break
+      }
+      cursor = page.cursor
+    }
+
+    if (agedKeys.length === 0) {
+      return { scanned, candidates: 0, referenced: 0, deleted: 0 }
+    }
+
+    const referencedSet = await this.repo.findReferencedMediaKeys(agedKeys)
+    const orphanKeys = agedKeys.filter((k) => !referencedSet.has(k))
+
+    if (orphanKeys.length > 0) {
+      await bucket.delete(orphanKeys)
+    }
+
+    return {
+      scanned,
+      candidates: agedKeys.length,
+      referenced: agedKeys.length - orphanKeys.length,
+      deleted: orphanKeys.length,
     }
   }
 }

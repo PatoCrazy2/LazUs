@@ -62,3 +62,16 @@ pnpm run segmentation:sync -- --remote
 ```
 
 *(Si necesitas sobreescribir el origen del modelo en desarrollo local sin sincronizar el bucket local, puedes definir `VITE_SEGMENTATION_PUBLIC_PATH`.)*
+
+---
+
+## 3. Limpieza de objetos huérfanos en R2 (4B.2)
+
+Los objetos subidos a `couples/<coupleId>/...` que nunca se registraron en PostgreSQL (por cierre de pestaña o error de red) se limpian automáticamente en el cron diario (`0 4 * * *` en `wrangler.jsonc` → `scheduledHandler` → `MediaService.cleanupOrphanedR2Objects`):
+
+- Escanea únicamente el prefijo `couples/` (nunca toca `assets/segmentation/`).
+- Respeta una **ventana de gracia de 24 horas** para no interferir con subidas en curso ni sincronización offline (Outbox).
+- Cruza las claves candidatas contra `submissions`, `mural_photos`, `weekly_collages` y `monthly_collages` en PostgreSQL y borra solo las no referenciadas (máximo 200 objetos por ejecución para mantenerse en el tier $0).
+
+> **Regla de ciclo de vida en R2:** no configures expiración automática sobre `couples/` (borraría recuerdos permanentes de las parejas). Si en el futuro agregas un prefijo temporal (p. ej. `tmp/`), puedes aplicar una regla de ciclo de vida de 24 h con `pnpm exec wrangler r2 bucket lifecycle add lazus-media expire-tmp --prefix tmp/ --expire-days 1`.
+

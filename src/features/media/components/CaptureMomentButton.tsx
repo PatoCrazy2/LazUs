@@ -1,6 +1,7 @@
-import { Camera, Check, Loader2, Plus } from 'lucide-react'
+import { Camera, Check, Clock, Loader2, Plus } from 'lucide-react'
 import { type ChangeEvent, useEffect, useRef, useState } from 'react'
 import { GlassPanel } from '../../../components/ui'
+import { MediaApiError } from '../api/media.api'
 import { useUploadMuralPhoto } from '../hooks/useUploadMuralPhoto'
 
 export interface CaptureMomentButtonProps {
@@ -21,6 +22,7 @@ export function CaptureMomentButton({
   const { uploadMuralPhoto, isUploading } = useUploadMuralPhoto()
   const [feedback, setFeedback] = useState<'saved' | null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
+  const [isRateLimited, setIsRateLimited] = useState(false)
 
   useEffect(() => {
     if (!feedback) return
@@ -40,11 +42,14 @@ export function CaptureMomentButton({
     if (!file) return
 
     setLocalError(null)
+    setIsRateLimited(false)
     try {
       const result = await uploadMuralPhoto({ file })
       setFeedback('saved')
       onUploaded?.(result.photo.month_key)
     } catch (err) {
+      const rateLimited = err instanceof MediaApiError && err.status === 429
+      setIsRateLimited(rateLimited)
       const msg = err instanceof Error ? err.message : 'No se pudo subir la foto al mural'
       setLocalError(msg)
       onError?.(msg)
@@ -138,10 +143,16 @@ export function CaptureMomentButton({
 
       {localError && (
         <p
-          role="alert"
-          className="px-2 text-[11.5px] font-ui-soft text-rose-600"
+          role={isRateLimited ? 'status' : 'alert'}
+          data-mural-rate-limit={isRateLimited ? 'true' : undefined}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-ui-soft ${
+            isRateLimited
+              ? 'bg-amber-50/90 border border-amber-200/80 text-amber-800'
+              : 'text-rose-600'
+          }`}
         >
-          {localError}
+          {isRateLimited && <Clock className="w-3.5 h-3.5 shrink-0 text-amber-600" />}
+          <span>{localError}</span>
         </p>
       )}
     </div>

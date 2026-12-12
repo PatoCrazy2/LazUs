@@ -720,4 +720,146 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
     )
     expect(okRes.status).toBe(201)
   })
+
+  it('8. Límite diario (D3): tope de 20 fotos espontáneas/día por pareja -> 429 con mensaje claro y replay idempotente permitido', async () => {
+    const { userA, userB, coupleId } = await createPairedCouple('mural-limit')
+    const db = getDb(env.DATABASE_URL)
+    const { logicalDate } = computeLogicalDateParts('America/Mexico_City')
+    const monthKey = logicalDate.slice(0, 7)
+
+    // Sembrar 19 fotos espontáneas hoy + 5 fotos de otro día (no deben contar contra hoy)
+    await db.insert(muralPhotos).values([
+      ...Array.from({ length: 19 }, (_, idx) => ({
+        coupleId,
+        userId: idx % 2 === 0 ? userA.userId : userB.userId,
+        mediaKey: `couples/${coupleId}/photo/today-${idx + 1}.webp`,
+        logicalDate,
+        monthKey,
+      })),
+      ...Array.from({ length: 5 }, (_, idx) => ({
+        coupleId,
+        userId: userA.userId,
+        mediaKey: `couples/${coupleId}/photo/prev-${idx + 1}.webp`,
+        logicalDate: '2026-01-01',
+        monthKey: '2026-01',
+      })),
+    ])
+
+    // La foto #20 del día debe pasar con 201
+    const photo20 = await requestUploadAndPut(
+      userA.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('photo-20-ok')
+    )
+    const mutation20 = crypto.randomUUID()
+    const res20 = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: photo20.media_key,
+          client_mutation_id: mutation20,
+        }),
+      },
+      env
+    )
+    expect(res20.status).toBe(201)
+
+    // Replay idempotente de la foto #20 sigue respondiendo 201 (no se bloquea con 429)
+    const replay20 = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: photo20.media_key,
+          client_mutation_id: mutation20,
+        }),
+      },
+      env
+    )
+    expect(replay20.status).toBe(201)
+
+    // La foto #21 (subida por la pareja B en el mismo día lógico) -> 429 con mensaje claro
+    const photo21 = await requestUploadAndPut(
+      userB.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('photo-21-blocked')
+    )
+    const res21 = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({
+          media_key: photo21.media_key,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      env
+    )
+    expect(res21.status).toBe(429)
+    const body21 = (await res21.json()) as { error: string }
+    expect(body21.error).toMatch(/20 fotos espontáneas/i)
+  })
+
+  it('9. Cron de limpieza de huérfanas en R2: borra solo objetos >24h no referenciados y preserva fotos referenciadas o recientes', async () => {
+    const { userA, coupleId } = await createPairedCouple('mural-orphans')
+    const db = getDb(env.DATABASE_URL)
+    const { logicalDate } = computeLogicalDateParts('America/Mexico_City')
+
+    const referencedMuralKey = `couples/${coupleId}/photo/ref-mural.webp`
+    const recentOrphanKey = `couples/${coupleId}/photo/recent-orphan.webp`
+    const agedOrphanKey = `couples/${coupleId}/photo/aged-orphan.webp`
+
+    await db.insert(muralPhotos).values({
+      coupleId,
+      userId: userA.userId,
+      mediaKey: referencedMuralKey,
+      logicalDate,
+      monthKey: logicalDate.slice(0, 7),
+    })
+
+    const now = new Date('2026-12-12T04:00:00.000Z')
+    const oldDate = new Date(now.getTime() - 48 * 60 * 60 * 1000)
+    const recentDate = new Date(now.getTime() - 2 * 60 * 60 * 1000)
+
+    const deletedKeys: string[] = []
+    const fakeBucket = {
+      async list() {
+        return {
+          objects: [
+            { key: referencedMuralKey, uploaded: oldDate },
+            { key: recentOrphanKey, uploaded: recentDate },
+            { key: agedOrphanKey, uploaded: oldDate },
+          ],
+          truncated: false,
+        }
+      },
+      async delete(keys: string | string[]) {
+        if (Array.isArray(keys)) {
+          deletedKeys.push(...keys)
+        } else {
+          deletedKeys.push(keys)
+        }
+      },
+    }
+
+    const service = new MediaService(db, createMediaSigner(env))
+    const result = await service.cleanupOrphanedR2Objects(
+      fakeBucket as unknown as Pick<R2Bucket, 'list' | 'delete'>,
+      { now }
+    )
+
+    expect(result).toEqual({
+      scanned: 3,
+      candidates: 2,
+      referenced: 1,
+      deleted: 1,
+    })
+    expect(deletedKeys).toEqual([agedOrphanKey])
+  })
 })

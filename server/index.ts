@@ -1,6 +1,5 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { logger } from 'hono/logger'
 import { sql } from 'drizzle-orm'
 import { createRequestDb, getDb, type DbClient } from './db'
 import { activitiesRouter } from './features/activities/activities.routes'
@@ -45,8 +44,13 @@ type AppVariables = {
 
 const app = new Hono<{ Bindings: Bindings; Variables: AppVariables }>()
 
-// Middleware
-app.use('*', logger())
+// Middleware de logs técnico sin PII (nunca registra query strings, tokens, captions ni media_key)
+app.use('*', async (c, next) => {
+  const startedAt = Date.now()
+  await next()
+  const latencyMs = Date.now() - startedAt
+  console.info(`[HTTP] ${c.req.method} ${c.req.path} ${c.res.status} ${latencyMs}ms`)
+})
 app.use('/api/*', async (c, next) => {
   const dbUrl =
     c.env?.HYPERDRIVE?.connectionString ||
@@ -148,8 +152,13 @@ export const scheduledHandler = async (_event: any, env: Bindings, _ctx?: any) =
     const mediaService = new MediaService(db, createMediaSigner(env))
     const collageResult = await mediaService.compileAllCouplesWeeklyCollages()
     console.info('[Scheduled] Compilación de collages semanales ejecutada:', collageResult)
+
+    if (env?.MEDIA_BUCKET) {
+      const orphanResult = await mediaService.cleanupOrphanedR2Objects(env.MEDIA_BUCKET)
+      console.info('[Scheduled] Limpieza de objetos R2 huérfanos ejecutada:', orphanResult)
+    }
   } catch (error) {
-    console.error('[Scheduled] Error compilando collages semanales:', error)
+    console.error('[Scheduled] Error en tareas periódicas de media:', error)
   }
 
   return result

@@ -124,6 +124,7 @@ export const RequestViewUrlResponseSchema = z.object({
 export type RequestViewUrlResponse = z.infer<typeof RequestViewUrlResponseSchema>
 
 export const MAX_BATCH_VIEW_URLS = 24
+export const MAX_DAILY_MURAL_PHOTOS_PER_COUPLE = 20
 
 export const RequestBatchViewUrlsInputSchema = z.object({
   media_keys: z

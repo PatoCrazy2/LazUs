@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import type { CreateMuralPhotoResponse } from '../../../shared'
 import type { DbClient } from '../../db'
 import {
@@ -12,7 +12,7 @@ import {
   users,
   weeklyCollages,
 } from '../../db/schema'
-import { MediaForbiddenError } from './media.errors'
+import { MediaForbiddenError, MediaRateLimitError } from './media.errors'
 
 export interface MediaCoupleContext {
   coupleId: string
@@ -141,6 +141,41 @@ export class MediaRepository {
     }
 
     return map
+  }
+
+  /**
+   * Devuelve el subconjunto de claves que siguen referenciadas en alguna tabla de PostgreSQL
+   * (submissions, mural_photos, weekly_collages o monthly_collages). Usado por el cron de huérfanas.
+   */
+  async findReferencedMediaKeys(mediaKeys: string[]): Promise<Set<string>> {
+    const referenced = new Set<string>()
+    if (mediaKeys.length === 0) return referenced
+
+    const [subRows, muralRows, weeklyRows, monthlyRows] = await Promise.all([
+      this.db
+        .select({ mediaKey: submissions.mediaKey })
+        .from(submissions)
+        .where(inArray(submissions.mediaKey, mediaKeys)),
+      this.db
+        .select({ mediaKey: muralPhotos.mediaKey })
+        .from(muralPhotos)
+        .where(inArray(muralPhotos.mediaKey, mediaKeys)),
+      this.db
+        .select({ mediaKey: weeklyCollages.mediaKey })
+        .from(weeklyCollages)
+        .where(inArray(weeklyCollages.mediaKey, mediaKeys)),
+      this.db
+        .select({ mediaKey: monthlyCollages.mediaKey })
+        .from(monthlyCollages)
+        .where(inArray(monthlyCollages.mediaKey, mediaKeys)),
+    ])
+
+    for (const r of subRows) if (r.mediaKey) referenced.add(r.mediaKey)
+    for (const r of muralRows) if (r.mediaKey) referenced.add(r.mediaKey)
+    for (const r of weeklyRows) if (r.mediaKey) referenced.add(r.mediaKey)
+    for (const r of monthlyRows) if (r.mediaKey) referenced.add(r.mediaKey)
+
+    return referenced
   }
 
   async listActiveCouples(): Promise<Array<{ id: string; timezone: string }>> {
@@ -442,6 +477,7 @@ export class MediaRepository {
     logicalDate: string
     monthKey: string
     clientMutationId: string
+    maxDailyPhotos: number
     now: Date
   }): Promise<{
     isReplay: boolean
@@ -468,6 +504,24 @@ export class MediaRepository {
           statusCode: existingKey.responseCode === 200 ? 200 : 201,
           responseBody: existingKey.responseBody as CreateMuralPhotoResponse,
         }
+      }
+
+      // Límite diario por pareja según logical_date (D3: 20 fotos espontáneas/día)
+      const [dailyCountRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(muralPhotos)
+        .where(
+          and(
+            eq(muralPhotos.coupleId, params.coupleId),
+            eq(muralPhotos.logicalDate, params.logicalDate)
+          )
+        )
+
+      const dailyCount = Number(dailyCountRow?.count ?? 0)
+      if (dailyCount >= params.maxDailyPhotos) {
+        throw new MediaRateLimitError(
+          `Alcanzaron el límite de ${params.maxDailyPhotos} fotos espontáneas por hoy. Podrán sumar más mañana.`
+        )
       }
 
       const [inserted] = await tx

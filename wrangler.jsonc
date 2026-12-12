@@ -28,6 +28,11 @@
       "bucket_name": "lazus-media"
     }
   ],
+  "triggers": {
+    "crons": [
+      "0 4 * * *"
+    ]
+  },
   "migrations": [
     {
       "tag": "v1",

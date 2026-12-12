@@ -14,7 +14,12 @@ import {
   type VapidEnvBindings,
 } from '../notifications/notifications.service'
 import { createRealtimePublisher, dispatchRealtimeTask } from '../realtime/realtime.publisher'
-import { MediaForbiddenError, MediaNotFoundError, MediaValidationError } from './media.errors'
+import {
+  MediaForbiddenError,
+  MediaNotFoundError,
+  MediaRateLimitError,
+  MediaValidationError,
+} from './media.errors'
 import { MediaService } from './media.service'
 import {
   createMediaObjectInspector,
@@ -52,6 +57,9 @@ function mapMediaError(c: any, error: unknown) {
   }
   if (error instanceof MediaNotFoundError) {
     return c.json({ error: error.message }, 404)
+  }
+  if (error instanceof MediaRateLimitError) {
+    return c.json({ error: error.message }, 429)
   }
   if (error instanceof MediaValidationError) {
     return c.json({ error: error.message }, 400)
