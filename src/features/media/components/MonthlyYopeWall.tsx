@@ -7,12 +7,13 @@ import {
   Loader2,
   Lock,
   Plus,
+  RefreshCw,
   RotateCcw,
   Share,
   Shuffle,
   X,
 } from 'lucide-react'
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
 import { mediaApi } from '../api/media.api'
 import {
@@ -64,11 +65,62 @@ export interface MonthlyYopeWallProps {
   onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs) => Promise<void>
   isUploadingPhoto?: boolean
   onUploadPhoto?: (file: File) => Promise<void>
+  /** Solo para pruebas/SSR: marca claves inicialmente fallidas para verificar el estado de error y reintento */
+  initialFailedMediaKeys?: string[]
 }
 
 // Caché ligera en memoria (10 min < 15 min TTL R2) para las miniaturas lazy de la grilla (>14 fotos)
 const lazyGridUrlCache = new Map<string, { url: string; expiresAt: number }>()
 const LAZY_GRID_TTL_MS = 10 * 60 * 1000
+
+export function MuralPhotoErrorFallback({
+  isFullScreen,
+  isRetrying = false,
+  compact = false,
+}: {
+  isFullScreen: boolean
+  isRetrying?: boolean
+  compact?: boolean
+}) {
+  return (
+    <div
+      data-mural-photo-error="true"
+      data-mural-photo-retry="true"
+      className={`flex flex-col items-center justify-center gap-1.5 text-center backdrop-blur-md border transition-colors ${
+        compact ? 'rounded-2xl px-2.5 py-2' : 'w-full h-full rounded-[3px] px-2 py-3'
+      } ${
+        isFullScreen
+          ? 'border-white/20 bg-white/12 text-white/90 hover:bg-white/18'
+          : 'border-white/85 bg-white/75 text-[var(--brand-text)] hover:bg-white/90'
+      }`}
+    >
+      <ImageOff
+        className={`shrink-0 ${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} ${
+          isFullScreen ? 'text-white/70' : 'text-[var(--brand-magenta)]'
+        }`}
+      />
+      {!compact && (
+        <span
+          className={`text-[10px] font-ui-soft leading-tight ${
+            isFullScreen ? 'text-white/80' : 'text-[var(--brand-text-muted)]'
+          }`}
+        >
+          Error al cargar
+        </span>
+      )}
+      <span
+        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-ui-soft font-semibold ${
+          isFullScreen
+            ? 'border-white/25 bg-white/15 text-white'
+            : 'border-white bg-white/90 text-[var(--brand-magenta)] shadow-2xs'
+        }`}
+      >
+        <RefreshCw className={`w-2.5 h-2.5 shrink-0 ${isRetrying ? 'animate-spin' : ''}`} />
+        <span>{isRetrying ? 'Reintentando...' : 'Reintentar'}</span>
+      </span>
+    </div>
+  )
+}
 
 function LazyMuralGridTile({
   photo,
@@ -80,16 +132,20 @@ function LazyMuralGridTile({
   isFullScreen: boolean
 }) {
   const tileRef = useRef<HTMLDivElement | null>(null)
-  const [isInView, setIsInView] = useState(Boolean(preloadedUrl))
+  const [ignorePreloaded, setIgnorePreloaded] = useState(false)
+  const effectivePreloadedUrl = ignorePreloaded ? undefined : preloadedUrl
+  const [isInView, setIsInView] = useState(Boolean(effectivePreloadedUrl))
   const [signedUrl, setSignedUrl] = useState<string | null>(() => {
-    if (preloadedUrl) return preloadedUrl
+    if (effectivePreloadedUrl) return effectivePreloadedUrl
     const cached = lazyGridUrlCache.get(photo.mediaKey)
     return cached && cached.expiresAt > Date.now() ? cached.url : null
   })
   const [failed, setFailed] = useState(false)
+  const [isRetrying, setIsRetrying] = useState(false)
+  const [retryNonce, setRetryNonce] = useState(0)
 
   useEffect(() => {
-    if (preloadedUrl) return
+    if (effectivePreloadedUrl) return
     const el = tileRef.current
     if (!el) return
     if (typeof IntersectionObserver === 'undefined') {
@@ -107,13 +163,13 @@ function LazyMuralGridTile({
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [preloadedUrl])
+  }, [effectivePreloadedUrl])
 
   useEffect(() => {
-    if (preloadedUrl || signedUrl || !isInView) return
+    if (effectivePreloadedUrl || signedUrl || !isInView) return
 
     let cancelled = false
-    const cached = lazyGridUrlCache.get(photo.mediaKey)
+    const cached = retryNonce === 0 ? lazyGridUrlCache.get(photo.mediaKey) : undefined
     const fetchUrl =
       cached && cached.expiresAt > Date.now()
         ? Promise.resolve(cached.url)
@@ -127,18 +183,35 @@ function LazyMuralGridTile({
 
     void fetchUrl
       .then((url) => {
-        if (!cancelled) setSignedUrl(url)
+        if (!cancelled) {
+          setSignedUrl(url)
+          setFailed(false)
+          setIsRetrying(false)
+        }
       })
       .catch(() => {
-        if (!cancelled) setFailed(true)
+        if (!cancelled) {
+          setFailed(true)
+          setIsRetrying(false)
+        }
       })
 
     return () => {
       cancelled = true
     }
-  }, [isInView, photo.mediaKey, preloadedUrl, signedUrl])
+  }, [isInView, photo.mediaKey, effectivePreloadedUrl, signedUrl, retryNonce])
 
-  const resolvedSrc = preloadedUrl ?? signedUrl
+  const handleRetry = () => {
+    lazyGridUrlCache.delete(photo.mediaKey)
+    setIgnorePreloaded(true)
+    setSignedUrl(null)
+    setFailed(false)
+    setIsRetrying(true)
+    setIsInView(true)
+    setRetryNonce((n) => n + 1)
+  }
+
+  const resolvedSrc = effectivePreloadedUrl ?? signedUrl
 
   return (
     <div
@@ -157,12 +230,24 @@ function LazyMuralGridTile({
           loading="lazy"
           decoding="async"
           draggable={false}
+          onError={() => {
+            lazyGridUrlCache.delete(photo.mediaKey)
+            setIgnorePreloaded(true)
+            setSignedUrl(null)
+            setFailed(true)
+            setIsRetrying(false)
+          }}
           className="h-full w-full object-cover select-none"
         />
       ) : failed ? (
-        <div className="flex h-full w-full items-center justify-center text-white/40">
-          <ImageOff className="h-4 w-4" />
-        </div>
+        <button
+          type="button"
+          onClick={handleRetry}
+          aria-label={`Reintentar cargar foto ${photo.dateLabel}`}
+          className="w-full h-full border-0 bg-transparent p-0 cursor-pointer"
+        >
+          <MuralPhotoErrorFallback isFullScreen={isFullScreen} isRetrying={isRetrying} compact />
+        </button>
       ) : (
         <div
           aria-label="Cargando foto del mes"
@@ -200,54 +285,116 @@ const SILHOUETTE_ACTIVE_FILTER =
 
 /**
  * Resuelve todos los recortes visibles del mural de forma secuencial (1 foto a la vez)
- * leyendo primero desde Dexie y limpiando todos los ObjectURLs al desmontar.
+ * leyendo primero desde Dexie, permitiendo reintento puntual por foto sin revocar
+ * los ObjectURLs sanos y limpiando todos los ObjectURLs al desmontar.
  */
-function useMonthlyWallAssets(photos: MonthlyYopePhotoItem[]) {
+function useMonthlyWallAssets(
+  photos: MonthlyYopePhotoItem[],
+  initialFailedMediaKeys?: string[]
+) {
   const mediaKeysSignature = photos.map((p) => p.mediaKey).join('|')
   const [assets, setAssets] = useState<Record<string, ResolvedPhotoAsset>>({})
-  const [failedKeys, setFailedKeys] = useState<Record<string, boolean>>({})
+  const [failedKeys, setFailedKeys] = useState<Record<string, boolean>>(() => {
+    if (!initialFailedMediaKeys || initialFailedMediaKeys.length === 0) return {}
+    return Object.fromEntries(initialFailedMediaKeys.map((k) => [k, true]))
+  })
+  const [retryingKeys, setRetryingKeys] = useState<Record<string, boolean>>({})
+  const urlsByKeyRef = useRef<Map<string, string[]>>(new Map())
+  const mountedRef = useRef(true)
+
+  const revokeUrlsForKey = useCallback((mediaKey: string) => {
+    const existing = urlsByKeyRef.current.get(mediaKey)
+    if (existing) {
+      for (const url of existing) {
+        URL.revokeObjectURL(url)
+      }
+      urlsByKeyRef.current.delete(mediaKey)
+    }
+  }, [])
 
   useEffect(() => {
+    mountedRef.current = true
+    const urlsMap = urlsByKeyRef.current
+    return () => {
+      mountedRef.current = false
+      for (const urls of urlsMap.values()) {
+        for (const url of urls) {
+          URL.revokeObjectURL(url)
+        }
+      }
+      urlsMap.clear()
+    }
+  }, [])
+
+  const loadSingleAsset = useCallback(
+    async (mediaKey: string, forceRecompute = false): Promise<boolean> => {
+      try {
+        const result = await getOrCreateSubjectCutout({
+          mediaKey,
+          loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey),
+          forceRecompute,
+        })
+        if (!mountedRef.current) return false
+
+        const cutoutUrl = URL.createObjectURL(result.blob)
+        const nextUrls = [cutoutUrl]
+
+        let fullUrl = cutoutUrl
+        if (result.fullBlob && result.fullBlob !== result.blob) {
+          fullUrl = URL.createObjectURL(result.fullBlob)
+          nextUrls.push(fullUrl)
+        }
+
+        revokeUrlsForKey(mediaKey)
+        urlsByKeyRef.current.set(mediaKey, nextUrls)
+
+        setAssets((prev) => ({
+          ...prev,
+          [mediaKey]: {
+            cutoutUrl,
+            fullUrl,
+            mode: result.mode,
+            hasSilhouette: result.mode === 'silhouette',
+            coverage: result.coverage,
+            touchesEdges: result.touchesEdges,
+          },
+        }))
+        setFailedKeys((prev) => {
+          if (!prev[mediaKey]) return prev
+          const next = { ...prev }
+          delete next[mediaKey]
+          return next
+        })
+        return true
+      } catch {
+        if (!mountedRef.current) return false
+        setFailedKeys((prev) => ({ ...prev, [mediaKey]: true }))
+        return false
+      }
+    },
+    [revokeUrlsForKey]
+  )
+
+  useEffect(() => {
+    const activeKeys = new Set(photos.map((p) => p.mediaKey))
+
+    // Limpiar ObjectURLs de claves que ya no pertenecen a este mes/lista
+    for (const existingKey of Array.from(urlsByKeyRef.current.keys())) {
+      if (!activeKeys.has(existingKey)) {
+        revokeUrlsForKey(existingKey)
+      }
+    }
+
     if (photos.length === 0) return
 
     let cancelled = false
-    const createdUrls: string[] = []
-    const uniqueKeys = Array.from(new Set(photos.map((p) => p.mediaKey)))
+    const uniqueKeys = Array.from(activeKeys)
 
     const run = async () => {
       for (const mediaKey of uniqueKeys) {
         if (cancelled) return
-        try {
-          const result = await getOrCreateSubjectCutout({
-            mediaKey,
-            loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey),
-          })
-          if (cancelled) return
-
-          const cutoutUrl = URL.createObjectURL(result.blob)
-          createdUrls.push(cutoutUrl)
-
-          let fullUrl = cutoutUrl
-          if (result.fullBlob && result.fullBlob !== result.blob) {
-            fullUrl = URL.createObjectURL(result.fullBlob)
-            createdUrls.push(fullUrl)
-          }
-
-          setAssets((prev) => ({
-            ...prev,
-            [mediaKey]: {
-              cutoutUrl,
-              fullUrl,
-              mode: result.mode,
-              hasSilhouette: result.mode === 'silhouette',
-              coverage: result.coverage,
-              touchesEdges: result.touchesEdges,
-            },
-          }))
-        } catch {
-          if (cancelled) return
-          setFailedKeys((prev) => ({ ...prev, [mediaKey]: true }))
-        }
+        if (urlsByKeyRef.current.has(mediaKey)) continue
+        await loadSingleAsset(mediaKey, false)
       }
     }
 
@@ -255,14 +402,48 @@ function useMonthlyWallAssets(photos: MonthlyYopePhotoItem[]) {
 
     return () => {
       cancelled = true
-      for (const url of createdUrls) {
-        URL.revokeObjectURL(url)
-      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mediaKeysSignature])
+  }, [mediaKeysSignature, loadSingleAsset, revokeUrlsForKey])
 
-  return { assets, failedKeys }
+  const retryMediaKey = useCallback(
+    (mediaKey: string) => {
+      if (retryingKeys[mediaKey]) return
+      setRetryingKeys((prev) => ({ ...prev, [mediaKey]: true }))
+      setFailedKeys((prev) => {
+        if (!prev[mediaKey]) return prev
+        const next = { ...prev }
+        delete next[mediaKey]
+        return next
+      })
+      void loadSingleAsset(mediaKey, true).finally(() => {
+        if (!mountedRef.current) return
+        setRetryingKeys((prev) => {
+          if (!prev[mediaKey]) return prev
+          const next = { ...prev }
+          delete next[mediaKey]
+          return next
+        })
+      })
+    },
+    [loadSingleAsset, retryingKeys]
+  )
+
+  const markMediaKeyFailed = useCallback(
+    (mediaKey: string) => {
+      revokeUrlsForKey(mediaKey)
+      setAssets((prev) => {
+        if (!(mediaKey in prev)) return prev
+        const next = { ...prev }
+        delete next[mediaKey]
+        return next
+      })
+      setFailedKeys((prev) => ({ ...prev, [mediaKey]: true }))
+    },
+    [revokeUrlsForKey]
+  )
+
+  return { assets, failedKeys, retryingKeys, retryMediaKey, markMediaKeyFailed }
 }
 
 const LONG_PRESS_DRAG_MS = 110
@@ -379,6 +560,7 @@ export function MonthlyYopeWall({
   onExportPng,
   isUploadingPhoto = false,
   onUploadPhoto,
+  initialFailedMediaKeys,
 }: MonthlyYopeWallProps) {
   const shouldReduceMotion = useReducedMotion()
   const storageKey = monthKey ?? `${stampTop}-${stampBottom}`
@@ -496,7 +678,8 @@ export function MonthlyYopeWall({
     }
   }, [isMonthMenuOpen, isProgressOpen])
 
-  const { assets, failedKeys } = useMonthlyWallAssets(visiblePhotos)
+  const { assets, failedKeys, retryingKeys, retryMediaKey, markMediaKeyFailed } =
+    useMonthlyWallAssets(visiblePhotos, initialFailedMediaKeys)
 
   const placements = useMemo(() => {
     const metaInputs = visiblePhotos.map((photo) => {
@@ -945,31 +1128,41 @@ export function MonthlyYopeWall({
                 if (!photo) return null
                 const asset = assets[placement.mediaKey]
                 const failed = Boolean(failedKeys[placement.mediaKey])
+                const isRetrying = Boolean(retryingKeys[placement.mediaKey])
                 const isBackdrop = placement.renderMode === 'full'
                 const canToggle = Boolean(asset?.hasSilhouette)
 
                 if (isBackdrop) {
                   const enterDelay = revealDelayById.get(placement.id) ?? 0
                   const suction = suctionById.get(placement.id)
+                  const isInteractive = canToggle || failed
 
                   return (
                     <button
                       key={placement.id}
                       type="button"
                       data-cutout-tile="true"
-                      data-cutout-mode="full"
+                      data-cutout-mode={failed ? 'error' : 'full'}
                       data-cutout-layer="backdrop"
                       data-cutout-scale={placement.slot.scale}
-                      disabled={!canToggle}
-                      onClick={() => handleTogglePhotoMode(placement.mediaKey, 'full')}
+                      disabled={!isInteractive}
+                      onClick={() => {
+                        if (failed) {
+                          retryMediaKey(placement.mediaKey)
+                          return
+                        }
+                        handleTogglePhotoMode(placement.mediaKey, 'full')
+                      }}
                       onContextMenu={(e) => e.preventDefault()}
                       aria-label={
-                        canToggle
-                          ? `Recuerdo ${photo.dateLabel} (toca para cambiar a silueta)`
-                          : `Recuerdo ${photo.dateLabel}`
+                        failed
+                          ? `Reintentar cargar foto ${photo.dateLabel}`
+                          : canToggle
+                            ? `Recuerdo ${photo.dateLabel} (toca para cambiar a silueta)`
+                            : `Recuerdo ${photo.dateLabel}`
                       }
                       className={`absolute flex items-center justify-center select-none touch-pan-y [-webkit-touch-callout:none] border-0 bg-transparent p-0 transition-transform duration-500 ease-out ${
-                        canToggle ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
+                        isInteractive ? 'cursor-pointer active:scale-[0.98]' : 'pointer-events-none'
                       }`}
                       style={{
                         left: `${placement.slot.cxPct}%`,
@@ -1018,13 +1211,10 @@ export function MonthlyYopeWall({
                             }`}
                           />
                         ) : failed || !asset ? (
-                          <div
-                            className={`w-full h-full flex items-center justify-center ${
-                              isFullScreen ? 'bg-white/10 text-white/40' : 'bg-white/50 text-slate-400'
-                            }`}
-                          >
-                            <ImageOff className="w-5 h-5" />
-                          </div>
+                          <MuralPhotoErrorFallback
+                            isFullScreen={isFullScreen}
+                            isRetrying={isRetrying}
+                          />
                         ) : (
                           <img
                             src={asset.fullUrl}
@@ -1032,6 +1222,7 @@ export function MonthlyYopeWall({
                             loading="lazy"
                             decoding="async"
                             draggable={false}
+                            onError={() => markMediaKeyFailed(placement.mediaKey)}
                             className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)]"
                           />
                         )}
@@ -1051,39 +1242,59 @@ export function MonthlyYopeWall({
                   hasManualOffset,
                   isDraggingThis
                 )
+                const isFgInteractive = canToggle || failed
 
                 return (
                   <button
                     key={placement.id}
                     type="button"
                     data-cutout-tile="true"
-                    data-cutout-mode={asset ? asset.mode : 'loading'}
+                    data-cutout-mode={failed ? 'error' : asset ? asset.mode : 'loading'}
                     data-cutout-layer="foreground"
                     data-cutout-scale={placement.slot.scale}
                     data-cutout-active={isDraggingThis ? 'true' : 'false'}
-                    disabled={!canToggle}
-                    onPointerDown={(e) => handleForegroundPointerDown(e, placement)}
-                    onPointerMove={handleForegroundPointerMove}
-                    onPointerUp={(e) => handleForegroundPointerEnd(e, placement.mediaKey, false)}
-                    onPointerCancel={(e) => handleForegroundPointerEnd(e, placement.mediaKey, true)}
+                    disabled={!isFgInteractive}
+                    onClick={failed ? () => retryMediaKey(placement.mediaKey) : undefined}
+                    onPointerDown={
+                      failed ? undefined : (e) => handleForegroundPointerDown(e, placement)
+                    }
+                    onPointerMove={failed ? undefined : handleForegroundPointerMove}
+                    onPointerUp={
+                      failed
+                        ? undefined
+                        : (e) => handleForegroundPointerEnd(e, placement.mediaKey, false)
+                    }
+                    onPointerCancel={
+                      failed
+                        ? undefined
+                        : (e) => handleForegroundPointerEnd(e, placement.mediaKey, true)
+                    }
                     onContextMenu={(e) => e.preventDefault()}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault()
-                        handleTogglePhotoMode(placement.mediaKey, 'silhouette')
+                        if (failed) {
+                          retryMediaKey(placement.mediaKey)
+                        } else {
+                          handleTogglePhotoMode(placement.mediaKey, 'silhouette')
+                        }
                       }
                     }}
                     aria-label={
-                      canToggle
-                        ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
-                        : `Recuerdo ${photo.dateLabel}`
+                      failed
+                        ? `Reintentar cargar foto ${photo.dateLabel}`
+                        : canToggle
+                          ? `Silueta ${photo.dateLabel} (arrastra para mover o toca para ver foto completa)`
+                          : `Recuerdo ${photo.dateLabel}`
                     }
                     className={`absolute flex ${alignClass} select-none [-webkit-touch-callout:none] border-0 bg-transparent p-0 ${
-                      isDraggingThis
-                        ? 'touch-none cursor-grabbing'
-                        : canToggle
-                          ? 'touch-pan-y cursor-grab transition-transform duration-300 ease-out'
-                          : 'touch-pan-y pointer-events-none'
+                      failed
+                        ? 'touch-pan-y cursor-pointer'
+                        : isDraggingThis
+                          ? 'touch-none cursor-grabbing'
+                          : canToggle
+                            ? 'touch-pan-y cursor-grab transition-transform duration-300 ease-out'
+                            : 'touch-pan-y pointer-events-none'
                     }`}
                     style={{
                       ...containerStyle,
@@ -1134,15 +1345,11 @@ export function MonthlyYopeWall({
                           }`}
                         />
                       ) : failed || !asset ? (
-                        <div
-                          className={`w-12 h-12 rounded-full border flex items-center justify-center shadow-xs ${
-                            isFullScreen
-                              ? 'bg-white/12 border-white/20 text-white/50'
-                              : 'bg-white/75 border-white text-slate-400'
-                          }`}
-                        >
-                          <ImageOff className="w-4 h-4" />
-                        </div>
+                        <MuralPhotoErrorFallback
+                          isFullScreen={isFullScreen}
+                          isRetrying={isRetrying}
+                          compact
+                        />
                       ) : (
                         <img
                           src={asset.cutoutUrl}
@@ -1150,6 +1357,7 @@ export function MonthlyYopeWall({
                           loading="lazy"
                           decoding="async"
                           draggable={false}
+                          onError={() => markMediaKeyFailed(placement.mediaKey)}
                           className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter] duration-150 ease-out`}
                           style={{
                             filter: isDraggingThis

@@ -20,6 +20,7 @@ export type Bindings = {
   ENVIRONMENT?: string
   ASSETS?: Fetcher
   COUPLE_ROOM?: DurableObjectNamespace
+  MEDIA_BUCKET?: R2Bucket
   HYPERDRIVE?: { connectionString: string }
   DATABASE_URL?: string
   AUTH_SECRET?: string

@@ -22,6 +22,12 @@
       }
     ]
   },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "lazus-media"
+    }
+  ],
   "migrations": [
     {
       "tag": "v1",

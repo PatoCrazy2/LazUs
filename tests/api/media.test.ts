@@ -460,4 +460,108 @@ describe('Feature Media - Hito 6 (R2 Direct Upload, Zero-Leak View & Weekly Coll
     )
     expect(intruderRes.status).toBe(403)
   })
+
+  it('5. LocalDevMediaSigner usa el origen de cada petición (PC vs túnel móvil) y persiste vía binding R2 local', async () => {
+    const { userA, userB } = await createPairedCouple('dev-origins')
+
+    // Fake R2Bucket persistente que simula el binding MEDIA_BUCKET de Wrangler en disco
+    const backingDisk = new Map<string, { bytes: Uint8Array; contentType: string }>()
+    const fakeMediaBucket = {
+      async put(key: string, value: ArrayBuffer | ArrayBufferView | string, opts?: { httpMetadata?: { contentType?: string } }) {
+        const bytes =
+          typeof value === 'string'
+            ? new TextEncoder().encode(value)
+            : value instanceof ArrayBuffer
+              ? new Uint8Array(value)
+              : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+        backingDisk.set(key, {
+          bytes,
+          contentType: opts?.httpMetadata?.contentType || 'application/octet-stream',
+        })
+        return null
+      },
+      async get(key: string) {
+        const entry = backingDisk.get(key)
+        if (!entry) return null
+        return {
+          body: new Uint8Array(entry.bytes),
+          httpMetadata: { contentType: entry.contentType },
+        }
+      },
+    }
+
+    const envWithBucket = {
+      ...env,
+      APP_BASE_URL: 'http://localhost:5173',
+      MEDIA_BUCKET: fakeMediaBucket as unknown as R2Bucket,
+    }
+
+    // Usuario A sube desde PC (http://localhost:5173)
+    const uploadUrlRes = await app.request(
+      'http://localhost:5173/api/media/upload-url',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          kind: 'photo',
+          content_type: 'image/webp',
+          size_bytes: 24,
+        }),
+      },
+      envWithBucket
+    )
+    expect(uploadUrlRes.status).toBe(200)
+    const uploadData = (await uploadUrlRes.json()) as {
+      media_key: string
+      upload_url: string
+      headers: Record<string, string>
+    }
+    expect(new URL(uploadData.upload_url).origin).toBe('http://localhost:5173')
+
+    const parsedPut = new URL(uploadData.upload_url)
+    const putRes = await app.request(
+      `http://localhost:5173${parsedPut.pathname}${parsedPut.search}`,
+      {
+        method: 'PUT',
+        headers: uploadData.headers,
+        body: new TextEncoder().encode('persisted-in-r2-binding!'),
+      },
+      envWithBucket
+    )
+    expect(putRes.status).toBe(200)
+
+    // Simular reinicio de memoria en proceso: el mapa en RAM se vacía, pero MEDIA_BUCKET conserva el objeto
+    localDevMediaStore.clear()
+    expect(backingDisk.has(uploadData.media_key)).toBe(true)
+
+    // Usuario B consulta view-url desde túnel móvil (https://movil.ngrok-free.app)
+    const viewUrlRes = await app.request(
+      'http://localhost:5173/api/media/view-url',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: userB.cookie,
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-Host': 'movil.ngrok-free.app',
+        },
+        body: JSON.stringify({ media_key: uploadData.media_key }),
+      },
+      envWithBucket
+    )
+    expect(viewUrlRes.status).toBe(200)
+    const viewData = (await viewUrlRes.json()) as { view_url: string }
+    const parsedGet = new URL(viewData.view_url)
+    expect(parsedGet.origin).toBe('https://movil.ngrok-free.app')
+
+    // Usuario B descarga la foto desde su propio origen y recibe el binario desde MEDIA_BUCKET
+    const getRes = await app.request(
+      `https://movil.ngrok-free.app${parsedGet.pathname}${parsedGet.search}`,
+      { method: 'GET' },
+      envWithBucket
+    )
+    expect(getRes.status).toBe(200)
+    expect(getRes.headers.get('content-type')).toBe('image/webp')
+    expect(await getRes.text()).toBe('persisted-in-r2-binding!')
+  })
 })

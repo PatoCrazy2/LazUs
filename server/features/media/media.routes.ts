@@ -19,13 +19,15 @@ import {
   createMediaSigner,
   localDevMediaStore,
   resolveLocalDevMediaSecret,
+  resolveRequestOrigin,
   verifyLocalDevSignature,
   type MediaSignerEnv,
 } from './r2.signer'
 
 function getMediaService(c: any): MediaService {
   const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
-  const signer = createMediaSigner(c.env as MediaSignerEnv)
+  const requestOrigin = c.req ? resolveRequestOrigin(c.req) : undefined
+  const signer = createMediaSigner(c.env as MediaSignerEnv, { requestOrigin })
   const publisher = createRealtimePublisher(c.env?.COUPLE_ROOM)
   const pushNotifier = createNotificationsService(db, c.env)
   return new MediaService(
@@ -66,6 +68,7 @@ export const mediaRouter = new Hono<{
     VapidEnvBindings & {
       DATABASE_URL?: string
       COUPLE_ROOM?: DurableObjectNamespace
+      MEDIA_BUCKET?: R2Bucket
     }
   Variables: AuthContextVariables & { db: DbClient }
 }>()
@@ -222,7 +225,15 @@ mediaRouter.put('/dev-object', async (c) => {
 
   const buffer = await c.req.arrayBuffer()
   const contentType = ct || c.req.header('content-type') || 'application/octet-stream'
-  localDevMediaStore.put(key, new Uint8Array(buffer), contentType)
+
+  if (c.env?.MEDIA_BUCKET) {
+    await c.env.MEDIA_BUCKET.put(key, buffer, {
+      httpMetadata: { contentType },
+    })
+  } else {
+    localDevMediaStore.put(key, new Uint8Array(buffer), contentType)
+  }
+
   return c.body(null, 200)
 })
 
@@ -248,6 +259,21 @@ mediaRouter.get('/dev-object', async (c) => {
 
   if (!valid) {
     return c.json({ error: 'Firma de lectura local inválida o expirada' }, 403)
+  }
+
+  if (c.env?.MEDIA_BUCKET) {
+    const r2Object = await c.env.MEDIA_BUCKET.get(key)
+    if (!r2Object) {
+      return c.json({ error: 'Objeto no encontrado en almacenamiento local' }, 404)
+    }
+
+    return new Response(r2Object.body, {
+      status: 200,
+      headers: {
+        'Content-Type': r2Object.httpMetadata?.contentType || 'application/octet-stream',
+        'Cache-Control': 'private, max-age=300',
+      },
+    })
   }
 
   const stored = localDevMediaStore.get(key)

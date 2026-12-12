@@ -402,7 +402,47 @@ export function resolveLocalDevMediaSecret(env?: MediaSignerEnv): string {
   return env?.AUTH_SECRET || process.env.AUTH_SECRET || 'lazus-local-dev-media-secret'
 }
 
-export function createMediaSigner(env?: MediaSignerEnv): MediaStorageSigner {
+export interface CreateMediaSignerOptions {
+  /** Origen HTTP de la petición actual (ej. https://xxx.ngrok-free.app o http://localhost:5173) */
+  requestOrigin?: string
+}
+
+/**
+ * Resuelve el origen público de una petición HTTP respetando encabezados de túnel/proxy
+ * (X-Forwarded-Proto, X-Forwarded-Host) y cayendo al origen de `req.url`.
+ */
+export function resolveRequestOrigin(req: {
+  url: string
+  header: (name: string) => string | undefined
+}): string | undefined {
+  const forwardedHost = req.header('x-forwarded-host')?.split(',')[0]?.trim()
+  const rawForwardedProto = req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+  const forwardedProto =
+    rawForwardedProto === 'https' || rawForwardedProto === 'http' ? rawForwardedProto : undefined
+
+  try {
+    const parsed = new URL(req.url)
+    const fallbackProto = parsed.protocol === 'https:' ? 'https' : 'http'
+    const proto = forwardedProto ?? fallbackProto
+
+    if (forwardedHost && !/[\s/\\@]/.test(forwardedHost)) {
+      return new URL(`${proto}://${forwardedHost}`).origin
+    }
+
+    if (forwardedProto) {
+      return new URL(`${forwardedProto}://${parsed.host}`).origin
+    }
+
+    return parsed.origin
+  } catch {
+    return undefined
+  }
+}
+
+export function createMediaSigner(
+  env?: MediaSignerEnv,
+  options?: CreateMediaSignerOptions
+): MediaStorageSigner {
   const accountId = env?.R2_ACCOUNT_ID || process.env.R2_ACCOUNT_ID
   const bucketName = env?.R2_BUCKET_NAME || process.env.R2_BUCKET_NAME
   const accessKeyId = env?.R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID
@@ -426,6 +466,10 @@ export function createMediaSigner(env?: MediaSignerEnv): MediaStorageSigner {
     )
   }
 
-  const baseUrl = env?.APP_BASE_URL || process.env.APP_BASE_URL || 'http://localhost:5173'
+  const baseUrl =
+    options?.requestOrigin ||
+    env?.APP_BASE_URL ||
+    process.env.APP_BASE_URL ||
+    'http://localhost:5173'
   return new LocalDevMediaSigner(baseUrl, resolveLocalDevMediaSecret(env))
 }

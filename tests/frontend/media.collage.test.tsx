@@ -566,4 +566,43 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(priorityPlanned.find((p) => p.id === 'three-edges')?.layer).toBe('backdrop')
     expect(priorityPlanned.find((p) => p.id === 'puppy')?.layer).toBe('foreground')
   })
+
+  it('muestra estado de error interactivo con botón de reintento cuando falla la firma o descarga de fotos del mural', () => {
+    const queryClient = new QueryClient()
+    const failedPhotos = [
+      { id: 'err-1', mediaKey: 'couples/c1/photo/fail-1.webp', dateLabel: '10 dic' },
+      { id: 'err-2', mediaKey: 'couples/c1/photo/fail-2.webp', dateLabel: '11 dic' },
+      { id: 'err-3', mediaKey: 'couples/c1/photo/fail-3.webp', dateLabel: '12 dic' },
+      { id: 'err-4', mediaKey: 'couples/c1/photo/fail-4.webp', dateLabel: '13 dic' },
+    ]
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthKey="2026-12"
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={failedPhotos}
+          activitiesCount={2}
+          photosCount={4}
+          isUnlocked={true}
+          isFullScreen={true}
+          initialFailedMediaKeys={[
+            'couples/c1/photo/fail-1.webp',
+            'couples/c1/photo/fail-4.webp',
+          ]}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(html).toContain('data-cutout-mode="error"')
+    expect(html).toContain('data-mural-photo-error="true"')
+    expect(html).toContain('data-mural-photo-retry="true"')
+    expect(html).toContain('Reintentar')
+    expect(html).toContain('aria-label="Reintentar cargar foto 10 dic"')
+    expect(html).toContain('aria-label="Reintentar cargar foto 13 dic"')
+    // Las tarjetas en error deben quedar habilitadas para que el usuario pueda tocar y reintentar
+    expect(html).not.toMatch(/disabled=""[^>]*aria-label="Reintentar cargar foto/)
+  })
 })

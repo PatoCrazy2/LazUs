@@ -3,6 +3,7 @@ import {
   LocalDevMediaSigner,
   R2SigV4Signer,
   createMediaSigner,
+  resolveRequestOrigin,
   verifyLocalDevSignature,
 } from '../../server/features/media/r2.signer'
 import {
@@ -141,6 +142,62 @@ describe('Fase 1: R2 SigV4 Signer, Local Dev Fallback y Contratos Media', () => 
       now: new Date(fixedNow.getTime() + 400_000),
     })
     expect(expired).toBe(false)
+  })
+
+  it('prioriza requestOrigin sobre APP_BASE_URL en LocalDevMediaSigner y resuelve headers de túnel', async () => {
+    const signer = createMediaSigner(
+      {
+        ENVIRONMENT: 'development',
+        APP_BASE_URL: 'http://localhost:5173',
+        AUTH_SECRET: 'dev-secret-123',
+      },
+      { requestOrigin: 'https://pareja-demo.ngrok-free.app' }
+    )
+    expect(signer).toBeInstanceOf(LocalDevMediaSigner)
+
+    const view = await signer.createViewUrl({
+      key: 'couples/c1/photo/test.webp',
+      expiresInSeconds: 300,
+      now: fixedNow,
+    })
+    const parsed = new URL(view.url)
+    expect(parsed.origin).toBe('https://pareja-demo.ngrok-free.app')
+    expect(parsed.pathname).toBe('/api/media/dev-object')
+
+    // resolveRequestOrigin con URL directa (LAN / localhost)
+    expect(
+      resolveRequestOrigin({
+        url: 'http://192.168.1.42:5173/api/media/view-url',
+        header: () => undefined,
+      })
+    ).toBe('http://192.168.1.42:5173')
+
+    // resolveRequestOrigin con túnel/proxy (X-Forwarded-Proto + X-Forwarded-Host)
+    expect(
+      resolveRequestOrigin({
+        url: 'http://localhost:5173/api/media/view-url',
+        header: (name) => {
+          const map: Record<string, string> = {
+            'x-forwarded-proto': 'https',
+            'x-forwarded-host': 'lazus-tunnel.ngrok-free.app',
+          }
+          return map[name.toLowerCase()]
+        },
+      })
+    ).toBe('https://lazus-tunnel.ngrok-free.app')
+
+    // Con credenciales R2 reales, requestOrigin no altera R2SigV4Signer
+    const prodSigner = createMediaSigner(
+      {
+        ENVIRONMENT: 'development',
+        R2_ACCOUNT_ID: 'acc1234567890',
+        R2_BUCKET_NAME: 'lazus-media',
+        R2_ACCESS_KEY_ID: 'AKIAEXAMPLEKEY',
+        R2_SECRET_ACCESS_KEY: 'super-secret-r2-key-value',
+      },
+      { requestOrigin: 'https://pareja-demo.ngrok-free.app' }
+    )
+    expect(prodSigner).toBeInstanceOf(R2SigV4Signer)
   })
 
   it('falla explícitamente en producción si faltan credenciales R2', () => {
