@@ -6,6 +6,7 @@ export {
   getSubjectCutoutProvider,
   MAX_CACHED_CUTOUTS,
   resetSubjectCutoutProvider,
+  runWithBoundedConcurrency,
   SequentialCutoutQueue,
   setSubjectCutoutProvider,
   type GetOrCreateSubjectCutoutParams,

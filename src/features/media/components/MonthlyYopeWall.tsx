@@ -20,6 +20,7 @@ import {
   fetchPrivatePhotoBlob,
   getCachedSubjectCutout,
   getOrCreateSubjectCutout,
+  runWithBoundedConcurrency,
   type CutoutEdgeTouch,
   type CutoutMode,
 } from '../cutout'
@@ -69,6 +70,8 @@ export interface MonthlyYopeWallProps {
   onUploadPhoto?: (file: File) => Promise<void>
   /** Solo para pruebas/SSR: marca claves inicialmente fallidas para verificar el estado de error y reintento */
   initialFailedMediaKeys?: string[]
+  /** Solo para pruebas/SSR: marca claves en fase preview (foto original descargada antes de terminar ONNX) */
+  initialPreviewMediaKeys?: string[]
 }
 
 // Caché ligera en memoria (10 min < 15 min TTL R2) para las miniaturas lazy de la grilla (>14 fotos)
@@ -268,7 +271,17 @@ function LazyMuralGridTile({
 // Preserva ajustes manuales (reordenar, modo silueta/completa y posiciones) en sesión por mes
 const monthlyWallSessionPrefs = new Map<string, MonthlyWallLayoutPrefs>()
 
+const MAX_PARALLEL_MURAL_DOWNLOADS = 3
+
+const DEFAULT_EDGE_TOUCH: CutoutEdgeTouch = {
+  top: false,
+  right: false,
+  bottom: false,
+  left: false,
+}
+
 interface ResolvedPhotoAsset {
+  phase: 'preview' | 'ready'
   cutoutUrl: string
   fullUrl: string
   mode: CutoutMode
@@ -286,22 +299,41 @@ const SILHOUETTE_ACTIVE_FILTER =
   'drop-shadow(0 0 6px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 14px rgba(255, 255, 255, 0.45)) drop-shadow(0 12px 22px rgba(15, 23, 42, 0.30))'
 
 /**
- * Resuelve todos los recortes visibles del mural de forma secuencial (1 foto a la vez)
- * leyendo primero desde Dexie, permitiendo reintento puntual por foto sin revocar
- * los ObjectURLs sanos y limpiando todos los ObjectURLs al desmontar.
+ * Resuelve los recortes visibles del mural de forma progresiva:
+ * - Lee primero desde Dexie (instantáneo).
+ * - Descarga en paralelo acotado (concurrencia = 3) y muestra la foto original ('preview')
+ *   apenas llega, mientras la inferencia ONNX corre en cola secuencial (= 1) en segundo plano.
+ * - Permite reintento puntual por foto sin revocar ObjectURLs sanos y limpia todo al desmontar.
  */
 function useMonthlyWallAssets(
   photos: MonthlyYopePhotoItem[],
-  initialFailedMediaKeys?: string[]
+  initialFailedMediaKeys?: string[],
+  initialPreviewMediaKeys?: string[]
 ) {
   const mediaKeysSignature = photos.map((p) => p.mediaKey).join('|')
-  const [assets, setAssets] = useState<Record<string, ResolvedPhotoAsset>>({})
+  const [assets, setAssets] = useState<Record<string, ResolvedPhotoAsset>>(() => {
+    if (!initialPreviewMediaKeys || initialPreviewMediaKeys.length === 0) return {}
+    return Object.fromEntries(
+      initialPreviewMediaKeys.map((k) => [
+        k,
+        {
+          phase: 'preview' as const,
+          cutoutUrl: `blob:preview-${k}`,
+          fullUrl: `blob:preview-${k}`,
+          mode: 'organic_fallback' as const,
+          hasSilhouette: true,
+          touchesEdges: { ...DEFAULT_EDGE_TOUCH },
+        },
+      ])
+    )
+  })
   const [failedKeys, setFailedKeys] = useState<Record<string, boolean>>(() => {
     if (!initialFailedMediaKeys || initialFailedMediaKeys.length === 0) return {}
     return Object.fromEntries(initialFailedMediaKeys.map((k) => [k, true]))
   })
   const [retryingKeys, setRetryingKeys] = useState<Record<string, boolean>>({})
   const urlsByKeyRef = useRef<Map<string, string[]>>(new Map())
+  const readyKeysRef = useRef<Set<string>>(new Set())
   const mountedRef = useRef(true)
 
   const revokeUrlsForKey = useCallback((mediaKey: string) => {
@@ -312,11 +344,13 @@ function useMonthlyWallAssets(
       }
       urlsByKeyRef.current.delete(mediaKey)
     }
+    readyKeysRef.current.delete(mediaKey)
   }, [])
 
   useEffect(() => {
     mountedRef.current = true
     const urlsMap = urlsByKeyRef.current
+    const readySet = readyKeysRef.current
     return () => {
       mountedRef.current = false
       for (const urls of urlsMap.values()) {
@@ -325,6 +359,7 @@ function useMonthlyWallAssets(
         }
       }
       urlsMap.clear()
+      readySet.clear()
     }
   }, [])
 
@@ -338,6 +373,39 @@ function useMonthlyWallAssets(
         const result = await getOrCreateSubjectCutout({
           mediaKey,
           loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey, knownSignedUrl),
+          onSourceReady: ({ fullBlob }) => {
+            if (!mountedRef.current) return
+            const previewUrl = URL.createObjectURL(fullBlob)
+            const prevUrls = urlsByKeyRef.current.get(mediaKey)
+            urlsByKeyRef.current.set(mediaKey, [previewUrl])
+            if (prevUrls) {
+              for (const u of prevUrls) {
+                if (u !== previewUrl) URL.revokeObjectURL(u)
+              }
+            }
+            setAssets((prev) => {
+              // No degradar si ya se resolvió la silueta final
+              if (prev[mediaKey]?.phase === 'ready') return prev
+              return {
+                ...prev,
+                [mediaKey]: {
+                  phase: 'preview',
+                  cutoutUrl: previewUrl,
+                  fullUrl: previewUrl,
+                  mode: 'organic_fallback',
+                  // Mantener hasSilhouette: true durante preview evita saltos de slot antes del recorte
+                  hasSilhouette: true,
+                  touchesEdges: { ...DEFAULT_EDGE_TOUCH },
+                },
+              }
+            })
+            setFailedKeys((prev) => {
+              if (!prev[mediaKey]) return prev
+              const next = { ...prev }
+              delete next[mediaKey]
+              return next
+            })
+          },
           forceRecompute,
         })
         if (!mountedRef.current) return false
@@ -351,12 +419,19 @@ function useMonthlyWallAssets(
           nextUrls.push(fullUrl)
         }
 
-        revokeUrlsForKey(mediaKey)
+        const prevUrls = urlsByKeyRef.current.get(mediaKey)
         urlsByKeyRef.current.set(mediaKey, nextUrls)
+        readyKeysRef.current.add(mediaKey)
+        if (prevUrls) {
+          for (const u of prevUrls) {
+            if (!nextUrls.includes(u)) URL.revokeObjectURL(u)
+          }
+        }
 
         setAssets((prev) => ({
           ...prev,
           [mediaKey]: {
+            phase: 'ready',
             cutoutUrl,
             fullUrl,
             mode: result.mode,
@@ -378,7 +453,7 @@ function useMonthlyWallAssets(
         return false
       }
     },
-    [revokeUrlsForKey]
+    []
   )
 
   useEffect(() => {
@@ -397,7 +472,7 @@ function useMonthlyWallAssets(
     const uniqueKeys = Array.from(activeKeys)
 
     const run = async () => {
-      const pendingKeys = uniqueKeys.filter((k) => !urlsByKeyRef.current.has(k))
+      const pendingKeys = uniqueKeys.filter((k) => !readyKeysRef.current.has(k))
       if (pendingKeys.length === 0) return
 
       // Pre-firmar en un solo lote (POST /api/media/view-urls) todas las claves no cacheadas en Dexie
@@ -423,11 +498,11 @@ function useMonthlyWallAssets(
         }
       }
 
-      for (const mediaKey of pendingKeys) {
-        if (cancelled) return
-        if (urlsByKeyRef.current.has(mediaKey)) continue
+      // Descarga paralela acotada (concurrencia = 3); ONNX sigue estrictamente secuencial (= 1)
+      await runWithBoundedConcurrency(pendingKeys, MAX_PARALLEL_MURAL_DOWNLOADS, async (mediaKey) => {
+        if (cancelled || readyKeysRef.current.has(mediaKey)) return
         await loadSingleAsset(mediaKey, false, batchSignedUrls.get(mediaKey))
-      }
+      })
     }
 
     void run()
@@ -593,6 +668,7 @@ export function MonthlyYopeWall({
   isUploadingPhoto = false,
   onUploadPhoto,
   initialFailedMediaKeys,
+  initialPreviewMediaKeys,
 }: MonthlyYopeWallProps) {
   const shouldReduceMotion = useReducedMotionConfig()
   const [hasPaintedMount, setHasPaintedMount] = useState<boolean>(() => Boolean(shouldReduceMotion))
@@ -733,7 +809,7 @@ export function MonthlyYopeWall({
   }, [isMonthMenuOpen, isProgressOpen])
 
   const { assets, failedKeys, retryingKeys, retryMediaKey, markMediaKeyFailed } =
-    useMonthlyWallAssets(visiblePhotos, initialFailedMediaKeys)
+    useMonthlyWallAssets(visiblePhotos, initialFailedMediaKeys, initialPreviewMediaKeys)
 
   const placements = useMemo(() => {
     const metaInputs = visiblePhotos.map((photo) => {
@@ -1003,15 +1079,6 @@ export function MonthlyYopeWall({
     [placements]
   )
 
-  const resolvedOrFailedCount = useMemo(
-    () =>
-      visiblePhotos.reduce(
-        (acc, p) => acc + (assets[p.mediaKey] || failedKeys[p.mediaKey] ? 1 : 0),
-        0
-      ),
-    [visiblePhotos, assets, failedKeys]
-  )
-
   // Vector y orden de succión foto por foto hacia la posición exacta del botón LazUs al cerrar
   const suctionById = useMemo(() => {
     const map = new Map<string, { x: number; y: number; delay: number; spin: number }>()
@@ -1168,10 +1235,10 @@ export function MonthlyYopeWall({
                 const failed = Boolean(failedKeys[placement.mediaKey])
                 const isRetrying = Boolean(retryingKeys[placement.mediaKey])
                 const isBackdrop = placement.renderMode === 'full'
-                const canToggle = Boolean(asset?.hasSilhouette)
-                const isTileReady =
-                  Boolean(shouldReduceMotion) ||
-                  (effectiveRevealReady && (Boolean(asset) || failed))
+                const canToggle = Boolean(asset?.phase === 'ready' && asset.hasSilhouette)
+                const isPreview = asset?.phase === 'preview'
+                const tilePhase = failed ? 'error' : asset ? asset.phase : 'loading'
+                const isTileVisible = Boolean(shouldReduceMotion) || effectiveRevealReady
 
                 if (isBackdrop) {
                   const enterDelay = revealDelayById.get(placement.id) ?? 0
@@ -1184,6 +1251,7 @@ export function MonthlyYopeWall({
                       type="button"
                       data-cutout-tile="true"
                       data-cutout-mode={failed ? 'error' : 'full'}
+                      data-cutout-phase={tilePhase}
                       data-cutout-layer="backdrop"
                       data-cutout-delay={enterDelay.toFixed(2)}
                       data-cutout-scale={placement.slot.scale}
@@ -1227,7 +1295,7 @@ export function MonthlyYopeWall({
                                 y: suction.y,
                                 rotate: suction.spin,
                               }
-                            : isTileReady
+                            : isTileVisible
                               ? { opacity: 1, scale: 1, x: 0, y: 0, rotate: 0 }
                               : { opacity: 0, scale: 0.9, x: 0, y: 28, rotate: 0 }
                         }
@@ -1247,9 +1315,12 @@ export function MonthlyYopeWall({
                       >
                         {!asset && !failed ? (
                           <div
+                            data-cutout-placeholder="true"
                             aria-label="Preparando foto"
-                            className={`w-full h-full backdrop-blur-xs animate-pulse ${
-                              isFullScreen ? 'bg-white/10' : 'bg-white/35'
+                            className={`w-full h-full rounded-[3px] border backdrop-blur-xs animate-pulse ${
+                              isFullScreen
+                                ? 'bg-white/10 border-white/12'
+                                : 'bg-white/40 border-white/60'
                             }`}
                           />
                         ) : failed || !asset ? (
@@ -1265,7 +1336,7 @@ export function MonthlyYopeWall({
                             decoding="async"
                             draggable={false}
                             onError={() => markMediaKeyFailed(placement.mediaKey)}
-                            className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)]"
+                            className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)] transition-opacity duration-300"
                           />
                         )}
                       </motion.div>
@@ -1291,7 +1362,10 @@ export function MonthlyYopeWall({
                     key={placement.id}
                     type="button"
                     data-cutout-tile="true"
-                    data-cutout-mode={failed ? 'error' : asset ? asset.mode : 'loading'}
+                    data-cutout-mode={
+                      failed ? 'error' : isPreview ? 'preview' : asset ? asset.mode : 'loading'
+                    }
+                    data-cutout-phase={tilePhase}
                     data-cutout-layer="foreground"
                     data-cutout-delay={fgEnterDelay.toFixed(2)}
                     data-cutout-scale={placement.slot.scale}
@@ -1356,7 +1430,7 @@ export function MonthlyYopeWall({
                               y: fgSuction.y,
                               rotate: fgSuction.spin,
                             }
-                          : isTileReady
+                          : isTileVisible
                             ? { opacity: 1, scale: 1, x: 0, y: 0, rotate: 0 }
                             : { opacity: 0, scale: 0.88, x: 0, y: -18, rotate: 0 }
                       }
@@ -1380,6 +1454,7 @@ export function MonthlyYopeWall({
                     >
                       {!asset && !failed ? (
                         <div
+                          data-cutout-placeholder="true"
                           aria-label="Preparando recorte"
                           className={`w-[70%] h-[74%] rounded-2xl border backdrop-blur-xs animate-pulse shadow-sm ${
                             isFullScreen
@@ -1393,6 +1468,16 @@ export function MonthlyYopeWall({
                           isRetrying={isRetrying}
                           compact
                         />
+                      ) : isPreview ? (
+                        <img
+                          src={asset.fullUrl}
+                          alt={`Recuerdo ${photo.dateLabel}`}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                          onError={() => markMediaKeyFailed(placement.mediaKey)}
+                          className={`w-[78%] h-[82%] object-cover ${objectPosClass} rounded-2xl border border-white/25 opacity-95 select-none shadow-[0_8px_20px_rgba(15,23,42,0.28)] transition-all duration-300 ease-out`}
+                        />
                       ) : (
                         <img
                           src={asset.cutoutUrl}
@@ -1401,7 +1486,7 @@ export function MonthlyYopeWall({
                           decoding="async"
                           draggable={false}
                           onError={() => markMediaKeyFailed(placement.mediaKey)}
-                          className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter] duration-150 ease-out`}
+                          className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter,opacity] duration-250 ease-out`}
                           style={{
                             filter: isDraggingThis
                               ? SILHOUETTE_ACTIVE_FILTER
@@ -1413,18 +1498,6 @@ export function MonthlyYopeWall({
                   </button>
                 )
               })}
-
-              {/* Indicador sutil mientras llega el primer asset en carga fría */}
-              {effectiveRevealReady && resolvedOrFailedCount === 0 && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className={`pointer-events-none relative z-20 inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-ui-soft ${hudStaticPillClass}`}
-                >
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Cargando recuerdos...</span>
-                </div>
-              )}
 
               {/* Degradado superior sutil para legibilidad del HUD sobre cualquier foto */}
               <div

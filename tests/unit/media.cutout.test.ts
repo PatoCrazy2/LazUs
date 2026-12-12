@@ -4,6 +4,7 @@ import { clearLocalSessionData, db } from '../../src/db'
 import {
   getCachedSubjectCutout,
   getOrCreateSubjectCutout,
+  runWithBoundedConcurrency,
   SequentialCutoutQueue,
   WebSubjectCutoutProvider,
   type SubjectCutoutProvider,
@@ -178,5 +179,58 @@ describe('SubjectCutoutProvider + Caché Dexie v3 + Fallback orgánico', () => {
     expect(results).toEqual(['a', 'b', 'c'])
     expect(maxConcurrent).toBe(1)
     expect(order).toEqual(['start:a', 'end:a', 'start:b', 'end:b', 'start:c', 'end:c'])
+  })
+
+  it('6. Carga progresiva: dispara onSourceReady antes de ONNX y descarga en paralelo acotado (<=3) mientras ONNX sigue secuencial (=1)', async () => {
+    const queue = new SequentialCutoutQueue()
+    const events: string[] = []
+    let activeDownloads = 0
+    let maxDownloads = 0
+    let activeOnnx = 0
+    let maxOnnx = 0
+
+    const provider: SubjectCutoutProvider = {
+      id: 'progressive-mock',
+      async extractSubjectCutout() {
+        activeOnnx += 1
+        maxOnnx = Math.max(maxOnnx, activeOnnx)
+        await new Promise((r) => setTimeout(r, 12))
+        activeOnnx -= 1
+        return new Blob(['cutout-png'], { type: 'image/png' })
+      },
+    }
+
+    const keys = ['k1', 'k2', 'k3', 'k4'].map((k) => `couples/c1/photo/${k}.webp`)
+
+    await runWithBoundedConcurrency(keys, 3, async (mediaKey) => {
+      await getOrCreateSubjectCutout({
+        mediaKey,
+        queue,
+        provider,
+        readDimensions: async () => ({ width: 300, height: 400 }),
+        loadSourceBlob: async () => {
+          activeDownloads += 1
+          maxDownloads = Math.max(maxDownloads, activeDownloads)
+          await new Promise((r) => setTimeout(r, 10))
+          activeDownloads -= 1
+          return new Blob(['raw-img'], { type: 'image/webp' })
+        },
+        onSourceReady: () => {
+          events.push(`preview:${mediaKey}`)
+        },
+      })
+      events.push(`ready:${mediaKey}`)
+    })
+
+    // Descargas paralelas acotadas hasta 3 (no 1, ni 4), ONNX estrictamente 1 a la vez
+    expect(maxDownloads).toBeGreaterThan(1)
+    expect(maxDownloads).toBeLessThanOrEqual(3)
+    expect(maxOnnx).toBe(1)
+
+    // Para cada foto, su preview llegó antes de que terminara su recorte final
+    for (const key of keys) {
+      expect(events.indexOf(`preview:${key}`)).toBeGreaterThanOrEqual(0)
+      expect(events.indexOf(`preview:${key}`)).toBeLessThan(events.indexOf(`ready:${key}`))
+    }
   })
 })

@@ -81,6 +81,7 @@ export {
   MAX_CACHED_CUTOUTS,
   MAX_CUTOUT_DIMENSION,
   resetSubjectCutoutProvider,
+  runWithBoundedConcurrency,
   SequentialCutoutQueue,
   setSubjectCutoutProvider,
   validateAndTrimCutoutPng,

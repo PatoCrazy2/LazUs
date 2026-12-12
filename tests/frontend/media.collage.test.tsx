@@ -689,5 +689,34 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
       </QueryClientProvider>
     )
     expect(reducedHtml).toContain('data-yope-reveal-ready="true"')
+    // En fase de carga, cada slot muestra su placeholder visible (sin spinner único "Cargando recuerdos...")
+    expect(reducedHtml).toContain('data-cutout-placeholder="true"')
+    expect(reducedHtml).toContain('data-cutout-phase="loading"')
+    expect(reducedHtml).not.toContain('Cargando recuerdos...')
+
+    // En fase preview progresiva (foto original descargada antes de terminar ONNX), se pinta la imagen inmediatamente
+    const previewHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={wallPhotos}
+            activitiesCount={3}
+            photosCount={6}
+            isUnlocked={true}
+            isFullScreen={true}
+            initialPreviewMediaKeys={[wallPhotos[0]!.mediaKey, wallPhotos[4]!.mediaKey]}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+    expect(previewHtml).toContain('data-cutout-phase="preview"')
+    expect(previewHtml).toContain(`blob:preview-${wallPhotos[0]!.mediaKey}`)
+    expect(previewHtml).toContain(`blob:preview-${wallPhotos[4]!.mediaKey}`)
+    // Las fotos aún descargando conservan su placeholder en su slot
+    expect(previewHtml).toContain('data-cutout-placeholder="true"')
   })
 })
