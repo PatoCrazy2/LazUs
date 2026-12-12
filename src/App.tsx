@@ -145,6 +145,7 @@ export function AuthenticatedAppShell() {
         </div>
       ) : !partner && !hasPostponedOnboarding ? (
         <>
+          <UnverifiedEmailBanner variant="floating" />
           <PostAuthOnboarding
             displayName={user?.displayName}
             myTagsCount={myTags.length}

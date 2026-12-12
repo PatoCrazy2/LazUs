@@ -122,6 +122,7 @@ export class AuthService {
       resendApiKey: env.RESEND_API_KEY,
       fromEmail: env.RESEND_FROM_EMAIL,
       appBaseUrl: env.APP_BASE_URL,
+      environment: env.ENVIRONMENT,
     })
 
     void emailService.sendVerificationEmail({
@@ -290,6 +291,7 @@ export class AuthService {
       resendApiKey: env.RESEND_API_KEY,
       fromEmail: env.RESEND_FROM_EMAIL,
       appBaseUrl: env.APP_BASE_URL,
+      environment: env.ENVIRONMENT,
     })
 
     void emailService.sendVerificationEmail({
@@ -342,6 +344,7 @@ export class AuthService {
       resendApiKey: env.RESEND_API_KEY,
       fromEmail: env.RESEND_FROM_EMAIL,
       appBaseUrl: env.APP_BASE_URL,
+      environment: env.ENVIRONMENT,
     })
 
     void emailService.sendPasswordResetEmail({
