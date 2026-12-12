@@ -56,6 +56,7 @@ export {
 } from './components/MonthlyYopeWall'
 export {
   MAX_MONTHLY_COLLAGE_PHOTOS,
+  computeMonthlyWallRevealDelays,
   computeMonthlyYopeWallSlots,
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,

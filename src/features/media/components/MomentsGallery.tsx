@@ -277,15 +277,15 @@ export function MomentsGalleryView({
                   const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
                   const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
                   const collage = activeMonthlyEntry.collage
-                  const allPhotos = (collage?.photos ?? []).map((p, idx) => ({
-                    id: `${collage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
+                  const allPhotos = (collage?.photos ?? []).map((p) => ({
+                    id: p.id ?? `${activeMonthlyEntry.monthKey}-${p.media_key}`,
                     mediaKey: p.media_key,
                     dateLabel: formatShortDateLabel(p.logical_date),
                   }))
 
                   return (
                     <MonthlyYopeWall
-                      key={collage?.id ?? activeMonthlyEntry.monthKey}
+                      key={activeMonthlyEntry.monthKey}
                       monthKey={activeMonthlyEntry.monthKey}
                       monthTitle={monthLabel}
                       stampTop={stamp.monthShort}

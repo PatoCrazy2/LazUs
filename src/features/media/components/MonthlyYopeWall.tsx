@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from 'framer-motion'
+import { motion, useReducedMotionConfig } from 'framer-motion'
 import {
   Camera,
   Check,
@@ -24,6 +24,7 @@ import {
 } from '../cutout'
 import {
   MAX_MONTHLY_COLLAGE_PHOTOS,
+  computeMonthlyWallRevealDelays,
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,
   type PlannedYopePlacement,
@@ -562,7 +563,29 @@ export function MonthlyYopeWall({
   onUploadPhoto,
   initialFailedMediaKeys,
 }: MonthlyYopeWallProps) {
-  const shouldReduceMotion = useReducedMotion()
+  const shouldReduceMotion = useReducedMotionConfig()
+  const [hasPaintedMount, setHasPaintedMount] = useState<boolean>(() => Boolean(shouldReduceMotion))
+
+  // Único reveal gate interno: arranca en false en montaje y se activa tras montaje + pintado,
+  // neutralizando `AnimatePresence initial={false}` sin depender de que la query ya esté lista.
+  useEffect(() => {
+    if (shouldReduceMotion) {
+      return
+    }
+    let raf1 = 0
+    let raf2 = 0
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setHasPaintedMount(true)
+      })
+    })
+    return () => {
+      if (raf1) cancelAnimationFrame(raf1)
+      if (raf2) cancelAnimationFrame(raf2)
+    }
+  }, [shouldReduceMotion])
+
+  const effectiveRevealReady = Boolean(shouldReduceMotion) || (revealReady && hasPaintedMount)
   const storageKey = monthKey ?? `${stampTop}-${stampBottom}`
   const [initialPrefs] = useState<MonthlyWallLayoutPrefs | undefined>(() =>
     monthlyWallSessionPrefs.get(storageKey)
@@ -943,37 +966,20 @@ export function MonthlyYopeWall({
   const activeShortMonth = `${stampTop} ${stampBottom}`
   const compactRemaining = `${Math.min(2, effectivePhotosCount)}/2 fotos`
 
-  // Orden de aparición de abajo hacia arriba (mayor cyPct primero) con ritmo más pausado en las primeras fotos
-  const revealDelayById = useMemo(() => {
-    const map = new Map<string, number>()
-    const stepForIndex = (idx: number): number => {
-      if (idx === 0) return 0
-      if (idx === 1) return 0.22
-      if (idx === 2) return 0.42
-      if (idx === 3) return 0.6
-      return 0.6 + (idx - 3) * 0.13
-    }
+  // Orden de aparición: tapiz de abajo hacia arriba (mayor cyPct primero) y luego siluetas de arriba hacia abajo (menor cyPct primero)
+  const revealDelayById = useMemo(
+    () => computeMonthlyWallRevealDelays(placements),
+    [placements]
+  )
 
-    const backdropsBottomUp = placements
-      .filter((p) => p.renderMode === 'full')
-      .sort((a, b) => b.slot.cyPct - a.slot.cyPct)
-    backdropsBottomUp.forEach((p, idx) => {
-      map.set(p.id, stepForIndex(idx))
-    })
-
-    const lastBackdropDelay =
-      backdropsBottomUp.length > 0 ? stepForIndex(backdropsBottomUp.length - 1) : -0.18
-    const fgStartOffset = lastBackdropDelay + 0.18
-
-    const foregroundsTopDown = placements
-      .filter((p) => p.renderMode !== 'full')
-      .sort((a, b) => a.slot.cyPct - b.slot.cyPct)
-    foregroundsTopDown.forEach((p, idx) => {
-      map.set(p.id, fgStartOffset + stepForIndex(idx))
-    })
-
-    return map
-  }, [placements])
+  const resolvedOrFailedCount = useMemo(
+    () =>
+      visiblePhotos.reduce(
+        (acc, p) => acc + (assets[p.mediaKey] || failedKeys[p.mediaKey] ? 1 : 0),
+        0
+      ),
+    [visiblePhotos, assets, failedKeys]
+  )
 
   // Vector y orden de succión foto por foto hacia la posición exacta del botón LazUs al cerrar
   const suctionById = useMemo(() => {
@@ -1046,6 +1052,7 @@ export function MonthlyYopeWall({
       data-yope-wall="true"
       data-yope-state={isExportUnlocked ? 'unlocked' : 'in-progress'}
       data-yope-fullscreen={isFullScreen ? 'true' : 'false'}
+      data-yope-reveal-ready={effectiveRevealReady ? 'true' : 'false'}
       aria-label={`${monthTitle} · ${subtitle}`}
       className={
         isFullScreen
@@ -1131,6 +1138,9 @@ export function MonthlyYopeWall({
                 const isRetrying = Boolean(retryingKeys[placement.mediaKey])
                 const isBackdrop = placement.renderMode === 'full'
                 const canToggle = Boolean(asset?.hasSilhouette)
+                const isTileReady =
+                  Boolean(shouldReduceMotion) ||
+                  (effectiveRevealReady && (Boolean(asset) || failed))
 
                 if (isBackdrop) {
                   const enterDelay = revealDelayById.get(placement.id) ?? 0
@@ -1144,6 +1154,7 @@ export function MonthlyYopeWall({
                       data-cutout-tile="true"
                       data-cutout-mode={failed ? 'error' : 'full'}
                       data-cutout-layer="backdrop"
+                      data-cutout-delay={enterDelay.toFixed(2)}
                       data-cutout-scale={placement.slot.scale}
                       disabled={!isInteractive}
                       onClick={() => {
@@ -1185,7 +1196,7 @@ export function MonthlyYopeWall({
                                 y: suction.y,
                                 rotate: suction.spin,
                               }
-                            : revealReady
+                            : isTileReady
                               ? { opacity: 1, scale: 1, x: 0, y: 0, rotate: 0 }
                               : { opacity: 0, scale: 0.9, x: 0, y: 28, rotate: 0 }
                         }
@@ -1251,6 +1262,7 @@ export function MonthlyYopeWall({
                     data-cutout-tile="true"
                     data-cutout-mode={failed ? 'error' : asset ? asset.mode : 'loading'}
                     data-cutout-layer="foreground"
+                    data-cutout-delay={fgEnterDelay.toFixed(2)}
                     data-cutout-scale={placement.slot.scale}
                     data-cutout-active={isDraggingThis ? 'true' : 'false'}
                     disabled={!isFgInteractive}
@@ -1313,7 +1325,7 @@ export function MonthlyYopeWall({
                               y: fgSuction.y,
                               rotate: fgSuction.spin,
                             }
-                          : revealReady
+                          : isTileReady
                             ? { opacity: 1, scale: 1, x: 0, y: 0, rotate: 0 }
                             : { opacity: 0, scale: 0.88, x: 0, y: -18, rotate: 0 }
                       }
@@ -1371,6 +1383,18 @@ export function MonthlyYopeWall({
                 )
               })}
 
+              {/* Indicador sutil mientras llega el primer asset en carga fría */}
+              {effectiveRevealReady && resolvedOrFailedCount === 0 && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={`pointer-events-none relative z-20 inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-ui-soft ${hudStaticPillClass}`}
+                >
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Cargando recuerdos...</span>
+                </div>
+              )}
+
               {/* Degradado superior sutil para legibilidad del HUD sobre cualquier foto */}
               <div
                 aria-hidden="true"
@@ -1389,7 +1413,7 @@ export function MonthlyYopeWall({
           className={`pointer-events-none absolute inset-x-3.5 z-40 flex items-start justify-between gap-2 transition-opacity ${
             isClosing
               ? 'opacity-0 duration-150'
-              : revealReady
+              : effectiveRevealReady
                 ? 'opacity-100 duration-300'
                 : 'opacity-0 duration-300'
           } ${
@@ -1639,7 +1663,7 @@ export function MonthlyYopeWall({
             className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all active:scale-95 disabled:opacity-70 cursor-pointer ${
               isClosing
                 ? 'opacity-0 translate-y-2 pointer-events-none duration-150'
-                : revealReady
+                : effectiveRevealReady
                   ? 'opacity-100 translate-y-0 duration-300'
                   : 'opacity-0 translate-y-2 pointer-events-none duration-300'
             } ${

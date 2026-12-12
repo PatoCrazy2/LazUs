@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MotionConfig } from 'framer-motion'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MonthlyCollageItem, MonthlyCollageLockInfo, WeeklyCollageItem } from '../../shared'
@@ -6,6 +7,7 @@ import {
   LazUsModeOverlayContent,
   MomentsGalleryView,
   MonthlyYopeWall,
+  computeMonthlyWallRevealDelays,
   computeMonthlyYopeSlots,
   computeMonthlyYopeWallSlots,
   extractFeaturedMusicHighlight,
@@ -604,5 +606,88 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(html).toContain('aria-label="Reintentar cargar foto 13 dic"')
     // Las tarjetas en error deben quedar habilitadas para que el usuario pueda tocar y reintentar
     expect(html).not.toMatch(/disabled=""[^>]*aria-label="Reintentar cargar foto/)
+  })
+
+  it('calcula delays crecientes foto por foto (tapiz abajo->arriba, siluetas arriba->abajo) y respeta reveal gate + reducedMotion', () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({
+      id: `stagger-${i}`,
+      mediaKey: `couples/c1/photo/stagger-${i}.webp`,
+      hasSilhouette: i >= 2,
+    }))
+
+    const placements = planMonthlyYopeComposition(items, { shuffleSeed: 0, modeOverrides: {} })
+    const delays = computeMonthlyWallRevealDelays(placements)
+
+    const backdrops = placements
+      .filter((p) => p.renderMode === 'full')
+      .sort((a, b) => b.slot.cyPct - a.slot.cyPct)
+    const foregrounds = placements
+      .filter((p) => p.renderMode !== 'full')
+      .sort((a, b) => a.slot.cyPct - b.slot.cyPct)
+
+    expect(backdrops.length).toBeGreaterThan(1)
+    expect(foregrounds.length).toBeGreaterThan(1)
+
+    // Tapiz: delays estrictamente crecientes de abajo hacia arriba (cyPct descendente), empezando en 0
+    expect(delays.get(backdrops[0]!.id)).toBe(0)
+    for (let i = 1; i < backdrops.length; i++) {
+      expect(delays.get(backdrops[i]!.id)!).toBeGreaterThan(delays.get(backdrops[i - 1]!.id)!)
+    }
+
+    const maxBackdropDelay = delays.get(backdrops[backdrops.length - 1]!.id)!
+
+    // Siluetas: arrancan después del último tapiz y crecen de arriba hacia abajo (cyPct ascendente)
+    expect(delays.get(foregrounds[0]!.id)!).toBeGreaterThan(maxBackdropDelay)
+    for (let i = 1; i < foregrounds.length; i++) {
+      expect(delays.get(foregrounds[i]!.id)!).toBeGreaterThan(delays.get(foregrounds[i - 1]!.id)!)
+    }
+
+    // Reveal gate interno arranca en false al montar (neutraliza AnimatePresence initial={false})
+    const queryClient = new QueryClient()
+    const wallPhotos = items.slice(0, 6).map((item, idx) => ({
+      id: item.id,
+      mediaKey: item.mediaKey,
+      dateLabel: `${idx + 1} dic`,
+    }))
+
+    const normalHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthKey="2026-12"
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={wallPhotos}
+          activitiesCount={3}
+          photosCount={6}
+          isUnlocked={true}
+          isFullScreen={true}
+          revealReady={true}
+        />
+      </QueryClientProvider>
+    )
+    expect(normalHtml).toContain('data-yope-reveal-ready="false"')
+    expect(normalHtml).toContain('data-cutout-delay="0.00"')
+
+    // Con prefers-reduced-motion activo, aparece inmediatamente (revealReady efectivo = true desde primer render)
+    const reducedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={wallPhotos}
+            activitiesCount={3}
+            photosCount={6}
+            isUnlocked={true}
+            isFullScreen={true}
+            revealReady={false}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+    expect(reducedHtml).toContain('data-yope-reveal-ready="true"')
   })
 })

@@ -698,3 +698,41 @@ export function computeMonthlyYopeWallSlots(photoCount: number): YopeWallSlot[] 
   const foreground = buildForegroundSlots(count - targetBackdrop, 0)
   return [...backdrop, ...foreground]
 }
+
+/**
+ * Calcula los delays escalonados de entrada foto por foto para el Mural Mensual:
+ * 1. Tapiz base (`renderMode === 'full'`) de abajo hacia arriba (`cyPct` descendente).
+ * 2. Siluetas frontales (`renderMode !== 'full'`) de arriba hacia abajo (`cyPct` ascendente).
+ */
+export function computeMonthlyWallRevealDelays(
+  placements: PlannedYopePlacement[]
+): Map<string, number> {
+  const map = new Map<string, number>()
+  const stepForIndex = (idx: number): number => {
+    if (idx === 0) return 0
+    if (idx === 1) return 0.22
+    if (idx === 2) return 0.42
+    if (idx === 3) return 0.6
+    return Number((0.6 + (idx - 3) * 0.13).toFixed(4))
+  }
+
+  const backdropsBottomUp = placements
+    .filter((p) => p.renderMode === 'full')
+    .sort((a, b) => b.slot.cyPct - a.slot.cyPct)
+  backdropsBottomUp.forEach((p, idx) => {
+    map.set(p.id, stepForIndex(idx))
+  })
+
+  const lastBackdropDelay =
+    backdropsBottomUp.length > 0 ? stepForIndex(backdropsBottomUp.length - 1) : -0.18
+  const fgStartOffset = lastBackdropDelay + 0.18
+
+  const foregroundsTopDown = placements
+    .filter((p) => p.renderMode !== 'full')
+    .sort((a, b) => a.slot.cyPct - b.slot.cyPct)
+  foregroundsTopDown.forEach((p, idx) => {
+    map.set(p.id, Number((fgStartOffset + stepForIndex(idx)).toFixed(4)))
+  })
+
+  return map
+}
