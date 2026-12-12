@@ -17,6 +17,7 @@ import {
 import type { AuthContextValue } from './features/auth/hooks/useAuth'
 import { LinkResolverPage } from './features/couple/components/LinkResolverPage'
 import { TapResolverPage } from './features/nfc'
+import { PrivacyPolicyPage, TermsOfServicePage } from './pages/LegalPages'
 
 export interface RouterContext {
   auth: AuthContextValue
@@ -120,6 +121,19 @@ const linkRoute = createRoute({
   component: LinkResolverPage,
 })
 
+// 4b. Public Legal Routes (/privacy, /terms) — accessible with or without session (required for OAuth / stores)
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/privacy',
+  component: PrivacyPolicyPage,
+})
+
+const termsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/terms',
+  component: TermsOfServicePage,
+})
+
 // 5. Instant NFC Bracelet Deep Link Route (/tap/:tagId) - Zero Web NFC API dependency
 export const tapRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -216,6 +230,8 @@ const routeTree = rootRoute.addChildren([
   ]),
   verifyEmailRoute,
   linkRoute,
+  privacyRoute,
+  termsRoute,
   tapRoute,
   authenticatedLayoutRoute.addChildren([authenticatedRoute, momentsRoute, usRoute]),
 ])
