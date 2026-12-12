@@ -4,7 +4,7 @@ import { getDb } from '../../server/db'
 import { dailyActivities } from '../../server/db/schema'
 import { computeLogicalDateParts } from '../../server/features/activities/activities.service'
 import { localDevMediaStore } from '../../server/features/media/r2.signer'
-import { UPLOAD_URL_TTL_SECONDS, VIEW_URL_TTL_SECONDS } from '../../shared'
+import { MAX_BATCH_VIEW_URLS, UPLOAD_URL_TTL_SECONDS, VIEW_URL_TTL_SECONDS } from '../../shared'
 import { getTestEnv, truncateAuthTables } from '../helpers/db'
 
 const env = getTestEnv()
@@ -459,5 +459,323 @@ describe('Feature Media - Hito 6 (R2 Direct Upload, Zero-Leak View & Weekly Coll
       env
     )
     expect(intruderRes.status).toBe(403)
+  })
+
+  it('5. LocalDevMediaSigner usa el origen de cada petición (PC vs túnel móvil) y persiste vía binding R2 local', async () => {
+    const { userA, userB } = await createPairedCouple('dev-origins')
+
+    // Fake R2Bucket persistente que simula el binding MEDIA_BUCKET de Wrangler en disco
+    const backingDisk = new Map<string, { bytes: Uint8Array; contentType: string }>()
+    const fakeMediaBucket = {
+      async put(key: string, value: ArrayBuffer | ArrayBufferView | string, opts?: { httpMetadata?: { contentType?: string } }) {
+        const bytes =
+          typeof value === 'string'
+            ? new TextEncoder().encode(value)
+            : value instanceof ArrayBuffer
+              ? new Uint8Array(value)
+              : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+        backingDisk.set(key, {
+          bytes,
+          contentType: opts?.httpMetadata?.contentType || 'application/octet-stream',
+        })
+        return null
+      },
+      async get(key: string) {
+        const entry = backingDisk.get(key)
+        if (!entry) return null
+        return {
+          body: new Uint8Array(entry.bytes),
+          httpMetadata: { contentType: entry.contentType },
+        }
+      },
+    }
+
+    const envWithBucket = {
+      ...env,
+      APP_BASE_URL: 'http://localhost:5173',
+      MEDIA_BUCKET: fakeMediaBucket as unknown as R2Bucket,
+    }
+
+    // Usuario A sube desde PC (http://localhost:5173)
+    const uploadUrlRes = await app.request(
+      'http://localhost:5173/api/media/upload-url',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          kind: 'photo',
+          content_type: 'image/webp',
+          size_bytes: 24,
+        }),
+      },
+      envWithBucket
+    )
+    expect(uploadUrlRes.status).toBe(200)
+    const uploadData = (await uploadUrlRes.json()) as {
+      media_key: string
+      upload_url: string
+      headers: Record<string, string>
+    }
+    expect(new URL(uploadData.upload_url).origin).toBe('http://localhost:5173')
+
+    const parsedPut = new URL(uploadData.upload_url)
+    const putRes = await app.request(
+      `http://localhost:5173${parsedPut.pathname}${parsedPut.search}`,
+      {
+        method: 'PUT',
+        headers: uploadData.headers,
+        body: new TextEncoder().encode('persisted-in-r2-binding!'),
+      },
+      envWithBucket
+    )
+    expect(putRes.status).toBe(200)
+
+    // Simular reinicio de memoria en proceso: el mapa en RAM se vacía, pero MEDIA_BUCKET conserva el objeto
+    localDevMediaStore.clear()
+    expect(backingDisk.has(uploadData.media_key)).toBe(true)
+
+    // Usuario B consulta view-url desde túnel móvil (https://movil.ngrok-free.app)
+    const viewUrlRes = await app.request(
+      'http://localhost:5173/api/media/view-url',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: userB.cookie,
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-Host': 'movil.ngrok-free.app',
+        },
+        body: JSON.stringify({ media_key: uploadData.media_key }),
+      },
+      envWithBucket
+    )
+    expect(viewUrlRes.status).toBe(200)
+    const viewData = (await viewUrlRes.json()) as { view_url: string }
+    const parsedGet = new URL(viewData.view_url)
+    expect(parsedGet.origin).toBe('https://movil.ngrok-free.app')
+
+    // Usuario B descarga la foto desde su propio origen y recibe el binario desde MEDIA_BUCKET
+    const getRes = await app.request(
+      `https://movil.ngrok-free.app${parsedGet.pathname}${parsedGet.search}`,
+      { method: 'GET' },
+      envWithBucket
+    )
+    expect(getRes.status).toBe(200)
+    expect(getRes.headers.get('content-type')).toBe('image/webp')
+    expect(await getRes.text()).toBe('persisted-in-r2-binding!')
+  })
+
+  it('6. Firma por lotes POST /api/media/view-urls: Zero-Leak por clave, aislamiento entre parejas y tope de lote', async () => {
+    const couple1 = await createPairedCouple('batch-1')
+    const couple2 = await createPairedCouple('batch-2')
+    const db = getDb(env.DATABASE_URL)
+    const { logicalDate } = computeLogicalDateParts('America/Mexico_City')
+
+    const [act] = await db
+      .insert(dailyActivities)
+      .values({
+        coupleId: couple1.coupleId,
+        logicalDate,
+        prompt: 'Foto en lote',
+        category: 'memories',
+        tone: 'light',
+        occasion: 'daily',
+        responseType: 'photo_only',
+        status: 'pending',
+      })
+      .returning()
+
+    const upA = await requestUploadAndPut(
+      couple1.userA.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('batch-photo-a')
+    )
+    const upMural = await requestUploadAndPut(
+      couple1.userA.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('batch-mural-1')
+    )
+    const upOther = await requestUploadAndPut(
+      couple2.userA.cookie,
+      'photo',
+      'image/webp',
+      new TextEncoder().encode('batch-other-couple')
+    )
+
+    // Registrar mural photo de couple1 y submission pendiente de A
+    const muralRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple1.userA.cookie },
+        body: JSON.stringify({
+          media_key: upMural.media_key,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      env
+    )
+    expect(muralRes.status).toBe(201)
+
+    await app.request(
+      `/api/activities/${act!.id}/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple1.userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          activity_id: act!.id,
+          media_key: upA.media_key,
+        }),
+      },
+      env
+    )
+
+    // A puede firmar en lote su propia submission pendiente + foto del mural (con deduplicación)
+    const batchOwnRes = await app.request(
+      '/api/media/view-urls',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple1.userA.cookie },
+        body: JSON.stringify({
+          media_keys: [upA.media_key, upMural.media_key, upMural.media_key],
+        }),
+      },
+      env
+    )
+    expect(batchOwnRes.status).toBe(200)
+    const batchOwnData = (await batchOwnRes.json()) as {
+      items: Array<{ media_key: string; view_url: string; expires_in: number }>
+    }
+    expect(batchOwnData.items).toHaveLength(2)
+    expect(batchOwnData.items.map((i) => i.media_key)).toEqual([upA.media_key, upMural.media_key])
+
+    // ZERO-LEAK: B NO puede pedir un lote que incluya la foto pendiente de A -> 403 fail-closed
+    const batchLeakRes = await app.request(
+      '/api/media/view-urls',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple1.userB.cookie },
+        body: JSON.stringify({
+          media_keys: [upMural.media_key, upA.media_key],
+        }),
+      },
+      env
+    )
+    expect(batchLeakRes.status).toBe(403)
+
+    // AISLAMIENTO: incluir una clave de otra pareja rechaza todo el lote con 403
+    const batchCrossRes = await app.request(
+      '/api/media/view-urls',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple1.userA.cookie },
+        body: JSON.stringify({
+          media_keys: [upMural.media_key, upOther.media_key],
+        }),
+      },
+      env
+    )
+    expect(batchCrossRes.status).toBe(403)
+
+    // LÍMITE DE TAMAÑO: > MAX_BATCH_VIEW_URLS o vacío -> 400
+    const tooManyKeys = Array.from(
+      { length: MAX_BATCH_VIEW_URLS + 1 },
+      (_, idx) => `couples/${couple1.coupleId}/photo/k-${idx}.webp`
+    )
+    const oversizedRes = await app.request(
+      '/api/media/view-urls',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple1.userA.cookie },
+        body: JSON.stringify({ media_keys: tooManyKeys }),
+      },
+      env
+    )
+    expect(oversizedRes.status).toBe(400)
+
+    const emptyBatchRes = await app.request(
+      '/api/media/view-urls',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple1.userA.cookie },
+        body: JSON.stringify({ media_keys: [] }),
+      },
+      env
+    )
+    expect(emptyBatchRes.status).toBe(400)
+  })
+
+  it('7. Producción fail-closed: /api/media/dev-object responde 404 y /api/assets/segmentation/:file exige auth + caché inmutable', async () => {
+    const { userA } = await createPairedCouple('prod-sec')
+
+    const prodEnv = {
+      ...env,
+      ENVIRONMENT: 'production',
+    }
+
+    const devPutProd = await app.request(
+      '/api/media/dev-object?key=couples/c1/photo/a.webp&op=put&exp=9999999999&sig=deadbeef',
+      { method: 'PUT', body: new Uint8Array([1, 2, 3]) },
+      prodEnv
+    )
+    expect(devPutProd.status).toBe(404)
+
+    const devGetProd = await app.request(
+      '/api/media/dev-object?key=couples/c1/photo/a.webp&op=get&exp=9999999999&sig=deadbeef',
+      { method: 'GET' },
+      prodEnv
+    )
+    expect(devGetProd.status).toBe(404)
+
+    // Ruta de modelo de segmentación: sin sesión -> 401
+    const unauthSegRes = await app.request(
+      '/api/assets/segmentation/resources.json',
+      { method: 'GET' },
+      env
+    )
+    expect(unauthSegRes.status).toBe(401)
+
+    // Nombre inválido / path traversal -> 400
+    const badNameSegRes = await app.request(
+      '/api/assets/segmentation/..evil.json',
+      { method: 'GET', headers: { Cookie: userA.cookie } },
+      env
+    )
+    expect(badNameSegRes.status).toBe(400)
+
+    // Con sesión y binding MEDIA_BUCKET: sirve desde R2 privado con Cache-Control inmutable
+    const fakeSegBucket = {
+      async get(key: string) {
+        if (key !== 'assets/segmentation/resources.json') return null
+        return {
+          body: new TextEncoder().encode('{"ok":true}'),
+          httpMetadata: { contentType: 'application/json' },
+        }
+      },
+    }
+    const segEnv = {
+      ...env,
+      MEDIA_BUCKET: fakeSegBucket as unknown as R2Bucket,
+    }
+
+    const okSegRes = await app.request(
+      '/api/assets/segmentation/resources.json',
+      { method: 'GET', headers: { Cookie: userA.cookie } },
+      segEnv
+    )
+    expect(okSegRes.status).toBe(200)
+    expect(okSegRes.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
+    expect(okSegRes.headers.get('content-type')).toContain('application/json')
+    expect(await okSegRes.text()).toBe('{"ok":true}')
+
+    const missingSegRes = await app.request(
+      '/api/assets/segmentation/missing-chunk.bin',
+      { method: 'GET', headers: { Cookie: userA.cookie } },
+      segEnv
+    )
+    expect(missingSegRes.status).toBe(404)
   })
 })

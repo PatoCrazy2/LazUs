@@ -20,15 +20,20 @@ export interface AuthBurstAnchor {
   height: number
 }
 
+export type AuthBurstMode = 'button_morph' | 'center_check'
+
 export interface ActiveAuthBurst {
   id: number
   anchor: AuthBurstAnchor
+  mode?: AuthBurstMode
   shouldReduceMotion: boolean
   onPop: () => void
 }
 
 const SAFETY_TIMEOUT_MS = 6000
 const RECENT_POP_WINDOW_MS = 2500
+const PENDING_OAUTH_BURST_KEY = 'lazus:pending_oauth_burst_at'
+const PENDING_OAUTH_BURST_TTL_MS = 5 * 60 * 1000
 
 let isTransitioning = false
 let safetyTimer: ReturnType<typeof setTimeout> | null = null
@@ -114,6 +119,7 @@ export const authTransitionStore = {
     activeBurst = {
       id,
       anchor: params.anchor,
+      mode: params.mode,
       shouldReduceMotion: params.shouldReduceMotion,
       onPop: params.onPop,
     }
@@ -158,6 +164,42 @@ export const authTransitionStore = {
     return age >= 0 && age <= RECENT_POP_WINDOW_MS
   },
 
+  markPendingOAuthBurst(): void {
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.setItem(PENDING_OAUTH_BURST_KEY, String(Date.now()))
+      }
+    } catch {
+      // Ignorar si sessionStorage no está disponible (modo privado estricto)
+    }
+  },
+
+  hasPendingOAuthBurst(): boolean {
+    try {
+      if (typeof window === 'undefined' || !window.sessionStorage) return false
+      const raw = window.sessionStorage.getItem(PENDING_OAUTH_BURST_KEY)
+      if (!raw) return false
+      const ts = Number(raw)
+      if (!Number.isFinite(ts) || Date.now() - ts > PENDING_OAUTH_BURST_TTL_MS) {
+        window.sessionStorage.removeItem(PENDING_OAUTH_BURST_KEY)
+        return false
+      }
+      return true
+    } catch {
+      return false
+    }
+  },
+
+  clearPendingOAuthBurst(): void {
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.removeItem(PENDING_OAUTH_BURST_KEY)
+      }
+    } catch {
+      // Ignorar si sessionStorage no está disponible
+    }
+  },
+
   /** Test helper to clear burst overlay and pop timestamp deterministically. */
   resetBurst(): void {
     if (burstSafetyTimer) {
@@ -167,6 +209,7 @@ export const authTransitionStore = {
     activeBurst = null
     activeBurstPopped = false
     lastPopTimestamp = null
+    this.clearPendingOAuthBurst()
     emitBurst()
   },
 }

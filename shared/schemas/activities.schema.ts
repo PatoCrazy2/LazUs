@@ -29,6 +29,7 @@ export const ActivityResponseTypeSchema = z.enum([
   'photo_only',
   'both',
   'voice',
+  'drawing',
 ])
 export type ActivityResponseType = z.infer<typeof ActivityResponseTypeSchema>
 
@@ -73,6 +74,54 @@ export const MusicTrackSchema = z.object({
 })
 export type MusicTrack = z.infer<typeof MusicTrackSchema>
 
+export const DRAWING_MAX_STROKES = 120
+export const DRAWING_MAX_POINTS_PER_STROKE = 240
+export const DRAWING_MAX_TOTAL_POINTS = 4000
+
+export const DrawingPointSchema = z.union([
+  z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]),
+  z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)]),
+])
+export type DrawingPoint = z.infer<typeof DrawingPointSchema>
+
+export const DrawingStrokeSchema = z.object({
+  tool: z.enum(['pen', 'eraser']).default('pen'),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Color hexadecimal inválido (#RRGGBB)'),
+  size: z.number().min(0.006).max(0.08),
+  points: z.array(DrawingPointSchema).min(1).max(DRAWING_MAX_POINTS_PER_STROKE),
+})
+export type DrawingStroke = z.infer<typeof DrawingStrokeSchema>
+
+export const DrawingPayloadSchema = z
+  .object({
+    type: z.literal('drawing'),
+    aspect_ratio: z.number().min(0.5).max(2).default(1),
+    strokes: z.array(DrawingStrokeSchema).min(1).max(DRAWING_MAX_STROKES),
+  })
+  .superRefine((val, ctx) => {
+    let totalPoints = 0
+    let hasPenStroke = false
+    for (const stroke of val.strokes) {
+      if (stroke.tool === 'pen') hasPenStroke = true
+      totalPoints += stroke.points.length
+    }
+    if (!hasPenStroke) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'El dibujo debe incluir al menos un trazo visible',
+        path: ['strokes'],
+      })
+    }
+    if (totalPoints > DRAWING_MAX_TOTAL_POINTS) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `El dibujo excede el límite de ${DRAWING_MAX_TOTAL_POINTS} puntos`,
+        path: ['strokes'],
+      })
+    }
+  })
+export type DrawingPayload = z.infer<typeof DrawingPayloadSchema>
+
 export const SubmissionPayloadSchema = z.union([
   z.object({
     type: z.literal('choice'),
@@ -103,6 +152,7 @@ export const SubmissionPayloadSchema = z.union([
     height: z.number().int().positive().optional(),
     mime_type: z.string().min(1).max(100).optional(),
   }),
+  DrawingPayloadSchema,
 ])
 export type SubmissionPayload = z.infer<typeof SubmissionPayloadSchema>
 

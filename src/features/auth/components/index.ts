@@ -8,6 +8,7 @@ export {
   AUTH_MIN_SPLASH_MS,
   type AuthSubmitPhase,
 } from './AuthSubmitMorph'
+export { EditDisplayNameModal } from './EditDisplayNameModal'
 export { ForgotPasswordModal } from './ForgotPasswordModal'
 export { GoogleAuthButton } from './GoogleAuthButton'
 export { LoginForm } from './LoginForm'

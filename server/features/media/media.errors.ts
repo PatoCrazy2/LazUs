@@ -18,3 +18,10 @@ export class MediaValidationError extends Error {
     this.name = 'MediaValidationError'
   }
 }
+
+export class MediaRateLimitError extends Error {
+  constructor(message = 'Alcanzaron el límite diario de fotos espontáneas') {
+    super(message)
+    this.name = 'MediaRateLimitError'
+  }
+}

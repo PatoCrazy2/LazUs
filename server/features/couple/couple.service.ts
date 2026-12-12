@@ -1,11 +1,13 @@
 import type { DbClient } from '../../db'
-import type { 
-  ResolveIdentifierResponse, 
-  ClaimTagInput, 
-  PairCoupleInput, 
+import type {
+  ResolveIdentifierResponse,
+  ClaimTagInput,
+  PairCoupleInput,
   PairCoupleResponse,
   CreateInviteCodeResponse,
-  CurrentCoupleResponse
+  CurrentCoupleResponse,
+  UpdateAnniversaryInput,
+  UpdateAnniversaryResponse,
 } from '../../../shared'
 import { CoupleRepository } from './couple.repository'
 import { CoupleConflictError, IdempotencyConflictError } from './couple.errors'
@@ -235,8 +237,20 @@ export class CoupleService {
     }))
 
     if (!data) {
-      return { couple: null, partner: null, my_tags: formattedTags }
+      return {
+        couple: null,
+        partner: null,
+        my_tags: formattedTags,
+        stats: {
+          revealed_activities_count: 0,
+          memories_with_media_count: 0,
+          affections_sent_count: 0,
+          affections_received_count: 0,
+        },
+      }
     }
+
+    const stats = await this.repo.getCoupleRevealedStats(data.couple.id, userId)
 
     return {
       couple: {
@@ -251,6 +265,44 @@ export class CoupleService {
         avatar_url: data.partner.avatarUrl,
       } : null,
       my_tags: formattedTags,
+      stats,
+    }
+  }
+
+  async updateAnniversary(
+    userId: string,
+    input: UpdateAnniversaryInput
+  ): Promise<UpdateAnniversaryResponse> {
+    const membership = await this.repo.findUserMembership(userId)
+    if (!membership) {
+      const err = new Error('No perteneces a una pareja activa') as Error & { status?: number }
+      err.status = 404
+      throw err
+    }
+
+    let parsedDate: Date | null = null
+    if (input.anniversary_date !== null) {
+      parsedDate = new Date(`${input.anniversary_date}T12:00:00.000Z`)
+      // Tolerancia de +24h para evitar rechazos por zona horaria cuando el usuario elige "hoy"
+      const maxAllowedMs = Date.now() + 24 * 60 * 60 * 1000
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() > maxAllowedMs) {
+        const err = new Error('La fecha de aniversario no puede estar en el futuro') as Error & {
+          status?: number
+        }
+        err.status = 400
+        throw err
+      }
+    }
+
+    const updated = await this.repo.updateCoupleAnniversary(membership.coupleId, parsedDate)
+    if (!updated) {
+      const err = new Error('No se encontró la pareja') as Error & { status?: number }
+      err.status = 404
+      throw err
+    }
+
+    return {
+      anniversary_date: updated.anniversaryDate?.toISOString() || null,
     }
   }
 

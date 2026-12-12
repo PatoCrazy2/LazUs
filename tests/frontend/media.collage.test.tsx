@@ -1,10 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MotionConfig } from 'framer-motion'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MonthlyCollageItem, MonthlyCollageLockInfo, WeeklyCollageItem } from '../../shared'
 import {
+  LazUsModeOverlayContent,
   MomentsGalleryView,
   MonthlyYopeWall,
+  computeMonthlyWallRevealDelays,
   computeMonthlyYopeSlots,
   computeMonthlyYopeWallSlots,
   extractFeaturedMusicHighlight,
@@ -84,6 +87,7 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     )
     expect(emptyHtml).toContain('Nuestros Momentos')
     expect(emptyHtml).toContain('Tu álbum semanal te espera')
+    expect(emptyHtml).not.toContain('Periodo del álbum')
 
     const photoKey = 'couples/c1/photo/polaroid-1.webp'
     queryClient.setQueryData(
@@ -131,9 +135,32 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(liveHtml).toContain('4 recuerdos revelados')
     expect(liveHtml).toContain('SEMANA')
     expect(liveHtml).toContain('polaroid-1.webp')
-    expect(liveHtml).toContain('Toca las fotos para descargarlas en PNG con stickers')
+    expect(liveHtml).toContain('Descargar / Compartir PNG')
+    expect(liveHtml).not.toContain('Toca las fotos para descargarlas en PNG con stickers')
     expect(liveHtml).not.toContain('Prompt secreto que no debe mostrarse')
     expect(liveHtml).not.toContain('Texto que no debe aparecer en el álbum')
+
+    // Con más de 3 semanas: difiere el montaje de las antiguas bajo demanda
+    const fiveWeeks: WeeklyCollageItem[] = Array.from({ length: 5 }, (_, idx) => ({
+      ...weeklyCollage,
+      id: `11111111-1111-4111-8111-11111111111${idx}`,
+      week_start_date: `2026-11-0${idx + 1}`,
+      week_end_date: `2026-11-0${idx + 7}`,
+    }))
+    const paginatedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MomentsGalleryView
+          collages={fiveWeeks}
+          isLoading={false}
+          onExportWeekly={noop}
+          exportingId={null}
+          feedbackMessage={null}
+          errorMessage={null}
+        />
+      </QueryClientProvider>
+    )
+    expect(paginatedHtml.match(/Descargar \/ Compartir PNG/g)).toHaveLength(3)
+    expect(paginatedHtml).toContain('Ver semanas anteriores (2)')
   })
 
   it('calcula slots tipo Yope para 1 a 12 fotos y extrae música, fotos y categorías de stickers', () => {
@@ -142,7 +169,8 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(computeMonthlyYopeSlots(5)).toHaveLength(5)
     expect(computeMonthlyYopeSlots(9)).toHaveLength(9)
     expect(computeMonthlyYopeSlots(12)).toHaveLength(12)
-    expect(computeMonthlyYopeSlots(18)).toHaveLength(12)
+    expect(computeMonthlyYopeSlots(14)).toHaveLength(14)
+    expect(computeMonthlyYopeSlots(18)).toHaveLength(14)
 
     expect(formatMonthLabel('2026-12')).toContain('2026')
     const stamp = formatMonthStampParts('2026-12')
@@ -220,15 +248,17 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
           onExportWeekly={noop}
           monthlyCollages={[]}
           currentMonthLock={lockInfo}
-          initialPeriod="monthly"
+          mode="monthly"
           exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
         />
       </QueryClientProvider>
     )
-    expect(lockedHtml).toContain('Faltan 23 días para desbloquear tu póster final y descargarlo')
-    expect(lockedHtml).toContain('Día 6 de 31')
+    expect(lockedHtml).toContain('Mural LazUs')
+    expect(lockedHtml).not.toContain('Periodo del álbum')
+    expect(lockedHtml).toContain('0/2 fotos')
+    expect(lockedHtml).toContain('data-yope-hud="true"')
     expect(lockedHtml).toContain('data-yope-state="in-progress"')
     expect(lockedHtml).not.toContain('Descargar / Compartir PNG 9:16')
 
@@ -267,11 +297,12 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
       </QueryClientProvider>
     )
     expect(unlockedHtml).toContain('14 recuerdos · 8 fotos')
-    expect(unlockedHtml).toContain('2026')
+    expect(unlockedHtml).toContain('NOV 2026')
     expect(unlockedHtml).toContain('data-yope-state="unlocked"')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
+    expect(unlockedHtml).toContain('Compartir')
 
-    // Con mes actual bloqueado + mes pasado desbloqueado: muestra pills de ambos meses pero solo 1 mural a la vez
+    // Con mes actual bloqueado + mes pasado desbloqueado: usa dropdown único en HUD y 1 solo mural
     const combinedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MomentsGalleryView
@@ -289,33 +320,37 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
       </QueryClientProvider>
     )
     expect(combinedHtml).toContain('DIC 2026')
-    expect(combinedHtml).toContain('NOV 2026')
+    expect(combinedHtml).toContain('aria-haspopup="listbox"')
+    expect(combinedHtml).not.toContain('aria-label="Meses del mural"')
     expect(combinedHtml.match(/data-yope-wall="true"/g)).toHaveLength(1)
   })
 
-  it('renderiza MonthlyYopeWall en construcción desde el día 1 y desbloquea detalles finales al cierre del mes', () => {
+  it('renderiza MonthlyYopeWall en construcción con <2 fotos, desbloquea desde 2 fotos y muestra grilla 3 cols si supera 14', () => {
     const queryClient = new QueryClient()
     const noop = async () => undefined
 
-    const wallSlots = computeMonthlyYopeWallSlots(12)
-    expect(wallSlots).toHaveLength(12)
+    const wallSlots = computeMonthlyYopeWallSlots(14)
+    expect(wallSlots).toHaveLength(14)
     expect(wallSlots.every((s) => s.cxPct >= 0 && s.cxPct <= 100)).toBe(true)
 
-    const photos = [
+    const singlePhoto = [
       { id: 'p1', mediaKey: 'couples/c1/photo/yope-1.webp', dateLabel: '3 dic' },
+    ]
+    const photos = [
+      ...singlePhoto,
       { id: 'p2', mediaKey: 'couples/c1/photo/yope-2.webp', dateLabel: '6 dic' },
     ]
 
     const inProgressHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MonthlyYopeWall
+          monthKey="2026-12"
           monthTitle="Diciembre de 2026"
           stampTop="DIC"
           stampBottom="2026"
-          photos={photos}
-          categories={['memories', 'romance']}
-          activitiesCount={4}
-          photosCount={2}
+          photos={singlePhoto}
+          activitiesCount={1}
+          photosCount={1}
           isUnlocked={false}
           lockInfo={{
             month_key: '2026-12',
@@ -326,40 +361,108 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
             days_in_month: 31,
           }}
           onExportPng={noop}
+          onUploadPhoto={async () => undefined}
         />
       </QueryClientProvider>
     )
 
     expect(inProgressHtml).toContain('data-yope-state="in-progress"')
+    expect(inProgressHtml).toContain('data-yope-hud="true"')
     expect(inProgressHtml).toContain('data-cutout-tile="true"')
-    expect(inProgressHtml).toContain('Faltan 20 días para desbloquear tu póster final y descargarlo')
+    expect(inProgressHtml).toContain('touch-pan-y')
+    expect(inProgressHtml).toContain('aria-label="Capturar momento"')
+    expect(inProgressHtml).not.toContain('Arrastra las siluetas para moverlas')
+    expect(inProgressHtml).not.toContain('Editar mural')
+    expect(inProgressHtml).toContain('1/2 fotos')
     expect(inProgressHtml).not.toContain('Póster listo')
     expect(inProgressHtml).not.toContain('Descargar / Compartir PNG 9:16')
+    expect(inProgressHtml).not.toContain('data-mural-overflow-grid="true"')
 
+    // Con 2 fotos ya desbloquea Descargar / Compartir PNG 9:16 sin esperar a fin de mes
     const unlockedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MonthlyYopeWall
+          monthKey="2026-12"
           monthTitle="Diciembre de 2026"
           stampTop="DIC"
           stampBottom="2026"
           photos={photos}
-          categories={['memories', 'romance']}
-          activitiesCount={12}
+          activitiesCount={2}
           photosCount={2}
-          isUnlocked={true}
+          isUnlocked={false}
+          isFullScreen={true}
+          onCloseFullScreen={() => undefined}
           onExportPng={noop}
+          onUploadPhoto={async () => undefined}
         />
       </QueryClientProvider>
     )
 
     expect(unlockedHtml).toContain('data-yope-state="unlocked"')
+    expect(unlockedHtml).toContain('data-yope-fullscreen="true"')
     expect(unlockedHtml).toContain('data-cutout-tile="true"')
-    expect(unlockedHtml).toContain('Póster listo')
-    expect(unlockedHtml).toContain('DIC')
-    expect(unlockedHtml).toContain('2026')
+    expect(unlockedHtml).toContain('DIC 2026')
+    expect(unlockedHtml).toContain('aria-label="Capturar momento"')
+    expect(unlockedHtml).toContain('aria-label="Salir del modo LazUs"')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
-    expect(unlockedHtml).toContain('Reordenar')
-    expect(unlockedHtml).not.toContain('Faltan')
+    expect(unlockedHtml).toContain('Compartir')
+    expect(unlockedHtml).toContain('aria-label="Reordenar composición del mural"')
+    expect(unlockedHtml).not.toContain('1/2 fotos')
+    expect(unlockedHtml).not.toContain('Póster listo')
+
+    // Con 17 fotos (> 14): collage procesa solo 14 tiles y debajo aparece la grilla de 3 columnas con las 17 fotos
+    const manyPhotos = Array.from({ length: 17 }, (_, idx) => ({
+      id: `many-${idx + 1}`,
+      mediaKey: `couples/c1/photo/yope-${idx + 1}.webp`,
+      dateLabel: `${idx + 1} dic`,
+    }))
+    const overflowHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthKey="2026-12"
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={manyPhotos}
+          activitiesCount={6}
+          photosCount={17}
+          isUnlocked={true}
+          isFullScreen={true}
+          onCloseFullScreen={() => undefined}
+          onExportPng={noop}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(overflowHtml.match(/data-cutout-tile="true"/g)).toHaveLength(14)
+    expect(overflowHtml).toContain('data-mural-overflow-grid="true"')
+    expect(overflowHtml).toContain('grid-cols-3')
+    expect(overflowHtml).toContain('Todas las fotos del mes (17)')
+    expect(overflowHtml.match(/data-mural-grid-tile="true"/g)).toHaveLength(17)
+
+    const onboardingInProgressHtml = renderToStaticMarkup(
+      <LazUsModeOverlayContent
+        onClose={() => undefined}
+        hasOnboarded={false}
+        isUnlockedHint={false}
+        onCompleteOnboarding={() => undefined}
+      />
+    )
+    expect(onboardingInProgressHtml).toContain('data-lazus-mode="true"')
+    expect(onboardingInProgressHtml).toContain('data-lazus-onboarding="true"')
+    expect(onboardingInProgressHtml).toContain('Explora tu mes')
+    expect(onboardingInProgressHtml).toContain('Explorar mural')
+
+    const onboardingUnlockedHtml = renderToStaticMarkup(
+      <LazUsModeOverlayContent
+        onClose={() => undefined}
+        hasOnboarded={false}
+        isUnlockedHint={true}
+        onCompleteOnboarding={() => undefined}
+      />
+    )
+    expect(onboardingUnlockedHtml).toContain('Comparte tu mes')
+    expect(onboardingUnlockedHtml).toContain('Ver y compartir')
   })
 
   it('planMonthlyYopeComposition garantiza tapiz base 100%, Painter Algorithm anti-caras, anclaje de bordes y overrides', () => {
@@ -464,5 +567,156 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(priorityPlanned.find((p) => p.id === 'dense-top')?.layer).toBe('backdrop')
     expect(priorityPlanned.find((p) => p.id === 'three-edges')?.layer).toBe('backdrop')
     expect(priorityPlanned.find((p) => p.id === 'puppy')?.layer).toBe('foreground')
+  })
+
+  it('muestra estado de error interactivo con botón de reintento cuando falla la firma o descarga de fotos del mural', () => {
+    const queryClient = new QueryClient()
+    const failedPhotos = [
+      { id: 'err-1', mediaKey: 'couples/c1/photo/fail-1.webp', dateLabel: '10 dic' },
+      { id: 'err-2', mediaKey: 'couples/c1/photo/fail-2.webp', dateLabel: '11 dic' },
+      { id: 'err-3', mediaKey: 'couples/c1/photo/fail-3.webp', dateLabel: '12 dic' },
+      { id: 'err-4', mediaKey: 'couples/c1/photo/fail-4.webp', dateLabel: '13 dic' },
+    ]
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthKey="2026-12"
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={failedPhotos}
+          activitiesCount={2}
+          photosCount={4}
+          isUnlocked={true}
+          isFullScreen={true}
+          initialFailedMediaKeys={[
+            'couples/c1/photo/fail-1.webp',
+            'couples/c1/photo/fail-4.webp',
+          ]}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(html).toContain('data-cutout-mode="error"')
+    expect(html).toContain('data-mural-photo-error="true"')
+    expect(html).toContain('data-mural-photo-retry="true"')
+    expect(html).toContain('Reintentar')
+    expect(html).toContain('aria-label="Reintentar cargar foto 10 dic"')
+    expect(html).toContain('aria-label="Reintentar cargar foto 13 dic"')
+    // Las tarjetas en error deben quedar habilitadas para que el usuario pueda tocar y reintentar
+    expect(html).not.toMatch(/disabled=""[^>]*aria-label="Reintentar cargar foto/)
+  })
+
+  it('calcula delays crecientes foto por foto (tapiz abajo->arriba, siluetas arriba->abajo) y respeta reveal gate + reducedMotion', () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({
+      id: `stagger-${i}`,
+      mediaKey: `couples/c1/photo/stagger-${i}.webp`,
+      hasSilhouette: i >= 2,
+    }))
+
+    const placements = planMonthlyYopeComposition(items, { shuffleSeed: 0, modeOverrides: {} })
+    const delays = computeMonthlyWallRevealDelays(placements)
+
+    const backdrops = placements
+      .filter((p) => p.renderMode === 'full')
+      .sort((a, b) => b.slot.cyPct - a.slot.cyPct)
+    const foregrounds = placements
+      .filter((p) => p.renderMode !== 'full')
+      .sort((a, b) => a.slot.cyPct - b.slot.cyPct)
+
+    expect(backdrops.length).toBeGreaterThan(1)
+    expect(foregrounds.length).toBeGreaterThan(1)
+
+    // Tapiz: delays estrictamente crecientes de abajo hacia arriba (cyPct descendente), empezando en 0
+    expect(delays.get(backdrops[0]!.id)).toBe(0)
+    for (let i = 1; i < backdrops.length; i++) {
+      expect(delays.get(backdrops[i]!.id)!).toBeGreaterThan(delays.get(backdrops[i - 1]!.id)!)
+    }
+
+    const maxBackdropDelay = delays.get(backdrops[backdrops.length - 1]!.id)!
+
+    // Siluetas: arrancan después del último tapiz y crecen de arriba hacia abajo (cyPct ascendente)
+    expect(delays.get(foregrounds[0]!.id)!).toBeGreaterThan(maxBackdropDelay)
+    for (let i = 1; i < foregrounds.length; i++) {
+      expect(delays.get(foregrounds[i]!.id)!).toBeGreaterThan(delays.get(foregrounds[i - 1]!.id)!)
+    }
+
+    // Reveal gate interno arranca en false al montar (neutraliza AnimatePresence initial={false})
+    const queryClient = new QueryClient()
+    const wallPhotos = items.slice(0, 6).map((item, idx) => ({
+      id: item.id,
+      mediaKey: item.mediaKey,
+      dateLabel: `${idx + 1} dic`,
+    }))
+
+    const normalHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MonthlyYopeWall
+          monthKey="2026-12"
+          monthTitle="Diciembre de 2026"
+          stampTop="DIC"
+          stampBottom="2026"
+          photos={wallPhotos}
+          activitiesCount={3}
+          photosCount={6}
+          isUnlocked={true}
+          isFullScreen={true}
+          revealReady={true}
+        />
+      </QueryClientProvider>
+    )
+    expect(normalHtml).toContain('data-yope-reveal-ready="false"')
+    expect(normalHtml).toContain('data-cutout-delay="0.00"')
+
+    // Con prefers-reduced-motion activo, aparece inmediatamente (revealReady efectivo = true desde primer render)
+    const reducedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={wallPhotos}
+            activitiesCount={3}
+            photosCount={6}
+            isUnlocked={true}
+            isFullScreen={true}
+            revealReady={false}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+    expect(reducedHtml).toContain('data-yope-reveal-ready="true"')
+    // En fase de carga, cada slot muestra su placeholder visible (sin spinner único "Cargando recuerdos...")
+    expect(reducedHtml).toContain('data-cutout-placeholder="true"')
+    expect(reducedHtml).toContain('data-cutout-phase="loading"')
+    expect(reducedHtml).not.toContain('Cargando recuerdos...')
+
+    // En fase preview progresiva (foto original descargada antes de terminar ONNX), se pinta la imagen inmediatamente
+    const previewHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={wallPhotos}
+            activitiesCount={3}
+            photosCount={6}
+            isUnlocked={true}
+            isFullScreen={true}
+            initialPreviewMediaKeys={[wallPhotos[0]!.mediaKey, wallPhotos[4]!.mediaKey]}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+    expect(previewHtml).toContain('data-cutout-phase="preview"')
+    expect(previewHtml).toContain(`blob:preview-${wallPhotos[0]!.mediaKey}`)
+    expect(previewHtml).toContain(`blob:preview-${wallPhotos[4]!.mediaKey}`)
+    // Las fotos aún descargando conservan su placeholder en su slot
+    expect(previewHtml).toContain('data-cutout-placeholder="true"')
   })
 })

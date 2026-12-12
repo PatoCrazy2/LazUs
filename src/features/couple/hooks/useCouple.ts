@@ -44,6 +44,11 @@ export function useCouple() {
         // En caso de modo offline, intentar leer de Dexie
         const localCouple = await coupleStore.getCouple()
         if (localCouple) {
+          const revealedLocal = await db.activities.where('status').equals('revealed').toArray()
+          const memoriesWithMedia = revealedLocal.filter(
+            (a) => Boolean(a.myMediaKey || a.partnerMediaKey)
+          ).length
+
           return {
             couple: {
               id: localCouple.id,
@@ -59,6 +64,12 @@ export function useCouple() {
                 }
               : null,
             my_tags: [],
+            stats: {
+              revealed_activities_count: revealedLocal.length,
+              memories_with_media_count: memoriesWithMedia,
+              affections_sent_count: 0,
+              affections_received_count: 0,
+            },
           }
         }
         throw err
@@ -115,10 +126,33 @@ export function useCouple() {
     },
   })
 
+  // Mutación para actualizar fecha de aniversario
+  const updateAnniversaryMutation = useMutation({
+    mutationFn: async (anniversaryDate: string | null) => {
+      return await coupleApi.updateAnniversary({ anniversary_date: anniversaryDate })
+    },
+    onSuccess: async (data) => {
+      const localCouple = await coupleStore.getCouple()
+      if (localCouple) {
+        await coupleStore.saveCouple({
+          ...localCouple,
+          anniversaryDate: data.anniversary_date ?? undefined,
+        })
+      }
+      await queryClient.invalidateQueries({ queryKey: COUPLE_CURRENT_QUERY_KEY })
+    },
+  })
+
   return {
     couple: currentCoupleQuery.data?.couple,
     partner: currentCoupleQuery.data?.partner,
     myTags: currentCoupleQuery.data?.my_tags ?? [],
+    stats: currentCoupleQuery.data?.stats ?? {
+      revealed_activities_count: 0,
+      memories_with_media_count: 0,
+      affections_sent_count: 0,
+      affections_received_count: 0,
+    },
     isLoadingCouple: currentCoupleQuery.isLoading,
     currentCoupleQuery,
     claimTag: claimTagMutation.mutateAsync,
@@ -128,6 +162,9 @@ export function useCouple() {
     pairError: pairMutation.error,
     createInviteCode: createInviteCodeMutation.mutateAsync,
     isCreatingInviteCode: createInviteCodeMutation.isPending,
+    updateAnniversary: updateAnniversaryMutation.mutateAsync,
+    isUpdatingAnniversary: updateAnniversaryMutation.isPending,
+    updateAnniversaryError: updateAnniversaryMutation.error,
   }
 }
 

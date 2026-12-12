@@ -6,13 +6,15 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
 import {
   AppShellContext,
   FloatingBottomNav,
   PwaUpdateToast,
+  resolveTabDirection,
   type AppNavTab,
+  type TabDirection,
 } from './components/layout'
 import { LiquidSilkBackdropHost, LiquidSilkBackground } from './components/ui'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
@@ -78,9 +80,44 @@ export function AuthenticatedAppShell() {
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
   const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(Boolean(postpone))
-  const [enteredFromAuthBurst] = useState(() => authTransitionStore.consumeRecentBurstPop())
+  const [isHoldingForOAuthBurst, setIsHoldingForOAuthBurst] = useState(() =>
+    authTransitionStore.hasPendingOAuthBurst()
+  )
+  const [enteredFromAuthBurst, setEnteredFromAuthBurst] = useState(() =>
+    authTransitionStore.consumeRecentBurstPop()
+  )
   const [latchedOnboardingStep, setLatchedOnboardingStep] = useState(onboardingStep)
   const [latchedOpenRadar, setLatchedOpenRadar] = useState(Boolean(openRadar))
+  const oauthBurstStartedRef = useRef(false)
+
+  // Tras regresar del callback de Google OAuth, disparar la gota -> burbuja cromada (center_check)
+  // sobre el fondo seda continuo y revelar Onboarding / App exactamente en el frame T_POP.
+  useEffect(() => {
+    if (!isHoldingForOAuthBurst || oauthBurstStartedRef.current) return
+    oauthBurstStartedRef.current = true
+    authTransitionStore.clearPendingOAuthBurst()
+
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 390
+    const viewportH = typeof window !== 'undefined' ? window.innerHeight : 844
+    const shouldReduceMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
+
+    authTransitionStore.startBurst({
+      mode: 'center_check',
+      anchor: {
+        startCenterX: viewportW / 2,
+        startCenterY: viewportH / 2,
+        width: 84,
+        height: 84,
+      },
+      shouldReduceMotion,
+      onPop: () => {
+        setEnteredFromAuthBurst(true)
+        setIsHoldingForOAuthBurst(false)
+      },
+    })
+  }, [isHoldingForOAuthBurst])
 
   useEffect(() => {
     if (!onboardingStep && !openCode && !openRadar && !postpone) return
@@ -102,7 +139,7 @@ export function AuthenticatedAppShell() {
 
   return (
     <>
-      {!partner && isLoadingCouple && !hasPostponedOnboarding ? (
+      {isHoldingForOAuthBurst || (!partner && isLoadingCouple && !hasPostponedOnboarding) ? (
         <div className="relative z-10 min-h-[100dvh] w-full bg-transparent" aria-busy="true">
           <LiquidSilkBackground />
         </div>
@@ -155,6 +192,22 @@ function PairedAppShellContent({
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
   const [autoRevealLatched, setAutoRevealLatched] = useState(false)
   const activeTab = resolveActiveTab(pathname)
+  const [tabTransition, setTabTransition] = useState<{
+    tab: AppNavTab
+    direction: TabDirection
+    seq: number
+  }>({
+    tab: activeTab,
+    direction: 0,
+    seq: 0,
+  })
+  if (tabTransition.tab !== activeTab) {
+    setTabTransition({
+      tab: activeTab,
+      direction: resolveTabDirection(tabTransition.tab, activeTab),
+      seq: tabTransition.seq + 1,
+    })
+  }
   const [mountedTabs, setMountedTabs] = useState<{ moments: boolean; us: boolean }>({
     moments: activeTab === 'moments',
     us: activeTab === 'us',
@@ -192,9 +245,13 @@ function PairedAppShellContent({
     }
   }
 
+  const [isBottomNavHidden, setBottomNavHidden] = useState(false)
+
   const shellContextValue = useMemo(
     () => ({
       activeTab,
+      tabDirection: tabTransition.direction,
+      tabTransitionSeq: tabTransition.seq,
       openPushModal: () => setIsPushModalOpen(true),
       openPairingModal: () => setIsPairingModalOpen(true),
       sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => {
@@ -205,13 +262,23 @@ function PairedAppShellContent({
       },
       isSendingAffection,
       autoRevealLatched: autoRevealLatched || tapIntent === 'reveal',
+      setBottomNavHidden,
     }),
-    [activeTab, setIsPairingModalOpen, sendAffection, isSendingAffection, autoRevealLatched, tapIntent]
+    [
+      activeTab,
+      tabTransition.direction,
+      tabTransition.seq,
+      setIsPairingModalOpen,
+      sendAffection,
+      isSendingAffection,
+      autoRevealLatched,
+      tapIntent,
+    ]
   )
 
   return (
     <AppShellContext.Provider value={shellContextValue}>
-      <div className="relative z-10 min-h-[100dvh] w-full flex flex-col overflow-x-hidden bg-transparent text-[var(--brand-text)]">
+      <div className="relative z-10 min-h-[100dvh] w-full pt-safe flex flex-col overflow-x-hidden bg-transparent text-[var(--brand-text)]">
         <LiquidSilkBackground />
         <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
         <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
@@ -219,7 +286,7 @@ function PairedAppShellContent({
         {/* Top Banner if email is not yet verified */}
         <UnverifiedEmailBanner />
 
-        <main className="relative z-10 flex flex-col items-center px-5 pt-[calc(env(safe-area-inset-top,0px)+18px)] pb-[calc(7rem+env(safe-area-inset-bottom,0px))] max-w-md mx-auto w-full flex-1">
+        <main className="relative z-10 flex flex-col items-center px-5 pt-[18px] pb-[calc(7rem+env(safe-area-inset-bottom,0px))] max-w-md mx-auto w-full flex-1">
           <div className={activeTab === 'today' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
             <TodayPage />
           </div>
@@ -236,7 +303,11 @@ function PairedAppShellContent({
           <Outlet />
         </main>
 
-        <FloatingBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} />
+        <FloatingBottomNav
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          isHidden={isBottomNavHidden}
+        />
 
         {/* Pairing Settings Modal (se cierra automáticamente al vincularse en tiempo real) */}
         <PairingSettingsModal

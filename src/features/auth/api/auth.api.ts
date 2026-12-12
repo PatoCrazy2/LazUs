@@ -6,6 +6,7 @@ import type {
   ResendVerificationInput,
   ResetPasswordInput,
   SetPasswordInput,
+  UpdateProfileInput,
   VerifyEmailInput,
 } from '../../../../shared'
 
@@ -73,6 +74,13 @@ export const authApi = {
   async getMe(): Promise<{ user: AuthUserDto }> {
     return await request<{ user: AuthUserDto }>('/api/auth/me', {
       method: 'GET',
+    })
+  },
+
+  async updateProfile(input: UpdateProfileInput): Promise<{ user: AuthUserDto }> {
+    return await request<{ user: AuthUserDto }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
     })
   },
 

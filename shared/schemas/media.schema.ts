@@ -123,6 +123,24 @@ export const RequestViewUrlResponseSchema = z.object({
 
 export type RequestViewUrlResponse = z.infer<typeof RequestViewUrlResponseSchema>
 
+export const MAX_BATCH_VIEW_URLS = 24
+export const MAX_DAILY_MURAL_PHOTOS_PER_COUPLE = 20
+
+export const RequestBatchViewUrlsInputSchema = z.object({
+  media_keys: z
+    .array(z.string().min(1).max(512))
+    .min(1, 'Debes indicar al menos una clave')
+    .max(MAX_BATCH_VIEW_URLS, `Máximo ${MAX_BATCH_VIEW_URLS} claves por lote`),
+})
+
+export type RequestBatchViewUrlsInput = z.infer<typeof RequestBatchViewUrlsInputSchema>
+
+export const RequestBatchViewUrlsResponseSchema = z.object({
+  items: z.array(RequestViewUrlResponseSchema),
+})
+
+export type RequestBatchViewUrlsResponse = z.infer<typeof RequestBatchViewUrlsResponseSchema>
+
 // --- Collage Semanal y Mensual ("Nuestros Momentos" / "Álbum") ---
 
 export const WeeklyCollageStatusSchema = z.enum(['ready', 'rendered'])
@@ -188,17 +206,48 @@ export const SaveRenderedCollageResponseSchema = z.object({
 
 export type SaveRenderedCollageResponse = z.infer<typeof SaveRenderedCollageResponseSchema>
 
-// --- Collage Mensual (Yope-style, desbloqueo últimos 3 días del mes) ---
+// --- Collage Mensual (Yope-style, Mural vivo con retos + fotos espontáneas) ---
+
+export const MonthlyCollagePhotoSourceSchema = z.enum(['activity', 'mural'])
+export type MonthlyCollagePhotoSource = z.infer<typeof MonthlyCollagePhotoSourceSchema>
 
 export const MonthlyCollagePhotoSchema = z.object({
-  activity_id: z.string().uuid(),
+  id: z.string().uuid().optional(),
+  source: MonthlyCollagePhotoSourceSchema.optional(),
+  activity_id: z.string().uuid().nullable().optional(),
   logical_date: z.string(), // YYYY-MM-DD
-  category: ActivityCategorySchema,
+  category: ActivityCategorySchema.nullable().optional(),
   media_key: z.string().min(1),
   owner_name: z.string().optional(),
   caption: z.string().nullable().optional(),
+  created_at: z.string().optional(),
 })
 export type MonthlyCollagePhoto = z.infer<typeof MonthlyCollagePhotoSchema>
+
+export const CreateMuralPhotoInputSchema = z.object({
+  media_key: z.string().min(1).max(512),
+  caption: z.string().trim().max(240).nullable().optional(),
+  client_mutation_id: z.string().uuid(),
+})
+export type CreateMuralPhotoInput = z.infer<typeof CreateMuralPhotoInputSchema>
+
+export const MuralPhotoItemSchema = z.object({
+  id: z.string().uuid(),
+  couple_id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  media_key: z.string().min(1).max(512),
+  caption: z.string().nullable(),
+  logical_date: z.string(), // YYYY-MM-DD
+  month_key: z.string(), // YYYY-MM
+  created_at: z.string(),
+})
+export type MuralPhotoItem = z.infer<typeof MuralPhotoItemSchema>
+
+export const CreateMuralPhotoResponseSchema = z.object({
+  status: z.literal('success'),
+  photo: MuralPhotoItemSchema,
+})
+export type CreateMuralPhotoResponse = z.infer<typeof CreateMuralPhotoResponseSchema>
 
 export const MonthlyCollageCategoryStatSchema = z.object({
   category: ActivityCategorySchema,

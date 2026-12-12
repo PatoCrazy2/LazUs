@@ -1,5 +1,8 @@
-import { useRef, useState } from 'react'
+import { MotionConfigContext, useReducedMotion } from 'framer-motion'
+import { RotateCcw } from 'lucide-react'
+import { useContext, useMemo, useRef, useState } from 'react'
 import type { ActivityResponseType, SubmissionItem } from '../../../../shared'
+import { computeAdaptiveReplayDurationMs, computeDrawingMetrics } from '../utils/drawing-engine'
 import { SubmissionPreview } from './SubmissionPreview'
 
 interface RevealedSubmissionsPairProps {
@@ -9,6 +12,7 @@ interface RevealedSubmissionsPairProps {
   partnerName: string
   accentColor?: string
   gapClassName?: string
+  autoReplayDrawing?: boolean
 }
 
 function hasPhotoMedia(sub: SubmissionItem | null | undefined): boolean {
@@ -24,17 +28,90 @@ export function RevealedSubmissionsPair({
   partnerName,
   accentColor = 'var(--brand-magenta)',
   gapClassName = 'gap-2.5',
+  autoReplayDrawing = false,
 }: RevealedSubmissionsPairProps) {
+  const motionConfig = useContext(MotionConfigContext)
+  const osReduceMotion = Boolean(useReducedMotion())
+  const shouldReduceMotion =
+    motionConfig.reducedMotion === 'always'
+      ? true
+      : motionConfig.reducedMotion === 'never'
+        ? false
+        : osReduceMotion
+
+  const [sharedReplaySeq, setSharedReplaySeq] = useState(0)
+
+  const isDrawingPair =
+    responseType === 'drawing' ||
+    mySubmission?.payload?.type === 'drawing' ||
+    partnerSubmission?.payload?.type === 'drawing'
+
+  // Sincronizar ambos dibujos a la duración adaptativa del dibujo más complejo
+  const syncedDrawingDurationMs = useMemo(() => {
+    if (!isDrawingPair) return undefined
+    const durations: number[] = []
+    if (partnerSubmission?.payload?.type === 'drawing') {
+      const s = partnerSubmission.payload.strokes
+      durations.push(computeAdaptiveReplayDurationMs(computeDrawingMetrics(s), s.length))
+    }
+    if (mySubmission?.payload?.type === 'drawing') {
+      const s = mySubmission.payload.strokes
+      durations.push(computeAdaptiveReplayDurationMs(computeDrawingMetrics(s), s.length))
+    }
+    return durations.length > 0 ? Math.max(...durations) : undefined
+  }, [isDrawingPair, mySubmission, partnerSubmission])
+
   const shouldUseSlide =
-    responseType === 'photo_only' ||
-    responseType === 'both' ||
-    hasPhotoMedia(mySubmission) ||
-    hasPhotoMedia(partnerSubmission)
+    !isDrawingPair &&
+    (responseType === 'photo_only' ||
+      responseType === 'both' ||
+      hasPhotoMedia(mySubmission) ||
+      hasPhotoMedia(partnerSubmission))
 
   // Slide 0 = pareja (prioritario al revelar), Slide 1 = Tú
   const [activeIndex, setActiveIndex] = useState<0 | 1>(0)
   const touchStartX = useRef<number | null>(null)
   const touchStartY = useRef<number | null>(null)
+
+  if (isDrawingPair) {
+    return (
+      <div className="space-y-2.5">
+        {!shouldReduceMotion && (
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() => setSharedReplaySeq((n) => n + 1)}
+              className="glass-chip inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-ui-soft font-medium text-[var(--brand-text-muted)] hover:text-[var(--brand-text)] cursor-pointer active:scale-95 transition-all"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Ver proceso</span>
+            </button>
+          </div>
+        )}
+
+        <div className={`grid grid-cols-2 ${gapClassName}`}>
+          <SubmissionPreview
+            label={partnerName}
+            submission={partnerSubmission}
+            accentColor={accentColor}
+            autoReplayDrawing={autoReplayDrawing}
+            drawingReplayTrigger={sharedReplaySeq}
+            drawingReplayDurationMs={syncedDrawingDurationMs}
+            showDrawingReplayButton={false}
+          />
+          <SubmissionPreview
+            label="Tú"
+            submission={mySubmission}
+            accentColor={accentColor}
+            autoReplayDrawing={autoReplayDrawing}
+            drawingReplayTrigger={sharedReplaySeq}
+            drawingReplayDurationMs={syncedDrawingDurationMs}
+            showDrawingReplayButton={false}
+          />
+        </div>
+      </div>
+    )
+  }
 
   if (!shouldUseSlide) {
     return (

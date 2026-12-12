@@ -9,6 +9,8 @@ import { RevealedSubmissionsPair } from './RevealedSubmissionsPair'
 export interface MemoryDetailCardProps {
   day: ActivityCalendarDay
   partnerName: string
+  currentPosition?: number
+  totalInMonth?: number
   hasPrev: boolean
   hasNext: boolean
   onPrev: () => void
@@ -19,6 +21,8 @@ export interface MemoryDetailCardProps {
 export function MemoryDetailCard({
   day,
   partnerName,
+  currentPosition,
+  totalInMonth,
   hasPrev,
   hasNext,
   onPrev,
@@ -95,6 +99,12 @@ export function MemoryDetailCard({
             <ChevronLeft className="w-3.5 h-3.5" />
             <span>Anterior</span>
           </button>
+
+          {currentPosition !== undefined && totalInMonth !== undefined && (
+            <span className="text-[11px] font-ui-soft font-semibold text-[var(--brand-text-muted)]/80 tabular-nums">
+              {currentPosition} / {totalInMonth}
+            </span>
+          )}
 
           <button
             type="button"

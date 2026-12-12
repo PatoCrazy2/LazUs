@@ -1,19 +1,28 @@
 import { CloudUpload } from 'lucide-react'
 import type { SubmissionItem } from '../../../../shared'
 import { GlassPanel } from '../../../components/ui'
-import { PrivateMediaImage, PrivateVoicePlayer } from '../../media'
+import { PrivateMediaImage, PrivateVoicePlayer } from '../../media/primitives'
+import { DrawingReplayViewer } from './DrawingReplayViewer'
 import { MusicPlayerCard } from './MusicPlayerCard'
 
 interface SubmissionPreviewProps {
   label: string
   submission: SubmissionItem | null | undefined
   accentColor?: string
+  autoReplayDrawing?: boolean
+  drawingReplayTrigger?: number
+  drawingReplayDurationMs?: number
+  showDrawingReplayButton?: boolean
 }
 
 export function SubmissionPreview({
   label,
   submission,
   accentColor = 'var(--brand-magenta)',
+  autoReplayDrawing = false,
+  drawingReplayTrigger,
+  drawingReplayDurationMs,
+  showDrawingReplayButton = true,
 }: SubmissionPreviewProps) {
   if (!submission) {
     return (
@@ -106,6 +115,17 @@ export function SubmissionPreview({
       )}
 
       {payload?.type === 'music' && <MusicPlayerCard track={payload.track} compact />}
+
+      {payload?.type === 'drawing' && (
+        <DrawingReplayViewer
+          payload={payload}
+          label={label}
+          autoReplay={autoReplayDrawing}
+          replayTrigger={drawingReplayTrigger}
+          durationMsOverride={drawingReplayDurationMs}
+          showReplayButton={showDrawingReplayButton}
+        />
+      )}
     </GlassPanel>
   )
 }

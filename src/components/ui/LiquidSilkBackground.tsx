@@ -17,12 +17,29 @@ import {
   createMutableSilkColors,
   silkThemeStore,
   stepSilkColors,
+  type SilkThemePalette,
 } from '../../lib/silkThemeStore'
 
 export interface LiquidSilkBackgroundProps {
   pulseActive?: boolean
   /** Renders its own WebGL silk layer inside the current stacking context (e.g. z-50 fullscreen overlay over opaque pages). */
   standalone?: boolean
+}
+
+const OBSIDIAN_SILK_PALETTE: SilkThemePalette = {
+  id: 'titanium',
+  label: 'Obsidiana',
+  c0: [0.02, 0.022, 0.032],
+  c1: [0.065, 0.07, 0.092],
+  c2: [0.145, 0.152, 0.19],
+  c3: [0.255, 0.265, 0.315],
+  brandPink: '#3e4250',
+  brandMagenta: '#242732',
+  brandBlush: '#13151e',
+  themeColor: '#07080D',
+  swatchGradient: 'linear-gradient(145deg, #0D0E14 0%, #07080D 52%, #13151E 100%)',
+  fallbackBackground:
+    'radial-gradient(75% 60% at 22% 24%, rgba(76, 80, 96, 0.42) 0%, rgba(28, 30, 38, 0.72) 48%, rgba(7, 8, 13, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(62, 66, 82, 0.36) 0%, rgba(20, 22, 30, 0.65) 52%, rgba(7, 8, 13, 0) 100%), linear-gradient(145deg, #0D0E14 0%, #07080D 52%, #13151E 100%)',
 }
 
 export interface LiquidSilkBackdropHostProps {
@@ -50,6 +67,8 @@ const FRAGMENT_SHADER_SOURCE = `
   uniform float u_time;
   uniform vec2 u_resolution;
   uniform float u_intensity;
+  uniform vec2 u_obsidian_origin;
+  uniform float u_obsidian_progress;
 
   varying vec2 v_uv;
 
@@ -59,6 +78,35 @@ const FRAGMENT_SHADER_SOURCE = `
     // Top-down screen UV matching CSS & LiquidCrystalCard coordinate space
     vec2 screenUv = vec2(v_uv.x, 1.0 - v_uv.y);
     vec3 color = sampleAmbientLiquidSilk(screenUv, u_resolution, u_time, u_intensity);
+
+    if (u_obsidian_progress > 0.001) {
+      float minDim = max(min(u_resolution.x, u_resolution.y), 1.0);
+      vec2 aspect = u_resolution / minDim;
+      vec2 delta = (screenUv - u_obsidian_origin) * aspect;
+      float dist = length(delta);
+      float angle = atan(delta.y, delta.x);
+
+      // Deforma el frente del líquido negro con las mismas ondas fluidas de la seda (forma orgánica irregular)
+      vec2 pos = screenUvToSilkPos(screenUv, u_resolution);
+      float h = evalAmbientSilkDrape(pos, u_time, u_intensity);
+      float warp =
+        (h - 0.5) * 0.44 +
+        sin(angle * 3.0 + u_time * 0.85) * 0.075 +
+        cos(angle * 5.0 - u_time * 0.65) * 0.042;
+
+      float front = u_obsidian_progress * 2.35 - 0.18;
+      float mask = 1.0 - smoothstep(front - 0.16, front + 0.05, dist + warp);
+
+      // Conserva 100% los pliegues, profundidad y reflejos especulares en tonos seda negra obsidiana
+      float lum = dot(color, vec3(0.299, 0.587, 0.114));
+      float sheen = pow(clamp((lum - 0.56) / 0.44, 0.0, 1.0), 1.55);
+      vec3 obsBase = mix(vec3(0.018, 0.020, 0.028), vec3(0.068, 0.072, 0.094), smoothstep(0.12, 0.52, h));
+      obsBase = mix(obsBase, vec3(0.155, 0.162, 0.200), smoothstep(0.48, 0.86, h));
+      vec3 obsidianCol = mix(obsBase, vec3(0.36, 0.375, 0.43), sheen * 0.65);
+
+      color = mix(color, obsidianCol, mask);
+    }
+
     gl_FragColor = vec4(color, 1.0);
   }
 `
@@ -78,6 +126,9 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
   isMounted: false,
   pulseActive: false,
+  obsidianActive: false,
+  obsidianOrigin: null,
+  obsidianInstant: false,
 }
 
 /**
@@ -86,7 +137,7 @@ const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
  * for `pulseActive` so toggling pulse intensity never tears down the WebGL context.
  */
 const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkCanvasLayer({ pulseActive = false }) {
+  function LiquidSilkCanvasLayer({ pulseActive = false, standalone = false }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
     const pulseRef = useRef(pulseActive)
     const [isWebGLReady, setIsWebGLReady] = useState(false)
@@ -95,7 +146,14 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       silkThemeStore.getThemeId,
       () => 'rose' as const
     )
-    const activePalette = silkThemeStore.getPalette()
+    const backdropSnap = useSyncExternalStore(
+      liquidSilkBackdropStore.subscribe,
+      liquidSilkBackdropStore.getSnapshot,
+      () => SERVER_SNAPSHOT
+    )
+    const activePalette = backdropSnap.obsidianActive
+      ? OBSIDIAN_SILK_PALETTE
+      : silkThemeStore.getPalette()
     void themeId
 
     useEffect(() => {
@@ -162,12 +220,18 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       const uTime = gl.getUniformLocation(program, 'u_time')
       const uResolution = gl.getUniformLocation(program, 'u_resolution')
       const uIntensity = gl.getUniformLocation(program, 'u_intensity')
+      const uObsidianOrigin = gl.getUniformLocation(program, 'u_obsidian_origin')
+      const uObsidianProgress = gl.getUniformLocation(program, 'u_obsidian_progress')
       const uSilkC0 = gl.getUniformLocation(program, 'u_silk_c0')
       const uSilkC1 = gl.getUniformLocation(program, 'u_silk_c1')
       const uSilkC2 = gl.getUniformLocation(program, 'u_silk_c2')
       const uSilkC3 = gl.getUniformLocation(program, 'u_silk_c3')
 
       const silkColors = createMutableSilkColors(silkThemeStore.getPalette())
+
+      const initialSnap = liquidSilkBackdropStore.getSnapshot()
+      let obsidianLinear = initialSnap.obsidianActive ? 1.0 : 0.0
+      let prevNow = performance.now()
 
       let rafId = 0
       let isDisposed = false
@@ -189,10 +253,38 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
 
       const renderFrame = (now: number) => {
         if (isDisposed || isPaused) return
+        const dtSec = Math.min(Math.max((now - prevNow) * 0.001, 0), 0.05)
+        prevNow = now
         const elapsed = (now - SILK_EPOCH_MS) * 0.001
+        const snap = liquidSilkBackdropStore.getSnapshot()
+
+        if (snap.obsidianInstant) {
+          obsidianLinear = snap.obsidianActive ? 1.0 : 0.0
+        } else if (snap.obsidianActive) {
+          obsidianLinear = Math.min(1.0, obsidianLinear + dtSec / 0.62)
+        } else {
+          obsidianLinear = Math.max(0.0, obsidianLinear - dtSec / 0.5)
+        }
+
+        // Ease-out suave al expandir líquido negro; ease-in acelerado al succionarlo
+        const easedObsidian = snap.obsidianActive
+          ? 1.0 - Math.pow(1.0 - obsidianLinear, 2.4)
+          : Math.pow(obsidianLinear, 1.85)
+
+        const originXUv =
+          snap.obsidianOrigin && window.innerWidth > 0
+            ? snap.obsidianOrigin.x / window.innerWidth
+            : 0.86
+        const originYUv =
+          snap.obsidianOrigin && window.innerHeight > 0
+            ? snap.obsidianOrigin.y / window.innerHeight
+            : 0.08
+
         stepSilkColors(silkColors, silkThemeStore.getPalette(), 0.1)
         gl.uniform1f(uTime, elapsed)
         gl.uniform1f(uIntensity, pulseRef.current ? 1.2 : 1.0)
+        gl.uniform2f(uObsidianOrigin, originXUv, originYUv)
+        gl.uniform1f(uObsidianProgress, easedObsidian)
         gl.uniform3f(uSilkC0, silkColors[0], silkColors[1], silkColors[2])
         gl.uniform3f(uSilkC1, silkColors[3], silkColors[4], silkColors[5])
         gl.uniform3f(uSilkC2, silkColors[6], silkColors[7], silkColors[8])
@@ -239,7 +331,9 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         style={{
           background: activePalette.fallbackBackground,
         }}
-        className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500"
+        className={`${
+          standalone ? 'absolute' : 'fixed'
+        } inset-0 pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500`}
       >
         {/* Real-time 100% procedural GPU liquid silk wave shader */}
         <canvas
@@ -293,6 +387,6 @@ export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
       return null
     }
 
-    return <LiquidSilkCanvasLayer pulseActive={pulseActive} />
+    return <LiquidSilkCanvasLayer pulseActive={pulseActive} standalone={standalone} />
   }
 )

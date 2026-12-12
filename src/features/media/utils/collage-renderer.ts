@@ -28,6 +28,7 @@ import {
   type CollageTheme,
 } from './collage-stickers'
 import {
+  MAX_MONTHLY_COLLAGE_PHOTOS,
   computeMonthlyYopeWallSlots,
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,
@@ -490,9 +491,41 @@ export async function renderWeeklyCollageCanvas(
 }
 
 /**
- * Renderiza el PNG 9:16 (1080×1920) del Mural Mensual tipo Yope (sin Polaroids):
- * Siluetas recortadas con contorno blanco die-cut encimadas edge-to-edge sobre la paleta activa
- * de `silkThemeStore` + sello del mes, corazón cromado y stickers die-cut de categorías.
+ * Dibuja el fondo Seda Obsidiana (negro profundo con resplandor tenue del tema activo)
+ * para el póster 9:16 del Modo LazUs.
+ */
+function drawObsidianSilkBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  palette: CollagePalette
+): void {
+  ctx.fillStyle = '#07080D'
+  ctx.fillRect(0, 0, width, height)
+
+  const glowTop = ctx.createRadialGradient(width * 0.18, height * 0.12, 0, width * 0.18, height * 0.12, width * 0.85)
+  glowTop.addColorStop(0, `${palette.silk.brandMagenta}2A`)
+  glowTop.addColorStop(1, 'rgba(7, 8, 13, 0)')
+  ctx.fillStyle = glowTop
+  ctx.fillRect(0, 0, width, height)
+
+  const glowBottom = ctx.createRadialGradient(width * 0.86, height * 0.84, 0, width * 0.86, height * 0.84, width * 0.8)
+  glowBottom.addColorStop(0, `${palette.silk.brandPink}22`)
+  glowBottom.addColorStop(1, 'rgba(7, 8, 13, 0)')
+  ctx.fillStyle = glowBottom
+  ctx.fillRect(0, 0, width, height)
+
+  const silkFold = ctx.createLinearGradient(0, 0, width, height)
+  silkFold.addColorStop(0, 'rgba(255, 255, 255, 0.04)')
+  silkFold.addColorStop(0.45, 'rgba(255, 255, 255, 0)')
+  silkFold.addColorStop(1, 'rgba(255, 255, 255, 0.025)')
+  ctx.fillStyle = silkFold
+  ctx.fillRect(0, 0, width, height)
+}
+
+/**
+ * Renderiza el PNG 9:16 (1080×1920) puro del Mural Mensual (Modo LazUs):
+ * únicamente las fotos y siluetas acomodadas sobre Seda Obsidiana, sin fechas ni textos.
  */
 export async function renderMonthlyCollageCanvas(
   collage: MonthlyCollageItem,
@@ -508,11 +541,11 @@ export async function renderMonthlyCollageCanvas(
     throw new Error('No se pudo inicializar Canvas 2D para generar el collage mensual')
   }
 
-  // 1. Fondo editorial Liquid Silk sincronizado con el tema activo
-  drawCollageBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
+  // 1. Fondo Seda Obsidiana sincronizado con el Modo LazUs
+  drawObsidianSilkBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
 
-  // 2. Resolver hasta 12 recortes + versiones completas desde Dexie / cola secuencial (1 foto a la vez)
-  const photoItems = collage.photos.slice(0, 12)
+  // 2. Resolver como máximo las 14 fotos más recientes desde Dexie / cola secuencial (protección de memoria iOS Safari)
+  const photoItems = collage.photos.slice(0, MAX_MONTHLY_COLLAGE_PHOTOS)
   const loadedEntries: Array<{
     id: string
     photo: MonthlyCollageItem['photos'][number]
@@ -552,10 +585,7 @@ export async function renderMonthlyCollageCanvas(
     }
   }
 
-  const categories = extractStickerCategories(collage.highlights, collage.top_categories, 5)
-
-  // 3. Mosaico Yope en 2 capas sincronizado 1:1 con la vista en vivo:
-  //    Capa base rectangular 100% cubierta + Siluetas frontales (Painter's Algorithm + anclaje de bordes)
+  // 3. Mosaico Yope a pantalla completa 9:16 tal cual lo acomodó el usuario (sin textos ni fechas)
   if (loadedEntries.length > 0) {
     const entryById = new Map(loadedEntries.map((e) => [e.id, e]))
     const placements = planMonthlyYopeComposition(
@@ -569,9 +599,9 @@ export async function renderMonthlyCollageCanvas(
       options.layoutPrefs
     )
 
-    const wallTopY = 235
-    const wallHeight = 1380
-    const wallBottomY = wallTopY + wallHeight
+    const wallTopY = 0
+    const wallHeight = COLLAGE_HEIGHT
+    const wallBottomY = COLLAGE_HEIGHT
 
     ctx.save()
     ctx.beginPath()
@@ -594,7 +624,7 @@ export async function renderMonthlyCollageCanvas(
         ctx.save()
         ctx.translate(cx, cy)
         ctx.rotate((slot.angleDeg * Math.PI) / 180)
-        ctx.shadowColor = 'rgba(15, 23, 42, 0.22)'
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'
         ctx.shadowBlur = 18
         ctx.shadowOffsetX = 0
         ctx.shadowOffsetY = 8
@@ -644,81 +674,7 @@ export async function renderMonthlyCollageCanvas(
     }
 
     ctx.restore()
-  } else {
-    drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 820, 150, -6, palette.isNight)
-    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 + 230, 620, 56, 14, palette.isNight)
-    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 - 230, 990, 44, -12, palette.isNight)
   }
-
-  // 4. Velo superior e inferior suave para mantener legibilidad sobre siluetas edge-to-edge
-  const topMist = ctx.createLinearGradient(0, 0, 0, 280)
-  topMist.addColorStop(0, palette.bgStart)
-  topMist.addColorStop(0.75, 'rgba(255, 255, 255, 0.72)')
-  topMist.addColorStop(1, 'rgba(255, 255, 255, 0)')
-  ctx.fillStyle = topMist
-  ctx.fillRect(0, 0, COLLAGE_WIDTH, 280)
-
-  const bottomMist = ctx.createLinearGradient(0, COLLAGE_HEIGHT - 340, 0, COLLAGE_HEIGHT)
-  bottomMist.addColorStop(0, 'rgba(255, 255, 255, 0)')
-  bottomMist.addColorStop(0.55, 'rgba(255, 255, 255, 0.76)')
-  bottomMist.addColorStop(1, palette.bgEnd)
-  ctx.fillStyle = bottomMist
-  ctx.fillRect(0, COLLAGE_HEIGHT - 340, COLLAGE_WIDTH, 340)
-
-  // 5. Cabecera del mes + sello postal die-cut
-  const padX = 76
-  ctx.fillStyle = palette.accent
-  ctx.font = '700 24px system-ui, -apple-system, sans-serif'
-  ctx.fillText('LAZUS · MURAL MENSUAL', padX, 114)
-
-  const monthTitle = formatMonthLabel(collage.month_key)
-  ctx.fillStyle = palette.primaryText
-  ctx.font = '800 62px system-ui, -apple-system, sans-serif'
-  drawWrappedText(ctx, monthTitle, padX, 184, 680, 68, 1)
-
-  const coupleSubtitle =
-    options.myName && options.partnerName
-      ? `${options.myName} & ${options.partnerName}`
-      : 'Nuestros recuerdos del mes'
-  ctx.fillStyle = palette.mutedText
-  ctx.font = '600 26px system-ui, -apple-system, sans-serif'
-  ctx.fillText(coupleSubtitle, padX, 232)
-
-  const stamp = formatMonthStampParts(collage.month_key)
-  drawDateStampSticker(
-    ctx,
-    COLLAGE_WIDTH - 178,
-    144,
-    stamp.monthShort,
-    stamp.year,
-    6.5,
-    false,
-    palette.accent,
-    palette.blushBg
-  )
-
-  // 6. Detalles finales: corazón cromado + destellos + stickers die-cut de categoría + conteo
-  drawChromeHeartSticker(ctx, 132, 1605, 72, -12, palette.isNight)
-  drawSparkleSticker(ctx, COLLAGE_WIDTH - 108, 286, 40, 16, palette.isNight)
-  drawCategoryIconRow(ctx, categories, 1615, 50, palette.isNight)
-
-  const statsLabel =
-    loadedEntries.length > 0
-      ? `♥ ${collage.activities_count} recuerdos · ${loadedEntries.length} fotos`
-      : `♥ ${collage.activities_count} recuerdos este mes`
-
-  drawDieCutPillSticker(ctx, {
-    cx: COLLAGE_WIDTH / 2,
-    cy: 1740,
-    text: statsLabel,
-    angleDeg: -1.5,
-    bgStart: palette.silk.brandMagenta,
-    bgEnd: palette.silk.brandPink,
-    fontSize: 25,
-    isNight: false,
-  })
-
-  drawFooter(ctx, `Mural privado · ${monthTitle}`, palette)
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((out) => resolve(out), 'image/png')

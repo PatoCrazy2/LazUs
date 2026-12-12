@@ -1,26 +1,54 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
 import {
+  CreateMuralPhotoInputSchema,
+  RequestBatchViewUrlsInputSchema,
   RequestUploadUrlInputSchema,
   RequestViewUrlInputSchema,
   SaveRenderedCollageInputSchema,
 } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
-import { MediaForbiddenError, MediaNotFoundError, MediaValidationError } from './media.errors'
+import {
+  createNotificationsService,
+  type VapidEnvBindings,
+} from '../notifications/notifications.service'
+import { createRealtimePublisher, dispatchRealtimeTask } from '../realtime/realtime.publisher'
+import {
+  MediaForbiddenError,
+  MediaNotFoundError,
+  MediaRateLimitError,
+  MediaValidationError,
+} from './media.errors'
 import { MediaService } from './media.service'
 import {
+  createMediaObjectInspector,
   createMediaSigner,
   localDevMediaStore,
   resolveLocalDevMediaSecret,
+  resolveRequestOrigin,
   verifyLocalDevSignature,
   type MediaSignerEnv,
 } from './r2.signer'
 
 function getMediaService(c: any): MediaService {
   const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
-  const signer = createMediaSigner(c.env as MediaSignerEnv)
-  return new MediaService(db, signer)
+  const requestOrigin = c.req ? resolveRequestOrigin(c.req) : undefined
+  const signer = createMediaSigner(c.env as MediaSignerEnv, { requestOrigin })
+  const inspector = createMediaObjectInspector(
+    c.env as MediaSignerEnv & { MEDIA_BUCKET?: R2Bucket }
+  )
+  const publisher = createRealtimePublisher(c.env?.COUPLE_ROOM)
+  const pushNotifier = createNotificationsService(db, c.env)
+  return new MediaService(
+    db,
+    signer,
+    () => new Date(),
+    publisher,
+    (task) => dispatchRealtimeTask(c, task),
+    pushNotifier,
+    inspector
+  )
 }
 
 function mapMediaError(c: any, error: unknown) {
@@ -29,6 +57,9 @@ function mapMediaError(c: any, error: unknown) {
   }
   if (error instanceof MediaNotFoundError) {
     return c.json({ error: error.message }, 404)
+  }
+  if (error instanceof MediaRateLimitError) {
+    return c.json({ error: error.message }, 429)
   }
   if (error instanceof MediaValidationError) {
     return c.json({ error: error.message }, 400)
@@ -47,9 +78,12 @@ function isDevOrTestEnvironment(env?: MediaSignerEnv): boolean {
 }
 
 export const mediaRouter = new Hono<{
-  Bindings: MediaSignerEnv & {
-    DATABASE_URL?: string
-  }
+  Bindings: MediaSignerEnv &
+    VapidEnvBindings & {
+      DATABASE_URL?: string
+      COUPLE_ROOM?: DurableObjectNamespace
+      MEDIA_BUCKET?: R2Bucket
+    }
   Variables: AuthContextVariables & { db: DbClient }
 }>()
 
@@ -84,6 +118,25 @@ mediaRouter.post(
 
     try {
       const result = await service.requestViewUrl(user.id, input.media_key)
+      return c.json(result, 200)
+    } catch (error) {
+      return mapMediaError(c, error)
+    }
+  }
+)
+
+// 2b. POST /api/media/view-urls — Firma por lotes (<= 24 claves) con verificación Zero-Leak por cada clave
+mediaRouter.post(
+  '/view-urls',
+  authMiddleware,
+  zValidator('json', RequestBatchViewUrlsInputSchema),
+  async (c) => {
+    const user = c.get('user')
+    const input = c.req.valid('json')
+    const service = getMediaService(c)
+
+    try {
+      const result = await service.requestBatchViewUrls(user.id, input.media_keys)
       return c.json(result, 200)
     } catch (error) {
       return mapMediaError(c, error)
@@ -157,6 +210,25 @@ mediaRouter.post(
   }
 )
 
+// 7. POST /api/media/mural-photos — Registra una foto espontánea ("Capturar momento") con idempotencia + Realtime + Push
+mediaRouter.post(
+  '/mural-photos',
+  authMiddleware,
+  zValidator('json', CreateMuralPhotoInputSchema),
+  async (c) => {
+    const user = c.get('user')
+    const input = c.req.valid('json')
+    const service = getMediaService(c)
+
+    try {
+      const result = await service.createMuralPhoto(user.id, input)
+      return c.json(result.body, result.statusCode)
+    } catch (error) {
+      return mapMediaError(c, error)
+    }
+  }
+)
+
 // 5. Fallback exclusivo de desarrollo/test cuando aún no hay credenciales R2 configuradas
 mediaRouter.put('/dev-object', async (c) => {
   if (!isDevOrTestEnvironment(c.env)) {
@@ -186,7 +258,15 @@ mediaRouter.put('/dev-object', async (c) => {
 
   const buffer = await c.req.arrayBuffer()
   const contentType = ct || c.req.header('content-type') || 'application/octet-stream'
-  localDevMediaStore.put(key, new Uint8Array(buffer), contentType)
+
+  if (c.env?.MEDIA_BUCKET) {
+    await c.env.MEDIA_BUCKET.put(key, buffer, {
+      httpMetadata: { contentType },
+    })
+  } else {
+    localDevMediaStore.put(key, new Uint8Array(buffer), contentType)
+  }
+
   return c.body(null, 200)
 })
 
@@ -212,6 +292,21 @@ mediaRouter.get('/dev-object', async (c) => {
 
   if (!valid) {
     return c.json({ error: 'Firma de lectura local inválida o expirada' }, 403)
+  }
+
+  if (c.env?.MEDIA_BUCKET) {
+    const r2Object = await c.env.MEDIA_BUCKET.get(key)
+    if (!r2Object) {
+      return c.json({ error: 'Objeto no encontrado en almacenamiento local' }, 404)
+    }
+
+    return new Response(r2Object.body, {
+      status: 200,
+      headers: {
+        'Content-Type': r2Object.httpMetadata?.contentType || 'application/octet-stream',
+        'Cache-Control': 'private, max-age=300',
+      },
+    })
   }
 
   const stored = localDevMediaStore.get(key)

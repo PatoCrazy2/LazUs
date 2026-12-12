@@ -1,13 +1,17 @@
 import { createContext, useContext } from 'react'
 import type { AppNavTab } from './FloatingBottomNav'
+import type { TabDirection } from './tabCascadeConfig'
 
 export interface AppShellContextValue {
   activeTab: AppNavTab
+  tabDirection?: TabDirection
+  tabTransitionSeq?: number
   openPushModal: () => void
   openPairingModal: () => void
   sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => void
   isSendingAffection: boolean
   autoRevealLatched: boolean
+  setBottomNavHidden: (hidden: boolean) => void
 }
 
 export const AppShellContext = createContext<AppShellContextValue | null>(null)

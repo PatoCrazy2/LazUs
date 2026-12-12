@@ -8,6 +8,7 @@ import {
   ResendVerificationInputSchema,
   ResetPasswordInputSchema,
   SetPasswordInputSchema,
+  UpdateProfileInputSchema,
   VerifyEmailInputSchema,
 } from '../../../shared'
 import { getDb } from '../../db'
@@ -57,7 +58,32 @@ function getAuthEnv(c: any): AuthServiceEnv {
     RESEND_API_KEY: c.env?.RESEND_API_KEY || process.env.RESEND_API_KEY,
     RESEND_FROM_EMAIL: c.env?.RESEND_FROM_EMAIL || process.env.RESEND_FROM_EMAIL,
     APP_BASE_URL: c.env?.APP_BASE_URL || process.env.APP_BASE_URL,
+    ENVIRONMENT: c.env?.ENVIRONMENT || process.env.ENVIRONMENT,
   }
+}
+
+function buildGoogleRedirectUri(c: any, env: AuthServiceEnv): string {
+  const baseUrl = env.APP_BASE_URL || c.req.url
+  return new URL('/api/auth/google/callback', baseUrl).toString()
+}
+
+function sanitizeReturnTo(path?: string | null): string | undefined {
+  if (!path || !path.startsWith('/') || path.startsWith('//')) {
+    return undefined
+  }
+  return path
+}
+
+function buildAppRedirectUrl(env: AuthServiceEnv, path: string): string {
+  if (env.APP_BASE_URL) {
+    return `${env.APP_BASE_URL.replace(/\/$/, '')}${path}`
+  }
+  return path
+}
+
+function prefersHtml(c: any): boolean {
+  const accept = c.req.header('accept') || ''
+  return accept.includes('text/html')
 }
 
 // 1. POST /api/auth/register
@@ -112,6 +138,21 @@ authRouter.post('/logout', authMiddleware, async (c) => {
 authRouter.get('/me', authMiddleware, async (c) => {
   const user = c.get('user')
   return c.json({ user }, 200)
+})
+
+// 4b. PATCH /api/auth/profile (Actualizar nombre visible)
+authRouter.patch('/profile', authMiddleware, zValidator('json', UpdateProfileInputSchema), async (c) => {
+  const input = c.req.valid('json')
+  const user = c.get('user')
+  const service = getAuthService(c)
+
+  try {
+    const updatedUser = await service.updateProfile(user.id, input)
+    return c.json({ user: updatedUser }, 200)
+  } catch (error: any) {
+    const status = error.status || 400
+    return c.json({ error: error.message }, status)
+  }
 })
 
 // 5. POST /api/auth/verify-email (Anti-Prefetch con Referrer-Policy: no-referrer)
@@ -197,13 +238,17 @@ authRouter.post('/set-password', authMiddleware, zValidator('json', SetPasswordI
 authRouter.get('/google', async (c) => {
   const service = getAuthService(c)
   const env = getAuthEnv(c)
-  const redirectUri = new URL('/api/auth/google/callback', c.req.url).toString()
-  const returnTo = c.req.query('redirect')
+  const redirectUri = buildGoogleRedirectUri(c, env)
+  const returnTo = sanitizeReturnTo(c.req.query('redirect'))
 
   try {
     const { authUrl } = await service.getGoogleAuthUrl(env, redirectUri, returnTo)
     return c.redirect(authUrl)
   } catch (error: any) {
+    if (prefersHtml(c)) {
+      const code = error.oauthCode || 'not_configured'
+      return c.redirect(buildAppRedirectUrl(env, `/login?oauth_error=${encodeURIComponent(code)}`))
+    }
     const status = error.status || 500
     return c.json({ error: error.message }, status)
   }
@@ -211,28 +256,40 @@ authRouter.get('/google', async (c) => {
 
 // 11. GET /api/auth/google/callback (Callback OAuth, squatting prevention y emisión de sesión)
 authRouter.get('/google/callback', async (c) => {
+  const env = getAuthEnv(c)
+  const oauthError = c.req.query('error')
+
+  if (oauthError) {
+    const mappedError = oauthError === 'access_denied' ? 'cancelled' : 'failed'
+    return c.redirect(buildAppRedirectUrl(env, `/login?oauth_error=${mappedError}`))
+  }
+
   const code = c.req.query('code')
   const state = c.req.query('state')
 
   if (!code || !state) {
+    if (prefersHtml(c)) {
+      return c.redirect(buildAppRedirectUrl(env, '/login?oauth_error=failed'))
+    }
     return c.json({ error: 'Faltan parámetros de autorización code o state' }, 400)
   }
 
   const service = getAuthService(c)
-  const env = getAuthEnv(c)
-  const redirectUri = new URL('/api/auth/google/callback', c.req.url).toString()
+  const redirectUri = buildGoogleRedirectUri(c, env)
 
   try {
     const result = await service.handleGoogleCallback(code, state, redirectUri, env)
     setSessionCookie(c, result.sessionToken, result.sessionExpiresAt)
 
-    // Redirección a la aplicación cliente (respetando returnTo si existe)
-    let appUrl = env.APP_BASE_URL || '/'
-    if (result.returnTo && result.returnTo.startsWith('/')) {
-      appUrl = env.APP_BASE_URL ? `${env.APP_BASE_URL.replace(/\/$/, '')}${result.returnTo}` : result.returnTo
-    }
+    // Redirección a la aplicación cliente (respetando returnTo seguro si existe)
+    const safeReturnTo = sanitizeReturnTo(result.returnTo)
+    const appUrl = buildAppRedirectUrl(env, safeReturnTo || '/')
     return c.redirect(appUrl)
   } catch (error: any) {
+    if (prefersHtml(c)) {
+      const errorCode = error.oauthCode || 'failed'
+      return c.redirect(buildAppRedirectUrl(env, `/login?oauth_error=${encodeURIComponent(errorCode)}`))
+    }
     const status = error.status || 400
     return c.json({ error: error.message }, status)
   }

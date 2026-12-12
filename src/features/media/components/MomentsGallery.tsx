@@ -1,14 +1,17 @@
-import { Calendar, Download, Images } from 'lucide-react'
-import { useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { AlertCircle, Calendar, ChevronDown, Download, Loader2, Plus, X } from 'lucide-react'
+import { type ChangeEvent, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   MonthlyCollageItem,
   MonthlyCollageLockInfo,
   WeeklyCollageItem,
 } from '../../../../shared'
-import { GlassPanel } from '../../../components/ui'
+import { CrystalPillButton, GlassPanel } from '../../../components/ui'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useMonthlyCollages } from '../hooks/useMonthlyCollages'
+import { useUploadMuralPhoto } from '../hooks/useUploadMuralPhoto'
 import { useWeeklyCollages } from '../hooks/useWeeklyCollages'
 import {
   extractStickerCategories,
@@ -27,6 +30,9 @@ import { MonthlyYopeWall } from './MonthlyYopeWall'
 
 export type AlbumPeriod = 'weekly' | 'monthly'
 
+const INITIAL_VISIBLE_WEEKS = 3
+const WEEKLY_PAGE_INCREMENT = 3
+
 interface MomentsGalleryViewProps {
   collages: WeeklyCollageItem[]
   isLoading: boolean
@@ -38,10 +44,21 @@ interface MomentsGalleryViewProps {
     collage: MonthlyCollageItem,
     layoutPrefs?: MonthlyWallLayoutPrefs
   ) => Promise<void>
+  mode?: AlbumPeriod
   initialPeriod?: AlbumPeriod
+  selectedMonthKey?: string | null
+  onSelectMonthKey?: (monthKey: string) => void
+  isFullScreen?: boolean
+  onCloseFullScreen?: () => void
+  revealReady?: boolean
+  isClosing?: boolean
+  suctionTarget?: { x: number; y: number } | null
   exportingId: string | null
   feedbackMessage: string | null
   errorMessage: string | null
+  onDismissToast?: () => void
+  onUploadMuralPhoto?: (file: File) => Promise<void>
+  isUploadingMuralPhoto?: boolean
 }
 
 export function MomentsGalleryView({
@@ -52,101 +69,96 @@ export function MomentsGalleryView({
   currentMonthLock = null,
   isMonthlyLoading = false,
   onExportMonthly,
+  mode,
   initialPeriod = 'weekly',
+  selectedMonthKey: controlledMonthKey,
+  onSelectMonthKey,
+  isFullScreen = false,
+  onCloseFullScreen,
+  revealReady = true,
+  isClosing = false,
+  suctionTarget = null,
   exportingId,
   feedbackMessage,
   errorMessage,
+  onDismissToast,
+  onUploadMuralPhoto,
+  isUploadingMuralPhoto = false,
 }: MomentsGalleryViewProps) {
-  const [period, setPeriod] = useState<AlbumPeriod>(initialPeriod)
-  const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null)
+  const shouldReduceMotion = useReducedMotion()
+  const [internalMonthKey, setInternalMonthKey] = useState<string | null>(null)
+  const [visibleWeeksCount, setVisibleWeeksCount] = useState(INITIAL_VISIBLE_WEEKS)
+  const emptyUploadInputRef = useRef<HTMLInputElement | null>(null)
+  const period: AlbumPeriod = mode ?? initialPeriod
+  const visibleWeeklyCollages = collages.slice(0, visibleWeeksCount)
+  const remainingWeeksCount = Math.max(0, collages.length - visibleWeeklyCollages.length)
+  const selectedMonthKey =
+    controlledMonthKey !== undefined ? controlledMonthKey : internalMonthKey
+  const handleSelectMonth = (monthKey: string) => {
+    if (onSelectMonthKey) {
+      onSelectMonthKey(monthKey)
+    } else {
+      setInternalMonthKey(monthKey)
+    }
+  }
 
-  const lockedCurrentMonthItem =
-    currentMonthLock && !currentMonthLock.is_unlocked
-      ? monthlyCollages.find((c) => c.month_key === currentMonthLock.month_key) ?? null
-      : null
+  const handleEmptyUploadChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !onUploadMuralPhoto) return
+    await onUploadMuralPhoto(file)
+  }
 
-  const unlockedMonthlyCollages = monthlyCollages.filter((c) => c.is_unlocked)
+  const hasCurrentMonthInList = Boolean(
+    currentMonthLock && monthlyCollages.some((c) => c.month_key === currentMonthLock.month_key)
+  )
 
-  // Lista unificada (mes actual en progreso primero + meses pasados desbloqueados) para mostrar solo 1 mural a la vez
-  const monthlyEntries: Array<
-    | {
-        monthKey: string
-        isUnlocked: false
-        collage: MonthlyCollageItem | null
-        lockInfo: MonthlyCollageLockInfo
-      }
-    | {
-        monthKey: string
-        isUnlocked: true
-        collage: MonthlyCollageItem
-        lockInfo: null
-      }
-  > = [
-    ...(currentMonthLock && !currentMonthLock.is_unlocked
+  // Lista unificada (mes actual primero + meses anteriores) mostrando 1 mural a la vez.
+  // Desbloqueo libre en cualquier momento a partir de 2 fotos.
+  const monthlyEntries: Array<{
+    monthKey: string
+    isUnlocked: boolean
+    collage: MonthlyCollageItem | null
+    lockInfo: MonthlyCollageLockInfo | null
+  }> = [
+    ...(currentMonthLock && !currentMonthLock.is_unlocked && !hasCurrentMonthInList
       ? [
           {
             monthKey: currentMonthLock.month_key,
-            isUnlocked: false as const,
-            collage: lockedCurrentMonthItem,
+            isUnlocked: false,
+            collage: null,
             lockInfo: currentMonthLock,
           },
         ]
       : []),
-    ...unlockedMonthlyCollages.map((collage) => ({
-      monthKey: collage.month_key,
-      isUnlocked: true as const,
-      collage,
-      lockInfo: null,
-    })),
+    ...monthlyCollages.map((collage) => {
+      const unlocked =
+        collage.is_unlocked || collage.photos_count >= 2 || collage.photos.length >= 2
+      return {
+        monthKey: collage.month_key,
+        isUnlocked: unlocked,
+        collage,
+        lockInfo:
+          currentMonthLock && currentMonthLock.month_key === collage.month_key
+            ? currentMonthLock
+            : null,
+      }
+    }),
   ]
 
   const activeMonthlyEntry =
     monthlyEntries.find((entry) => entry.monthKey === selectedMonthKey) ?? monthlyEntries[0] ?? null
 
-  return (
-    <section className="w-full space-y-4 text-left">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
-          <Images className="w-4 h-4 text-[var(--brand-magenta)]" />
-          <h3 className="font-brand-tagline text-[15px] font-bold tracking-[-0.01em] text-[var(--brand-text)]">
-            Nuestros Momentos
-          </h3>
-        </div>
+  const toastVisible = Boolean(feedbackMessage || errorMessage)
 
-        {/* Selector de periodo: Semanal | Mensual */}
-        <div
-          role="tablist"
-          aria-label="Periodo del álbum"
-          className="glass-chip inline-flex items-center rounded-full p-0.5 text-[11px] font-ui-soft"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={period === 'weekly'}
-            onClick={() => setPeriod('weekly')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-              period === 'weekly'
-                ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold shadow-2xs'
-                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
-            }`}
-          >
-            Semanal
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={period === 'monthly'}
-            onClick={() => setPeriod('monthly')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-              period === 'monthly'
-                ? 'bg-[var(--brand-blush)]/90 text-[var(--brand-magenta)] font-semibold shadow-2xs'
-                : 'text-[var(--brand-text-muted)]/80 hover:text-[var(--brand-text)]'
-            }`}
-          >
-            Mensual
-          </button>
-        </div>
-      </div>
+  return (
+    <section
+      className={isFullScreen ? 'w-full h-full text-left' : 'w-full space-y-3 text-left'}
+      aria-labelledby="moments-gallery-heading"
+    >
+      <h2 id="moments-gallery-heading" className="sr-only">
+        {period === 'weekly' ? 'Nuestros Momentos' : 'Mural LazUs'}
+      </h2>
 
       {period === 'weekly' ? (
         isLoading ? (
@@ -169,7 +181,7 @@ export function MomentsGalleryView({
           </GlassPanel>
         ) : (
           <div className="space-y-6 divide-y divide-white/45">
-            {collages.map((collage) => {
+            {visibleWeeklyCollages.map((collage) => {
               const rangeLabel = formatWeekRangeLabel(
                 collage.week_start_date,
                 collage.week_end_date
@@ -199,108 +211,160 @@ export function MomentsGalleryView({
                 </div>
               )
             })}
+
+            {remainingWeeksCount > 0 && (
+              <div className="pt-4 flex justify-center">
+                <CrystalPillButton
+                  variant="compact"
+                  onClick={() => setVisibleWeeksCount((prev) => prev + WEEKLY_PAGE_INCREMENT)}
+                  icon={<ChevronDown className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />}
+                >
+                  Ver semanas anteriores ({remainingWeeksCount})
+                </CrystalPillButton>
+              </div>
+            )}
           </div>
         )
       ) : isMonthlyLoading ? (
-        <GlassPanel
-          radius={26}
-          padding="md"
-          className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
-        >
-          Cargando álbum mensual...
-        </GlassPanel>
-      ) : activeMonthlyEntry ? (
-        <div className="space-y-3">
-          {/* Tira horizontal de pills de meses (1 solo mural montado a la vez) */}
-          <div
-            role="tablist"
-            aria-label="Meses del mural"
-            className="flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {monthlyEntries.map((entry) => {
-              const stamp = formatMonthStampParts(entry.monthKey)
-              const isSelected = entry.monthKey === activeMonthlyEntry.monthKey
-              return (
-                <button
-                  key={entry.monthKey}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setSelectedMonthKey(entry.monthKey)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-ui-soft border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-[var(--brand-blush)]/95 text-[var(--brand-magenta)] border-[var(--brand-magenta)]/30 font-semibold shadow-2xs'
-                      : 'bg-white/60 text-[var(--brand-text-muted)] border-white/85 hover:bg-white/85 hover:text-[var(--brand-text)]'
-                  }`}
-                >
-                  <span>
-                    {stamp.monthShort} {stamp.year}
-                  </span>
-                  {!entry.isUnlocked && (
-                    <span className="text-[9px] font-semibold opacity-80">· En progreso</span>
-                  )}
-                </button>
-              )
-            })}
+        isFullScreen ? (
+          <div className="relative flex h-full w-full items-center justify-center px-6">
+            {onCloseFullScreen && (
+              <button
+                type="button"
+                onClick={onCloseFullScreen}
+                aria-label="Salir del modo LazUs"
+                className="absolute right-4 top-[calc(0.75rem+env(safe-area-inset-top,0px))] inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/12 text-white/90 backdrop-blur-xl transition-all hover:bg-white/20 active:scale-95 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+            <div className="rounded-full border border-white/18 bg-white/10 px-4 py-2 text-xs font-ui-soft text-white/80 backdrop-blur-xl">
+              Preparando tu mural...
+            </div>
           </div>
-
-          {(() => {
-            const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
-            const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
-
-            if (!activeMonthlyEntry.isUnlocked) {
-              const lockedCollage = activeMonthlyEntry.collage
-              const inProgressPhotos = (lockedCollage?.photos ?? []).slice(0, 12).map((p, idx) => ({
-                id: `${lockedCollage?.id ?? activeMonthlyEntry.monthKey}-${idx}-${p.media_key}`,
-                mediaKey: p.media_key,
-                dateLabel: formatShortDateLabel(p.logical_date),
-              }))
-
-              return (
-                <MonthlyYopeWall
-                  key={activeMonthlyEntry.monthKey}
-                  monthTitle={monthLabel}
-                  stampTop={stamp.monthShort}
-                  stampBottom={stamp.year}
-                  photos={inProgressPhotos}
-                  categories={[]}
-                  activitiesCount={lockedCollage?.activities_count ?? 0}
-                  photosCount={lockedCollage?.photos_count ?? inProgressPhotos.length}
-                  isUnlocked={false}
-                  lockInfo={activeMonthlyEntry.lockInfo}
-                />
-              )
+        ) : (
+          <GlassPanel
+            radius={26}
+            padding="md"
+            className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
+          >
+            Cargando álbum mensual...
+          </GlassPanel>
+        )
+      ) : activeMonthlyEntry ? (
+        (() => {
+          const monthOptions = monthlyEntries.map((entry) => {
+            const stamp = formatMonthStampParts(entry.monthKey)
+            return {
+              monthKey: entry.monthKey,
+              label: formatMonthLabel(entry.monthKey),
+              shortLabel: `${stamp.monthShort} ${stamp.year}`,
+              isUnlocked: entry.isUnlocked,
             }
+          })
 
-            const collage = activeMonthlyEntry.collage
-            const categories = extractStickerCategories(
-              collage.highlights,
-              collage.top_categories,
-              5
-            )
+          return (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeMonthlyEntry.monthKey}
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -3 }}
+                transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+                className={isFullScreen ? 'h-full w-full' : undefined}
+              >
+                {(() => {
+                  const monthLabel = formatMonthLabel(activeMonthlyEntry.monthKey)
+                  const stamp = formatMonthStampParts(activeMonthlyEntry.monthKey)
+                  const collage = activeMonthlyEntry.collage
+                  const allPhotos = (collage?.photos ?? []).map((p) => ({
+                    id: p.id ?? `${activeMonthlyEntry.monthKey}-${p.media_key}`,
+                    mediaKey: p.media_key,
+                    dateLabel: formatShortDateLabel(p.logical_date),
+                  }))
 
-            return (
-              <MonthlyYopeWall
-                key={collage.id}
-                monthTitle={monthLabel}
-                stampTop={stamp.monthShort}
-                stampBottom={stamp.year}
-                photos={collage.photos.slice(0, 12).map((p, idx) => ({
-                  id: `${collage.id}-${idx}-${p.media_key}`,
-                  mediaKey: p.media_key,
-                  dateLabel: formatShortDateLabel(p.logical_date),
-                }))}
-                categories={categories}
-                activitiesCount={collage.activities_count}
-                photosCount={collage.photos_count}
-                isUnlocked={true}
-                isExporting={exportingId === collage.id}
-                onExportPng={(layoutPrefs) =>
-                  onExportMonthly ? onExportMonthly(collage, layoutPrefs) : Promise.resolve()
-                }
-              />
-            )
-          })()}
+                  return (
+                    <MonthlyYopeWall
+                      key={activeMonthlyEntry.monthKey}
+                      monthKey={activeMonthlyEntry.monthKey}
+                      monthTitle={monthLabel}
+                      stampTop={stamp.monthShort}
+                      stampBottom={stamp.year}
+                      photos={allPhotos}
+                      activitiesCount={collage?.activities_count ?? 0}
+                      photosCount={collage?.photos_count ?? allPhotos.length}
+                      isUnlocked={activeMonthlyEntry.isUnlocked}
+                      lockInfo={activeMonthlyEntry.lockInfo}
+                      monthOptions={monthOptions}
+                      onSelectMonth={handleSelectMonth}
+                      isFullScreen={isFullScreen}
+                      onCloseFullScreen={onCloseFullScreen}
+                      revealReady={revealReady}
+                      isClosing={isClosing}
+                      suctionTarget={suctionTarget}
+                      isExporting={collage ? exportingId === collage.id : false}
+                      onExportPng={
+                        collage && onExportMonthly
+                          ? (layoutPrefs) => onExportMonthly(collage, layoutPrefs)
+                          : undefined
+                      }
+                      isUploadingPhoto={isUploadingMuralPhoto}
+                      onUploadPhoto={onUploadMuralPhoto}
+                    />
+                  )
+                })()}
+              </motion.div>
+            </AnimatePresence>
+          )
+        })()
+      ) : isFullScreen ? (
+        <div className="relative flex h-full w-full items-center justify-center px-6">
+          {onCloseFullScreen && (
+            <button
+              type="button"
+              onClick={onCloseFullScreen}
+              aria-label="Salir del modo LazUs"
+              className="absolute right-4 top-[calc(0.75rem+env(safe-area-inset-top,0px))] inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/12 text-white/90 backdrop-blur-xl transition-all hover:bg-white/20 active:scale-95 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+          <div className="w-full max-w-xs rounded-[28px] border border-white/18 bg-white/[0.08] px-5 py-7 text-center space-y-3 backdrop-blur-xl">
+            <Calendar className="w-5 h-5 text-white/90 mx-auto" />
+            <p className="font-brand-tagline text-sm font-semibold text-white">
+              Tu mural mensual te espera
+            </p>
+            <p className="text-xs font-ui-soft text-white/75">
+              Revela fotos en retos diarios o captura un momento espontáneo para dar vida a tu mural.
+            </p>
+            {onUploadMuralPhoto && (
+              <>
+                <input
+                  ref={emptyUploadInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleEmptyUploadChange(e)}
+                  className="sr-only"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                />
+                <button
+                  type="button"
+                  disabled={isUploadingMuralPhoto}
+                  onClick={() => emptyUploadInputRef.current?.click()}
+                  aria-label="Capturar momento"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/14 hover:bg-white/22 px-4 py-2 text-xs font-ui-soft font-semibold text-white backdrop-blur-xl transition-all active:scale-95 disabled:opacity-65 cursor-pointer"
+                >
+                  {isUploadingMuralPhoto ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isUploadingMuralPhoto ? 'Subiendo...' : 'Capturar momento'}</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       ) : (
         <GlassPanel radius={26} padding="md" className="text-center space-y-1.5">
@@ -314,30 +378,111 @@ export function MomentsGalleryView({
         </GlassPanel>
       )}
 
-      {feedbackMessage && (
-        <p className="text-xs text-emerald-700 px-1 flex items-center gap-1.5">
-          <Download className="w-3.5 h-3.5" />
-          <span>{feedbackMessage}</span>
-        </p>
-      )}
-      {errorMessage && <p className="text-xs text-rose-600 px-1">{errorMessage}</p>}
+      {/* Toast flotante Liquid Crystal sobre FloatingBottomNav para feedback de exportación */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {toastVisible && (
+              <motion.div
+                role="status"
+                aria-live="polite"
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 12, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
+                transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+                className={`fixed left-1/2 -translate-x-1/2 w-max max-w-[calc(100vw-2.5rem)] ${
+                  isFullScreen
+                    ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-[60]'
+                    : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-50'
+                }`}
+              >
+                <div
+                  className={`flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-ui-soft font-medium border backdrop-blur-md shadow-lg ${
+                    errorMessage
+                      ? 'bg-rose-50/95 border-rose-200 text-rose-700'
+                      : 'bg-white/90 border-white text-[var(--brand-text)]'
+                  }`}
+                >
+                  {errorMessage ? (
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5 shrink-0 text-[var(--brand-magenta)]" />
+                  )}
+                  <span className="truncate">{errorMessage ?? feedbackMessage}</span>
+                  {onDismissToast && (
+                    <button
+                      type="button"
+                      onClick={onDismissToast}
+                      aria-label="Cerrar aviso"
+                      className="ml-0.5 rounded-full p-0.5 text-[var(--brand-text-muted)] hover:text-[var(--brand-text)] cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </section>
   )
 }
 
-export function MomentsGallery() {
+export interface MomentsGalleryProps {
+  mode?: AlbumPeriod
+  selectedMonthKey?: string | null
+  onSelectMonthKey?: (monthKey: string) => void
+  isFullScreen?: boolean
+  onCloseFullScreen?: () => void
+  revealReady?: boolean
+  isClosing?: boolean
+  suctionTarget?: { x: number; y: number } | null
+}
+
+export function MomentsGallery({
+  mode = 'weekly',
+  selectedMonthKey = null,
+  onSelectMonthKey,
+  isFullScreen = false,
+  onCloseFullScreen,
+  revealReady = true,
+  isClosing = false,
+  suctionTarget = null,
+}: MomentsGalleryProps) {
   const { user } = useAuth()
   const { partner } = useCouple()
-  const { collages, isLoading } = useWeeklyCollages()
+  const { collages, isLoading } = useWeeklyCollages({ enabled: mode === 'weekly' })
   const {
     collages: monthlyCollages,
     currentMonthLock,
     isLoading: isMonthlyLoading,
-  } = useMonthlyCollages()
+  } = useMonthlyCollages({ enabled: mode === 'monthly' })
+  const { uploadMuralPhoto, isUploading: isUploadingMuralPhoto } = useUploadMuralPhoto()
 
   const [exportingId, setExportingId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
+
+  const handleUploadMuralPhoto = async (file: File) => {
+    setFeedback(null)
+    setExportError(null)
+    try {
+      const result = await uploadMuralPhoto({ file })
+      if (onSelectMonthKey) {
+        onSelectMonthKey(result.photo.month_key)
+      }
+      setFeedback('Momento agregado al mural ✨')
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'No se pudo subir la foto al mural')
+    }
+  }
+
+  useEffect(() => {
+    if (!feedback) return
+    const timer = setTimeout(() => setFeedback(null), 3500)
+    return () => clearTimeout(timer)
+  }, [feedback])
 
   const handleExportWeekly = async (collage: WeeklyCollageItem) => {
     setExportingId(collage.id)
@@ -409,9 +554,23 @@ export function MomentsGallery() {
       currentMonthLock={currentMonthLock}
       isMonthlyLoading={isMonthlyLoading}
       onExportMonthly={handleExportMonthly}
+      mode={mode}
+      selectedMonthKey={selectedMonthKey}
+      onSelectMonthKey={onSelectMonthKey}
+      isFullScreen={isFullScreen}
+      onCloseFullScreen={onCloseFullScreen}
+      revealReady={revealReady}
+      isClosing={isClosing}
+      suctionTarget={suctionTarget}
       exportingId={exportingId}
       feedbackMessage={feedback}
       errorMessage={exportError}
+      onDismissToast={() => {
+        setFeedback(null)
+        setExportError(null)
+      }}
+      onUploadMuralPhoto={handleUploadMuralPhoto}
+      isUploadingMuralPhoto={isUploadingMuralPhoto}
     />
   )
 }

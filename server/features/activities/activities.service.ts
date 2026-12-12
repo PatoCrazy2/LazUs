@@ -1,5 +1,6 @@
 import {
   ActivityCalendarMonthSchema,
+  DRAWING_MAX_TOTAL_POINTS,
   type ActivityCalendarResponse,
   type ActivityHistoryResponse,
   type MusicSearchResult,
@@ -59,7 +60,12 @@ export class ActivitiesService {
     private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init),
     private readonly realtimePublisher?: CoupleEventPublisher,
     private readonly scheduleBackground?: (task: Promise<unknown>) => Promise<void> | void,
-    private readonly pushNotifier?: ActivityPushNotifier
+    private readonly pushNotifier?: ActivityPushNotifier,
+    private readonly onActivityRevealed?: (params: {
+      coupleId: string
+      timezone: string
+      now: Date
+    }) => Promise<unknown>
   ) {
     this.repo = new ActivitiesRepository(db)
   }
@@ -142,6 +148,14 @@ export class ActivitiesService {
         return error.responseBody as SubmitActivityResponse
       }
       throw error
+    }
+
+    if (result.activity_status === 'revealed' && this.onActivityRevealed) {
+      await this.onActivityRevealed({
+        coupleId: coupleCtx.coupleId,
+        timezone: coupleCtx.timezone,
+        now: this.nowProvider(),
+      }).catch(() => undefined)
     }
 
     if (this.realtimePublisher) {
@@ -353,6 +367,26 @@ export class ActivitiesService {
         this.assertValidSubmissionMediaKey(input.media_key, activity.coupleId, 'voice')
         if (input.payload && input.payload.type !== 'voice') {
           throw new ActivityValidationError('Metadatos de nota de voz inválidos')
+        }
+        break
+      }
+      case 'drawing': {
+        if (input.payload?.type !== 'drawing' || input.payload.strokes.length === 0) {
+          throw new ActivityValidationError('Debes dibujar al menos un trazo para responder')
+        }
+        let totalPoints = 0
+        let hasPenStroke = false
+        for (const stroke of input.payload.strokes) {
+          if (stroke.tool === 'pen') hasPenStroke = true
+          totalPoints += stroke.points.length
+        }
+        if (!hasPenStroke) {
+          throw new ActivityValidationError('El dibujo debe incluir al menos un trazo visible')
+        }
+        if (totalPoints > DRAWING_MAX_TOTAL_POINTS) {
+          throw new ActivityValidationError(
+            `El dibujo excede el límite de ${DRAWING_MAX_TOTAL_POINTS} puntos`
+          )
         }
         break
       }

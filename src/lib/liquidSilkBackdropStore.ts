@@ -5,9 +5,17 @@
  */
 type Listener = () => void
 
+export interface LiquidSilkObsidianOrigin {
+  x: number
+  y: number
+}
+
 export interface LiquidSilkBackdropSnapshot {
   isMounted: boolean
   pulseActive: boolean
+  obsidianActive: boolean
+  obsidianOrigin: LiquidSilkObsidianOrigin | null
+  obsidianInstant: boolean
 }
 
 export const LIQUID_SILK_RELEASE_GRACE_MS = 220
@@ -22,21 +30,36 @@ let releaseTimer: ReturnType<typeof setTimeout> | null = null
 let snapshot: LiquidSilkBackdropSnapshot = {
   isMounted: false,
   pulseActive: false,
+  obsidianActive: false,
+  obsidianOrigin: null,
+  obsidianInstant: false,
 }
 
 const listeners = new Set<Listener>()
 
-function emitIfChanged(nextMounted: boolean, nextPulse: boolean) {
-  if (snapshot.isMounted === nextMounted && snapshot.pulseActive === nextPulse) {
+function emitSnapshot(next: LiquidSilkBackdropSnapshot) {
+  if (
+    snapshot.isMounted === next.isMounted &&
+    snapshot.pulseActive === next.pulseActive &&
+    snapshot.obsidianActive === next.obsidianActive &&
+    snapshot.obsidianInstant === next.obsidianInstant &&
+    snapshot.obsidianOrigin?.x === next.obsidianOrigin?.x &&
+    snapshot.obsidianOrigin?.y === next.obsidianOrigin?.y
+  ) {
     return
   }
-  snapshot = {
-    isMounted: nextMounted,
-    pulseActive: nextPulse,
-  }
+  snapshot = next
   for (const listener of listeners) {
     listener()
   }
+}
+
+function emitIfChanged(nextMounted: boolean, nextPulse: boolean) {
+  emitSnapshot({
+    ...snapshot,
+    isMounted: nextMounted,
+    pulseActive: nextPulse,
+  })
 }
 
 export const liquidSilkBackdropStore = {
@@ -89,6 +112,23 @@ export const liquidSilkBackdropStore = {
     }
   },
 
+  /**
+   * Activa/desactiva internamente el teñido de seda negra obsidiana en el shader WebGL raíz
+   * exclusivamente para el Modo LazUs (nunca expuesto como tema seleccionable).
+   */
+  setObsidianMode(
+    active: boolean,
+    origin: LiquidSilkObsidianOrigin | null = null,
+    options?: { instant?: boolean }
+  ): void {
+    emitSnapshot({
+      ...snapshot,
+      obsidianActive: active,
+      obsidianOrigin: origin ?? snapshot.obsidianOrigin,
+      obsidianInstant: Boolean(options?.instant),
+    })
+  },
+
   /** Test helper to reset store state deterministically. */
   reset(): void {
     if (releaseTimer !== null) {
@@ -97,6 +137,12 @@ export const liquidSilkBackdropStore = {
     }
     activeCount = 0
     pulseCount = 0
-    emitIfChanged(false, false)
+    emitSnapshot({
+      isMounted: false,
+      pulseActive: false,
+      obsidianActive: false,
+      obsidianOrigin: null,
+      obsidianInstant: false,
+    })
   },
 }

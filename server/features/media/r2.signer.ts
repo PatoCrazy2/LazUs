@@ -193,8 +193,29 @@ export class R2SigV4Signer implements MediaStorageSigner {
     }
   }
 
+  async createHeadUrl(params: {
+    key: string
+    expiresInSeconds?: number
+    now?: Date
+  }): Promise<string> {
+    assertValidKey(params.key)
+    const expiresIn = params.expiresInSeconds ?? 60
+    assertViewTtl(expiresIn)
+
+    const now = params.now ?? new Date()
+    return await this.signPresignedUrl({
+      method: 'HEAD',
+      key: params.key,
+      expiresIn,
+      now,
+      signedHeaders: {
+        host: this.host,
+      },
+    })
+  }
+
   private async signPresignedUrl(params: {
-    method: 'PUT' | 'GET'
+    method: 'PUT' | 'GET' | 'HEAD'
     key: string
     expiresIn: number
     now: Date
@@ -402,7 +423,47 @@ export function resolveLocalDevMediaSecret(env?: MediaSignerEnv): string {
   return env?.AUTH_SECRET || process.env.AUTH_SECRET || 'lazus-local-dev-media-secret'
 }
 
-export function createMediaSigner(env?: MediaSignerEnv): MediaStorageSigner {
+export interface CreateMediaSignerOptions {
+  /** Origen HTTP de la petición actual (ej. https://xxx.ngrok-free.app o http://localhost:5173) */
+  requestOrigin?: string
+}
+
+/**
+ * Resuelve el origen público de una petición HTTP respetando encabezados de túnel/proxy
+ * (X-Forwarded-Proto, X-Forwarded-Host) y cayendo al origen de `req.url`.
+ */
+export function resolveRequestOrigin(req: {
+  url: string
+  header: (name: string) => string | undefined
+}): string | undefined {
+  const forwardedHost = req.header('x-forwarded-host')?.split(',')[0]?.trim()
+  const rawForwardedProto = req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+  const forwardedProto =
+    rawForwardedProto === 'https' || rawForwardedProto === 'http' ? rawForwardedProto : undefined
+
+  try {
+    const parsed = new URL(req.url)
+    const fallbackProto = parsed.protocol === 'https:' ? 'https' : 'http'
+    const proto = forwardedProto ?? fallbackProto
+
+    if (forwardedHost && !/[\s/\\@]/.test(forwardedHost)) {
+      return new URL(`${proto}://${forwardedHost}`).origin
+    }
+
+    if (forwardedProto) {
+      return new URL(`${forwardedProto}://${parsed.host}`).origin
+    }
+
+    return parsed.origin
+  } catch {
+    return undefined
+  }
+}
+
+export function createMediaSigner(
+  env?: MediaSignerEnv,
+  options?: CreateMediaSignerOptions
+): MediaStorageSigner {
   const accountId = env?.R2_ACCOUNT_ID || process.env.R2_ACCOUNT_ID
   const bucketName = env?.R2_BUCKET_NAME || process.env.R2_BUCKET_NAME
   const accessKeyId = env?.R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID
@@ -426,6 +487,93 @@ export function createMediaSigner(env?: MediaSignerEnv): MediaStorageSigner {
     )
   }
 
-  const baseUrl = env?.APP_BASE_URL || process.env.APP_BASE_URL || 'http://localhost:5173'
+  const baseUrl =
+    options?.requestOrigin ||
+    env?.APP_BASE_URL ||
+    process.env.APP_BASE_URL ||
+    'http://localhost:5173'
   return new LocalDevMediaSigner(baseUrl, resolveLocalDevMediaSecret(env))
+}
+
+export interface StoredMediaHead {
+  size: number
+  contentType: string | null
+}
+
+export interface MediaObjectInspector {
+  head(key: string): Promise<StoredMediaHead | null>
+}
+
+export function createMediaObjectInspector(
+  env?: MediaSignerEnv & { MEDIA_BUCKET?: R2Bucket },
+  fetchImpl: typeof fetch = (input, init) => fetch(input, init)
+): MediaObjectInspector {
+  if (env?.MEDIA_BUCKET) {
+    const bucket = env.MEDIA_BUCKET
+    return {
+      async head(key: string): Promise<StoredMediaHead | null> {
+        const obj = await bucket.head(key)
+        if (!obj) return null
+        return {
+          size: obj.size,
+          contentType: obj.httpMetadata?.contentType ?? null,
+        }
+      },
+    }
+  }
+
+  const accountId = env?.R2_ACCOUNT_ID || process.env.R2_ACCOUNT_ID
+  const bucketName = env?.R2_BUCKET_NAME || process.env.R2_BUCKET_NAME
+  const accessKeyId = env?.R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID
+  const secretAccessKey = env?.R2_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY
+
+  if (accountId && bucketName && accessKeyId && secretAccessKey) {
+    const signer = new R2SigV4Signer({
+      accountId,
+      bucketName,
+      accessKeyId,
+      secretAccessKey,
+    })
+    return {
+      async head(key: string): Promise<StoredMediaHead | null> {
+        const headUrl = await signer.createHeadUrl({ key, expiresInSeconds: 60 })
+        const res = await fetchImpl(headUrl, { method: 'HEAD' })
+        if (res.status === 404) return null
+        if (!res.ok) {
+          throw new Error(`Error validando objeto en R2 (${res.status})`)
+        }
+        const sizeHeader = res.headers.get('content-length')
+        const size = sizeHeader !== null ? Number(sizeHeader) : NaN
+        return {
+          size: Number.isFinite(size) ? size : 0,
+          contentType: res.headers.get('content-type'),
+        }
+      },
+    }
+  }
+
+  const environment = (
+    env?.ENVIRONMENT ||
+    process.env.ENVIRONMENT ||
+    process.env.NODE_ENV ||
+    'development'
+  ).toLowerCase()
+  const isDevOrTest = environment === 'development' || environment === 'test'
+
+  if (!isDevOrTest) {
+    throw new Error(
+      'Falta el binding MEDIA_BUCKET o credenciales de Cloudflare R2 para validar objetos en producción.'
+    )
+  }
+
+  return {
+    async head(key: string): Promise<StoredMediaHead | null> {
+      const stored = localDevMediaStore.get(key)
+      if (!stored) return null
+      return {
+        size: stored.body.byteLength,
+        contentType: stored.contentType,
+      }
+    },
+  }
 }

@@ -14,6 +14,7 @@
     "db:seed": "tsx server/db/seeds/run.ts",
     "db:studio": "drizzle-kit studio",
     "vapid:generate": "node scripts/generate-vapid.mjs",
+    "segmentation:sync": "node scripts/sync-segmentation-assets.mjs",
     "test": "vitest run"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "framer-motion": "^13.4.0",
     "hono": "^4.13.8",
     "lucide-react": "^1.47.0",
+    "perfect-freehand": "^1.2.3",
     "pg": "^8.23.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

@@ -125,6 +125,7 @@ async function evictOldestCutoutsIfNeeded(maxEntries: number = MAX_CACHED_CUTOUT
 export interface GetOrCreateSubjectCutoutParams {
   mediaKey: string
   loadSourceBlob: () => Promise<Blob>
+  onSourceReady?: (info: { fullBlob: Blob }) => void
   provider?: SubjectCutoutProvider
   createFallback?: typeof createOrganicDieCutFallback
   readDimensions?: typeof readImageBlobDimensions
@@ -134,8 +135,32 @@ export interface GetOrCreateSubjectCutoutParams {
 }
 
 /**
- * Obtiene el recorte PNG transparente desde caché local (Dexie) o lo procesa
- * de 1 foto en 1, guardando el resultado en IndexedDB para carga instantánea.
+ * Ejecuta tareas asíncronas sobre una lista con concurrencia máxima acotada
+ * (útil para descargas paralelas en red manteniendo la cola ONNX en concurrencia = 1).
+ */
+export async function runWithBoundedConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return
+  const limit = Math.max(1, Math.min(concurrency, items.length))
+  let nextIndex = 0
+
+  const runners = Array.from({ length: limit }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++
+      await worker(items[idx]!)
+    }
+  })
+
+  await Promise.all(runners)
+}
+
+/**
+ * Obtiene el recorte PNG transparente desde caché local (Dexie) o descarga la foto
+ * (disparando `onSourceReady` apenas está lista para render progresivo) y encola
+ * únicamente la inferencia ONNX de 1 foto en 1 para proteger la RAM en iOS Safari.
  * Si el proveedor devuelve `null` o falla, aplica el fallback orgánico die-cut.
  */
 export async function getOrCreateSubjectCutout(
@@ -144,6 +169,7 @@ export async function getOrCreateSubjectCutout(
   const {
     mediaKey,
     loadSourceBlob,
+    onSourceReady,
     provider,
     createFallback = createOrganicDieCutFallback,
     readDimensions = readImageBlobDimensions,
@@ -164,8 +190,21 @@ export async function getOrCreateSubjectCutout(
     return existingInFlight
   }
 
-  const workPromise = queue
-    .enqueue(async (): Promise<SubjectCutoutResult> => {
+  const workPromise = (async (): Promise<SubjectCutoutResult> => {
+    // 1. Descarga + downscale fuera de la cola ONNX para permitir preview progresivo inmediato
+    const sourceBlob = await loadSourceBlob()
+    const compactFull = await downscaleImageBlob(sourceBlob, MAX_CUTOUT_DIMENSION)
+
+    if (onSourceReady) {
+      try {
+        onSourceReady({ fullBlob: compactFull.blob })
+      } catch {
+        // Nunca interrumpir el flujo de recorte si el callback de preview falla
+      }
+    }
+
+    // 2. Inferencia ONNX estrictamente secuencial (concurrencia = 1)
+    return await queue.enqueue(async (): Promise<SubjectCutoutResult> => {
       // Re-verificar caché justo al obtener el turno en la cola
       if (!forceRecompute) {
         const cachedWhileWaiting = await getCachedSubjectCutout(mediaKey)
@@ -174,8 +213,6 @@ export async function getOrCreateSubjectCutout(
         }
       }
 
-      const sourceBlob = await loadSourceBlob()
-      const compactFull = await downscaleImageBlob(sourceBlob, MAX_CUTOUT_DIMENSION)
       const selectedProvider = provider ?? activeProvider
 
       let extractedBlob: Blob | null = null
@@ -244,9 +281,9 @@ export async function getOrCreateSubjectCutout(
         fromCache: false,
       }
     })
-    .finally(() => {
-      inFlightByMediaKey.delete(mediaKey)
-    })
+  })().finally(() => {
+    inFlightByMediaKey.delete(mediaKey)
+  })
 
   if (!forceRecompute) {
     inFlightByMediaKey.set(mediaKey, workPromise)

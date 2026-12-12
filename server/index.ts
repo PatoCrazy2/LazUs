@@ -1,6 +1,5 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { logger } from 'hono/logger'
 import { sql } from 'drizzle-orm'
 import { createRequestDb, getDb, type DbClient } from './db'
 import { activitiesRouter } from './features/activities/activities.routes'
@@ -8,6 +7,7 @@ import { affectionRouter } from './features/affection/affection.routes'
 import { authRouter } from './features/auth/auth.routes'
 import { coupleRouter } from './features/couple/couple.routes'
 import { mediaRouter } from './features/media/media.routes'
+import { segmentationAssetsRouter } from './features/media/segmentation-assets.routes'
 import { MediaService } from './features/media/media.service'
 import { createMediaSigner } from './features/media/r2.signer'
 import { notificationsRouter } from './features/notifications/notifications.routes'
@@ -20,6 +20,7 @@ export type Bindings = {
   ENVIRONMENT?: string
   ASSETS?: Fetcher
   COUPLE_ROOM?: DurableObjectNamespace
+  MEDIA_BUCKET?: R2Bucket
   HYPERDRIVE?: { connectionString: string }
   DATABASE_URL?: string
   AUTH_SECRET?: string
@@ -43,8 +44,13 @@ type AppVariables = {
 
 const app = new Hono<{ Bindings: Bindings; Variables: AppVariables }>()
 
-// Middleware
-app.use('*', logger())
+// Middleware de logs técnico sin PII (nunca registra query strings, tokens, captions ni media_key)
+app.use('*', async (c, next) => {
+  const startedAt = Date.now()
+  await next()
+  const latencyMs = Date.now() - startedAt
+  console.info(`[HTTP] ${c.req.method} ${c.req.path} ${c.res.status} ${latencyMs}ms`)
+})
 app.use('/api/*', async (c, next) => {
   const dbUrl =
     c.env?.HYPERDRIVE?.connectionString ||
@@ -131,11 +137,12 @@ app.route('/api/activities', activitiesRouter)
 app.route('/api/affection', affectionRouter)
 app.route('/api/realtime', realtimeRouter)
 app.route('/api/media', mediaRouter)
+app.route('/api/assets/segmentation', segmentationAssetsRouter)
 app.route('/api/notifications', notificationsRouter)
 
 // Handler de Cloudflare Cron Trigger (§2.6) para limpieza de datos caducados y collages semanales
 export const scheduledHandler = async (_event: any, env: Bindings, _ctx?: any) => {
-  const dbUrl = env?.DATABASE_URL || process.env.DATABASE_URL
+  const dbUrl = env?.HYPERDRIVE?.connectionString || env?.DATABASE_URL || process.env.DATABASE_URL
   const db = getDb(dbUrl)
   const authService = new AuthService(db)
   const result = await authService.cleanupExpiredAuthData()
@@ -145,8 +152,13 @@ export const scheduledHandler = async (_event: any, env: Bindings, _ctx?: any) =
     const mediaService = new MediaService(db, createMediaSigner(env))
     const collageResult = await mediaService.compileAllCouplesWeeklyCollages()
     console.info('[Scheduled] Compilación de collages semanales ejecutada:', collageResult)
+
+    if (env?.MEDIA_BUCKET) {
+      const orphanResult = await mediaService.cleanupOrphanedR2Objects(env.MEDIA_BUCKET)
+      console.info('[Scheduled] Limpieza de objetos R2 huérfanos ejecutada:', orphanResult)
+    }
   } catch (error) {
-    console.error('[Scheduled] Error compilando collages semanales:', error)
+    console.error('[Scheduled] Error en tareas periódicas de media:', error)
   }
 
   return result

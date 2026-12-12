@@ -94,6 +94,18 @@ export class AuthRepository {
     return result[0] || null
   }
 
+  async updateUserDisplayName(userId: string, displayName: string) {
+    const result = await this.db
+      .update(users)
+      .set({
+        displayName: displayName.trim(),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning()
+    return result[0] || null
+  }
+
   /**
    * Vinculación o creación de usuario con Google OAuth.
    * Invariante canónica (§2.1 - Prevención de Squatting Caso B):

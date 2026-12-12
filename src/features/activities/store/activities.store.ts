@@ -10,7 +10,7 @@ import {
   markMutationSynced,
 } from '../../../db/outbox'
 import { ActivitiesApiError, activitiesApi } from '../api/activities.api'
-import { MediaApiError, pendingMediaStore } from '../../media'
+import { MediaApiError, pendingMediaStore } from '../../media/primitives'
 
 export const activitiesStore = {
   async saveTodayActivity(data: TodayActivityResponse): Promise<void> {

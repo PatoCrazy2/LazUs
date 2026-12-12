@@ -7,15 +7,28 @@ import { LoginInputSchema } from '../../../../shared'
 import { AuthApiError } from '../api/auth.api'
 import { useAuth } from '../hooks/useAuth'
 import { useRetryAfterCountdown } from '../hooks/useRetryAfterCountdown'
+import { authTransitionStore } from '../store/authTransition'
 import { AUTH_MIN_SPLASH_MS, AuthSubmitMorph, type AuthSubmitPhase } from './AuthSubmitMorph'
 import { GoogleAuthButton } from './GoogleAuthButton'
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  cancelled: 'Cancelaste el inicio de sesión con Google. Puedes intentarlo nuevamente cuando quieras.',
+  unverified_email: 'Tu cuenta de Google debe tener un correo electrónico verificado para continuar.',
+  expired: 'La solicitud con Google caducó. Por favor intenta iniciar sesión otra vez.',
+  invalid_state: 'La verificación de seguridad con Google falló. Intenta nuevamente.',
+  not_configured: 'El inicio de sesión con Google no está disponible en este momento.',
+  failed: 'No pudimos completar el inicio de sesión con Google. Intenta nuevamente.',
+}
 
 export function LoginForm() {
   const { login, isLoggingIn, beginAuthTransition, finishAuthTransition } = useAuth()
   const navigate = useNavigate()
   const shouldReduceMotion = useReducedMotion()
-  const search = useSearch({ strict: false }) as { redirect?: string }
+  const search = useSearch({ strict: false }) as { redirect?: string; oauth_error?: string }
   const redirectTarget = search.redirect
+  const oauthErrorMessage = search.oauth_error
+    ? OAUTH_ERROR_MESSAGES[search.oauth_error] || OAUTH_ERROR_MESSAGES.failed
+    : null
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -23,21 +36,26 @@ export function LoginForm() {
   const [submitPhase, setSubmitPhase] = useState<AuthSubmitPhase>('idle')
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({})
   const [serverError, setServerError] = useState<string | null>(null)
+  const [dismissedOAuthError, setDismissedOAuthError] = useState(false)
   const isMountedRef = useRef(true)
+  const visibleServerError = serverError ?? (dismissedOAuthError ? null : oauthErrorMessage)
 
   const { isRateLimited, formattedTime, startCountdown } = useRetryAfterCountdown()
 
   useEffect(() => {
     isMountedRef.current = true
+    if (search.oauth_error) {
+      authTransitionStore.clearPendingOAuthBurst()
+    }
     return () => {
       isMountedRef.current = false
       finishAuthTransition()
     }
-  }, [finishAuthTransition])
+  }, [finishAuthTransition, search.oauth_error])
 
   const handleBurstComplete = useCallback(() => {
     finishAuthTransition()
-    if (redirectTarget && redirectTarget.startsWith('/')) {
+    if (redirectTarget && redirectTarget.startsWith('/') && !redirectTarget.startsWith('//')) {
       window.location.href = redirectTarget
     } else {
       void navigate({ to: '/', replace: true })
@@ -49,6 +67,7 @@ export function LoginForm() {
     if (isRateLimited || isLoggingIn || submitPhase !== 'idle') return
 
     setServerError(null)
+    setDismissedOAuthError(true)
     setFieldErrors({})
 
     const validation = LoginInputSchema.safeParse({ email, password })
@@ -161,12 +180,12 @@ export function LoginForm() {
             )}
 
             {/* Server Error Message */}
-            {serverError && !isRateLimited && (
+            {visibleServerError && !isRateLimited && (
               <div
                 role="alert"
                 className="p-3 rounded-[15px] bg-rose-500/10 border border-rose-500/20 text-rose-800 text-xs font-medium"
               >
-                {serverError}
+                {visibleServerError}
               </div>
             )}
           </motion.div>

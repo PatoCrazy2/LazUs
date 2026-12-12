@@ -13,10 +13,35 @@ export type RemoveBackgroundFn = (image: Blob, config?: Config) => Promise<Blob>
 export interface WebSubjectCutoutProviderOptions {
   maxDimension?: number
   timeoutMs?: number
+  proxyToWorker?: boolean
+  publicPath?: string
   removeBackgroundFn?: RemoveBackgroundFn
   downscaleFn?: typeof downscaleImageBlob
   validateFn?: typeof validateAndTrimCutoutPng
   canRunCheck?: () => boolean
+}
+
+export const SEGMENTATION_ASSETS_ROUTE_PREFIX = '/api/assets/segmentation/'
+
+export function resolveSegmentationPublicPath(overridePath?: string): string | undefined {
+  if (overridePath && overridePath.trim().length > 0) {
+    return overridePath.endsWith('/') ? overridePath : `${overridePath}/`
+  }
+
+  const envPath =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+          ?.VITE_SEGMENTATION_PUBLIC_PATH
+      : undefined
+  if (envPath && envPath.trim().length > 0) {
+    return envPath.endsWith('/') ? envPath : `${envPath}/`
+  }
+
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${SEGMENTATION_ASSETS_ROUTE_PREFIX}`
+  }
+
+  return undefined
 }
 
 function defaultCanRunWebSegmentation(): boolean {
@@ -77,6 +102,8 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
 
   private readonly maxDimension: number
   private readonly timeoutMs: number
+  private readonly proxyToWorker: boolean
+  private readonly publicPath?: string
   private readonly removeBackgroundFn?: RemoveBackgroundFn
   private readonly downscaleFn: typeof downscaleImageBlob
   private readonly validateFn: typeof validateAndTrimCutoutPng
@@ -85,6 +112,8 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
   constructor(options: WebSubjectCutoutProviderOptions = {}) {
     this.maxDimension = options.maxDimension ?? MAX_CUTOUT_DIMENSION
     this.timeoutMs = options.timeoutMs ?? DEFAULT_SEGMENTATION_TIMEOUT_MS
+    this.proxyToWorker = options.proxyToWorker ?? true
+    this.publicPath = options.publicPath
     this.removeBackgroundFn = options.removeBackgroundFn
     this.downscaleFn = options.downscaleFn ?? downscaleImageBlob
     this.validateFn = options.validateFn ?? validateAndTrimCutoutPng
@@ -100,12 +129,20 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
       const compact = await this.downscaleFn(blob, this.maxDimension)
       const removeBg = this.removeBackgroundFn ?? (await loadDefaultRemoveBackground())
 
+      const resolvedPublicPath = resolveSegmentationPublicPath(this.publicPath)
+
       const config: Config = {
         model: 'isnet_quint8',
         device: 'cpu',
         rescale: true,
-        proxyToWorker: false,
+        proxyToWorker: this.proxyToWorker,
         debug: false,
+        ...(resolvedPublicPath
+          ? {
+              publicPath: resolvedPublicPath,
+              fetchArgs: { credentials: 'same-origin' as RequestCredentials },
+            }
+          : {}),
         output: {
           format: 'image/png',
           quality: 0.9,

@@ -3,22 +3,28 @@ import type { WeeklyCollageItem } from '../../../../shared'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { mediaApi } from '../api/media.api'
+import { WEEKLY_COLLAGES_QUERY_KEY } from '../query-keys'
 import {
   renderWeeklyCollageCanvas,
   type CollageTheme,
 } from '../utils/collage-renderer'
 
-export const WEEKLY_COLLAGES_QUERY_KEY = ['media', 'collages'] as const
+export { WEEKLY_COLLAGES_QUERY_KEY }
 
-export function useWeeklyCollages() {
+export interface UseWeeklyCollagesOptions {
+  enabled?: boolean
+}
+
+export function useWeeklyCollages(options?: UseWeeklyCollagesOptions) {
   const queryClient = useQueryClient()
   const { isAuthenticated, user } = useAuth()
   const { couple, partner } = useCouple()
   const hasActiveCouple = couple?.status === 'active'
+  const isEnabled = options?.enabled ?? true
 
   const collagesQuery = useQuery({
     queryKey: WEEKLY_COLLAGES_QUERY_KEY,
-    enabled: isAuthenticated && hasActiveCouple,
+    enabled: isEnabled && isAuthenticated && hasActiveCouple,
     staleTime: 2 * 60 * 1000,
     queryFn: async () => {
       const res = await mediaApi.listWeeklyCollages()

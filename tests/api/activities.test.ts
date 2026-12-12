@@ -329,7 +329,7 @@ describe('Feature Activities - Hito 3 (Catálogo 3 Ejes & Zero-Leak Blind Reveal
 
     const xmasActivity = await service.getOrCreateTodayActivity(userA.userId)
     expect(xmasActivity.occasion).toBe('special_date')
-    expect(xmasActivity.prompt).toContain('Navidad')
+    expect(xmasActivity.prompt).toContain('regalos favoritos')
 
     const musicResult = await service.searchMusic('Yellow Coldplay')
     expect(musicResult.tracks).toHaveLength(1)
@@ -471,5 +471,140 @@ describe('Feature Activities - Hito 3 (Catálogo 3 Ejes & Zero-Leak Blind Reveal
 
     const uniquePrompts = new Set(results.map((r) => r.prompt))
     expect(uniquePrompts.size).toBe(7)
+  })
+
+  it('9. Actividad de dibujo (drawing): valida trazos, aplica Zero-Leak antes de revelar y desbloquea ambos dibujos al completar', async () => {
+    const { coupleId, userA, userB } = await createPairedCouple('drawing')
+    const db = getDb(env.DATABASE_URL)
+
+    const [drawingActivity] = await db
+      .insert(dailyActivities)
+      .values({
+        coupleId,
+        logicalDate: new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/Mexico_City',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(new Date()),
+        prompt: 'Dibuja un amuleto que nos represente',
+        category: 'romance',
+        tone: 'tender',
+        occasion: 'daily',
+        responseType: 'drawing',
+        status: 'pending',
+      })
+      .returning()
+
+    // 1. Rechaza 400 si solo trae borrador sin trazo visible
+    const invalidRes = await app.request(
+      `/api/activities/${drawingActivity.id}/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          activity_id: drawingActivity.id,
+          payload: {
+            type: 'drawing',
+            aspect_ratio: 1,
+            strokes: [
+              { tool: 'eraser', color: '#1D0E1B', size: 0.02, points: [[0.1, 0.1], [0.2, 0.2]] },
+            ],
+          },
+        }),
+      },
+      env
+    )
+    expect(invalidRes.status).toBe(400)
+
+    // 2. Partner A envía dibujo válido
+    const drawingPayloadA = {
+      type: 'drawing' as const,
+      aspect_ratio: 1,
+      strokes: [
+        {
+          tool: 'pen' as const,
+          color: '#FF2E93',
+          size: 0.026,
+          points: [
+            [0.2, 0.3],
+            [0.5, 0.7],
+            [0.8, 0.3],
+          ],
+        },
+      ],
+    }
+
+    const submitARes = await app.request(
+      `/api/activities/${drawingActivity.id}/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          activity_id: drawingActivity.id,
+          content: 'Nuestro corazón',
+          payload: drawingPayloadA,
+        }),
+      },
+      env
+    )
+    expect(submitARes.status).toBe(200)
+
+    // 3. Zero-Leak: Partner B ve partner_completed=true pero NO recibe los trazos ni el título de A
+    const pendingBRes = await app.request(
+      '/api/activities/today',
+      { method: 'GET', headers: { Cookie: userB.cookie } },
+      env
+    )
+    expect(pendingBRes.status).toBe(200)
+    const pendingBBody = (await pendingBRes.json()) as any
+    expect(pendingBBody.status).toBe('pending')
+    expect(pendingBBody.partner_completed).toBe(true)
+    expect(pendingBBody.partner_submission).toBeUndefined()
+    expect(JSON.stringify(pendingBBody)).not.toContain('Nuestro corazón')
+
+    // 4. Partner B envía su dibujo y se revela atómicamente
+    const submitBRes = await app.request(
+      `/api/activities/${drawingActivity.id}/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          activity_id: drawingActivity.id,
+          payload: {
+            type: 'drawing',
+            aspect_ratio: 1,
+            strokes: [
+              {
+                tool: 'pen',
+                color: '#1D0E1B',
+                size: 0.02,
+                points: [
+                  [0.3, 0.4],
+                  [0.7, 0.4],
+                ],
+              },
+            ],
+          },
+        }),
+      },
+      env
+    )
+    expect(submitBRes.status).toBe(200)
+
+    const revealedBRes = await app.request(
+      '/api/activities/today',
+      { method: 'GET', headers: { Cookie: userB.cookie } },
+      env
+    )
+    expect(revealedBRes.status).toBe(200)
+    const revealedBBody = (await revealedBRes.json()) as any
+    expect(revealedBBody.status).toBe('revealed')
+    expect(revealedBBody.partner_submission?.content).toBe('Nuestro corazón')
+    expect(revealedBBody.partner_submission?.payload?.type).toBe('drawing')
+    expect(revealedBBody.partner_submission?.payload?.strokes).toHaveLength(1)
   })
 })

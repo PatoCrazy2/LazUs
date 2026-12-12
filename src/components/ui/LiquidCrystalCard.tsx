@@ -86,11 +86,11 @@ const FRAGMENT_SHADER_SOURCE = `
     float r = min(u_radius, min(halfSize.x, halfSize.y) - 1.0);
     float d = sdRoundedBox(p, halfSize, r);
 
-    // Soft floating rose-plum drop shadow + subtle warm caustic bloom beneath bottom edge
+    // Soft floating theme-matched drop shadow derived from deepest silk stop (u_silk_c0)
     vec2 shadowOffset = vec2(0.0, 14.0);
     float dShadow = sdRoundedBox(p - shadowOffset, halfSize - vec2(5.0), max(4.0, r - 4.0));
     float outerShadowAlpha = (1.0 - smoothstep(-8.0, 26.0, dShadow)) * 0.21;
-    vec3 shadowRgb = vec3(0.44, 0.05, 0.27);
+    vec3 shadowRgb = u_silk_c0 * 0.52;
 
     if (d > 0.8) {
       gl_FragColor = vec4(shadowRgb * outerShadowAlpha, outerShadowAlpha);
@@ -137,14 +137,15 @@ const FRAGMENT_SHADER_SOURCE = `
       bg.b = mix(bg.b, bCh, (1.0 - u) * 0.45);
     }
 
-    // Soft crystalline cushion tint (or frosted milky-white glass when u_frost -> 1)
-    vec3 clearTint = vec3(1.0, 0.90, 0.96);
-    vec3 frostTint = vec3(1.0, 0.985, 0.995);
+    // Soft crystalline cushion tint derived from active silk crest (or frosted milky-white when u_frost -> 1)
+    vec3 clearTint = mix(vec3(1.0), u_silk_c3, 0.72);
+    vec3 frostTint = mix(vec3(1.0), u_silk_c3, 0.14);
     vec3 glassColor = mix(bg, mix(clearTint, frostTint, u_frost), mix(0.18, 0.68, u_frost));
 
-    // Subtle internal-reflection rose thickness crease (~4.6px inside edge)
+    // Subtle internal-reflection thickness crease (~4.6px inside edge) tinted by active silk theme
     float rimGroove = exp(-pow((inward - 4.6) / 2.6, 2.0));
-    glassColor = mix(glassColor, vec3(0.84, 0.24, 0.58), rimGroove * mix(0.22, 0.08, u_frost));
+    vec3 rimGrooveRgb = mix(u_silk_c0, u_silk_c1, 0.45);
+    glassColor = mix(glassColor, rimGrooveRgb, rimGroove * mix(0.22, 0.08, u_frost));
 
     // Dual-lobe "wet crystal" BRDF confined strictly to the 22px curved bevel (zero center wash)
     float rimMask = pow(1.0 - u, 1.40);

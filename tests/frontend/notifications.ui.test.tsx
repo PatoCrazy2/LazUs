@@ -43,7 +43,8 @@ describe('Notifications UI Components (iOS Guide, Soft-Ask & Settings Modal) - F
 
     expect(html).toContain('¿Te avisamos cuando Sofía responda?')
     expect(html).toContain('Activar avisos')
-    expect(html).toContain('Ahora no')
+    expect(html).toContain('Cerrar sugerencia de avisos')
+    expect(html).not.toContain('Ahora no')
   })
 
   it('ContextualPushPrompt despliega automáticamente la guía iOS cuando Safari no está en standalone', () => {

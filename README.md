@@ -71,6 +71,12 @@ pnpm run vapid:generate
 ```
 Añade `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT` en `.dev.vars` (en local) o mediante `wrangler secret put VAPID_PRIVATE_KEY` en Cloudflare Workers.
 
+Para habilitar **Google OAuth 2.0**:
+1. En [Google Cloud Console](https://console.cloud.google.com/) crea un **ID de cliente de OAuth** (*Aplicación web*):
+   - **Orígenes de JavaScript autorizados:** `http://localhost:5173` (y tu dominio HTTPS en producción).
+   - **URI de redireccionamiento autorizados:** `http://localhost:5173/api/auth/google/callback` (y `https://tu-dominio.com/api/auth/google/callback` en producción).
+2. Añade `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `APP_BASE_URL` en `.dev.vars` (en local) o súbelos como secretos en Cloudflare Workers (`pnpm wrangler secret put GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `AUTH_SECRET`).
+
 > [!TIP]
 > **Resiliencia en Windows / Docker:** Se utiliza la dirección IPv4 directa `127.0.0.1` en lugar de `localhost` en la cadena de conexión (`postgresql://postgres:postgrespassword@127.0.0.1:5432/lazus_db`). Esto evita que el stack de red de Windows intente resolver primero por IPv6 (`::1`), previniendo el congelamiento de 21 segundos por timeout TCP.
 
@@ -120,6 +126,7 @@ La autenticación de LazUs sigue los estándares más estrictos de seguridad edg
 
 - **Zero-Leak Data Transfer Object:** El endpoint `GET /api/auth/me` y los endpoints de sesión devuelven estrictamente un DTO seguro (`id`, `email`, `displayName`, `avatarUrl`, `emailVerified`, `hasPassword`), omitiendo en la capa de datos cualquier hash de contraseña o token.
 - **Sesiones Criptográficas Hasheadas con Sliding Expiration:** Las cookies de sesión (`lazus_session`) se almacenan con hash SHA-256 en la tabla `sessions` con flags `HttpOnly`, `SameSite=Lax` y `Secure`. Si la sesión tiene menos de 7 días restantes, se renueva automáticamente por 30 días adicionales.
+- **Google OAuth 2.0 Endurecido (PKCE + HMAC State + `run_worker_first`):** Flujo completo con PKCE (`S256`), `state` firmado con HMAC-SHA256 (expiración 10 min), `redirect_uri` consistente desde `APP_BASE_URL`, protección contra *open redirect* (`//...`), redirección amigable a `/login?oauth_error=...` ante cancelaciones o fallos en navegador, y `"run_worker_first": ["/api/*"]` en `wrangler.jsonc` para que las navegaciones `GET` a `/api/auth/google` y `/api/auth/google/callback` lleguen directo a Hono antes del fallback SPA.
 - **Prevención Integral de Toma de Cuentas (Caso B - Squatting):** Si un usuario inicia sesión con Google OAuth verificado sobre un correo previamente registrado pero no verificado (`email_verified = false`), el sistema de forma atómica:
   1. Transfiere la titularidad y marca `email_verified = true`.
   2. Anula la contraseña previa (`password_hash = NULL`).
@@ -161,7 +168,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 - **Taxonomía de 3 Ejes:** Separación estricta de **Tema/Categoría** (10 categorías con color e ícono propios), **Tono** (`light`, `playful`, `tender`, `deep`) y **Ocasión** (`daily`, `special_date`, `long_distance`) en `activity_prompts`.
 - **Zona Horaria y Fechas Especiales:** Cálculo de `logical_date` según `couples.timezone` con prioridad para `anniversary_date` y fechas `MM-DD` (`02-14`, `12-25`, `01-01`).
-- **Formatos Interactivos y Cadencia de Fotos:** `text_only`, `choice`, `scale`, `prediction`, `music` híbrido (buscador iTunes Search API con portada HD + preview 30s + enlace externo), `photo_only` y `both` (subida privada directa a R2). El selector diario (`prompt-cadence.ts`) garantiza **~2 actividades con foto por semana** (1 entre semana L–V + 1 en fin de semana S–D) sobre un catálogo ampliado de 20 prompts con foto para nutrir el Mural Mensual sin repetir prompts recientes.
+- **Formatos Interactivos y Cadencia de Fotos:** `text_only`, `choice`, `scale`, `prediction`, `music` híbrido (buscador iTunes Search API con portada HD + preview 30s + enlace externo), `photo_only`, `both` (subida privada directa a R2), `voice` y **`drawing`** (trazos vectoriales normalizados `[0..1]` con `perfect-freehand`, lienzo táctil Liquid Crystal y *replay* paralelo de ~2s en el Blind Reveal). El selector diario (`prompt-cadence.ts`) garantiza **~2 actividades con foto por semana** (1 entre semana L–V + 1 en fin de semana S–D) sobre un catálogo ampliado de 20 prompts con foto para nutrir el Mural Mensual sin repetir prompts recientes.
 - **Invariante *Zero-Leak* e Inmutabilidad:** Mientras `status !== 'revealed'`, SQL omite físicamente el contenido/payload de la pareja; las respuestas quedan selladas (`409` ante re-envío) y se desbloquean atómicamente al llegar la segunda respuesta.
 - **Calendario de Recuerdos Bajo Demanda (`/moments`):** `GET /api/activities/calendar?month=YYYY-MM` consulta únicamente fechas `revealed` (cero `submissions` ni firmas R2 al cargar la vista). `MomentsCalendar` renderiza los días con recuerdos en círculos cromados Liquid Crystal y descarga el detalle (`GET /api/activities/:id/results` vía `MemoryDetailCard`) solo al tocar un día.
 
@@ -170,7 +177,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 ## 6c. Sincronización en Tiempo Real con Durable Objects (Hito 4: `feature/realtime`)
 
 - **WebSocket Hibernation API ($0/mes):** `CoupleDurableObject` (1 instancia por `couple_id`) usa `acceptWebSocket`, `serializeAttachment` y `setWebSocketAutoResponse('ping', 'pong')` para no consumir memoria ni CPU mientras los sockets hibernan.
-- **Zero-Leak en Tiempo Real:** Todos los eventos pasan por `SafeRealtimeEventSchema` (`.strict()`). Nunca viaja contenido de respuestas por WebSocket antes de `status === 'revealed'`; solo señales seguras (`partner_online`, `partner_offline`, `partner_submission_completed`, `activity_ready_to_reveal`, `affection_received`, `couple_paired`).
+- **Zero-Leak en Tiempo Real:** Todos los eventos pasan por `SafeRealtimeEventSchema` (`.strict()`). Nunca viaja contenido de respuestas ni `media_key` por WebSocket; solo señales seguras (`partner_online`, `partner_offline`, `partner_submission_completed`, `activity_ready_to_reveal`, `affection_received`, `couple_paired`, `mural_photo_added`).
 - **Emparejamiento Instantáneo en Vivo:** Sala de espera hibernada `user:<userId>` (0 polling contra Neon) que entrega `couple_paired` al instante con autolimpieza (`close(1000)` + `storage.deleteAll()`), vibración háptica y transición determinista hacia `couple:<coupleId>`.
 - **Cliente Resiliente:** Reconexión automática con backoff exponencial + jitter, reconciliación en `online` / `visibilitychange`, indicador discreto *"En línea"* y animación háptica de corazón flotante.
 
@@ -194,18 +201,34 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 ---
 
-## 6f. Álbum Semanal, Mural Mensual tipo Yope y Recorte de Siluetas (`feature/media`)
+## 6f. Momentos, Mural Mensual Vivo tipo Yope y Recorte de Siluetas (`feature/media`)
 
-- **Media Privada Zero-Egress (Cloudflare R2):** Subidas directas desde el cliente con URLs prefirmadas de corta duración y lectura mediante URLs firmadas efímeras (`useSignedMediaUrl`), sin exponer buckets públicos ni hacer proxy por Workers.
-- **Álbum Semanal vs. Mural Mensual (`/moments?tab=album`):**
-  - **Semanal (`AlbumScrapbookBoard`):** Polaroids brillantes en vivo sobre `LiquidSilkBackground` con stickers die-cut de categoría, sello de fecha y exportación PNG 9:16.
-  - **Mensual (`MonthlyYopeWall`):** Sin Polaroids. Muestra **1 solo mural a la vez** con una tira horizontal de pills de meses (`DIC 2026 · En progreso`, `NOV 2026`, ...). Durante el mes crece foto a foto desde el día 1 con aviso discreto (*"En progreso · Faltan X días..."*); en los **últimos 3 días del mes** y meses pasados desbloquea el sello postal, corazón cromado, stickers de categoría y **Descargar / Compartir PNG 9:16** sincronizado con la paleta activa de `silkThemeStore`.
+- **Media Privada Zero-Egress (Cloudflare R2):** Subidas directas desde el cliente (compresión WebP/JPEG) con URLs prefirmadas de corta duración (`PUT <= 10 min`, `GET <= 15 min`), validación servidor `HEAD` en R2 antes de registrar `mural_photos` y lectura individual (`useSignedMediaUrl`) o por lotes (`POST /api/media/view-urls`, hasta 24 claves con verificación Zero-Leak por clave). En desarrollo local usa el origen real de la petición (`X-Forwarded-Proto` / `X-Forwarded-Host`) y el binding R2 local de Wrangler (`MEDIA_BUCKET` persistido en `.wrangler/state`). En producción sin credenciales R2 falla cerrado y `/api/media/dev-object` responde `404`.
+- **Sección Momentos Simplificada (`/moments`):** `MomentsPage` muestra `MomentsCalendar` arriba y el botón cromado **`LazUs`** en la zona del pulgar abajo para abrir `LazUsModeOverlay` (cargado bajo demanda con `React.lazy`, manteniendo fallback seguro en `router.tsx` para enlaces antiguos con `?tab=album`). `GET /api/media/collages/monthly` es solo lectura (la compilación ocurre al escribir en `createMuralPhoto` o al revelar una actividad).
+- **Fotos Espontáneas ("Capturar momento"):** Accesible desde `TodayPage` (junto a `AffectionGestureCard`) y mediante el botón `+` discreto dentro del Mural. Se registra de forma idempotente en `mural_photos` (`POST /api/media/mural-photos` con `client_mutation_id`), aplica un tope diario de **20 fotos espontáneas por pareja** (`429` con mensaje claro según `logical_date`), dispara el evento Realtime Zero-Leak `mural_photo_added` (`partner_only`, sin `media_key`) y envía una notificación Web Push no bloqueante hacia `/moments?tab=lazus&month=YYYY-MM`.
+- **Mural Mensual Vivo (`MonthlyYopeWall` / `LazUsModeOverlay`):**
+  - Fusiona automáticamente fotos de retos revelados (`status === 'revealed'`, Zero-Leak intacto) + fotos espontáneas del mes (`source: 'activity' | 'mural'`).
+  - Desbloquea **Descargar / Compartir PNG 9:16** en cualquier momento a partir de **2 fotos** del mes (sin esperar al cierre de mes).
+  - Animación escalonada sincronizada con *reveal gate* interno y clave estable por mes (tapiz de abajo hacia arriba, siluetas de arriba hacia abajo; instantánea con `useReducedMotionConfig`), más estado de error interactivo con botón **Reintentar** por foto.
+  - **Protección de memoria en iOS Safari:** El collage 9:16 y `SubjectCutoutProvider` procesan como máximo las **14 fotos más recientes** del mes; cuando el mes supera 14 fotos, debajo del mural aparece una grilla vertical de **3 columnas con lazy loading** (`IntersectionObserver` + `loading="lazy"`) para ver todas las fotos del mes.
 - **Recorte de Silueta Desacoplado (`SubjectCutoutProvider`):**
   - Interfaz agnóstica (`extractSubjectCutout(blob): Promise<Blob | null>`) lista para migrar a app nativa (Capacitor + Apple Vision / ML Kit) sin tocar el mural ni la caché.
-  - Implementación Web (`WebSubjectCutoutProvider`) con carga dinámica de `@imgly/background-removal` (`isnet_quint8`, CPU/WASM, excluido del precache inicial en `vite.config.ts`), redimensionado a ~600 px, cola estrictamente secuencial de 1 foto a la vez (`SequentialCutoutQueue`), limpieza de halos alfa, detección de bordes cortados (`touchesEdges`) y caché local en **Dexie v6 (`subject_cutouts`)** con poda LRU y fallback rectangular limpio para paisajes.
+  - Implementación Web (`WebSubjectCutoutProvider`) con carga dinámica de `@imgly/background-removal` (`isnet_quint8`, CPU/WASM, `proxyToWorker: true`), pesos alojados en **R2 privado** (`assets/segmentation/`, ~75.6 MiB) servidos vía `GET /api/assets/segmentation/:file` con autenticación, `Cache-Control: private, max-age=31536000, immutable`, Edge Cache API y caché runtime `CacheFirst` en `src/sw.ts` (sin precache inicial). Sincronización con `pnpm run segmentation:sync -- --local | --remote`.
+  - Redimensionado a ~600 px, cola estrictamente secuencial de 1 foto a la vez (`SequentialCutoutQueue`), limpieza de halos alfa, detección de bordes cortados (`touchesEdges`) y caché local en **Dexie v6 (`subject_cutouts`)** con poda LRU y fallback rectangular limpio para paisajes.
+- **Operación y Limpieza (Cron diario `0 4 * * *`):** El `scheduledHandler` en `server/index.ts` compila collages semanales y ejecuta `cleanupOrphanedR2Objects` (borra únicamente objetos bajo `couples/` con >24 h de antigüedad no referenciados en PostgreSQL, nunca toca `assets/segmentation/`). Los logs HTTP registran solo método, ruta sin query string, status y latencia.
 - **Composición Editorial de 2 Capas e Interactividad:**
   - `planMonthlyYopeComposition` combina **4 plantillas asimétricas** en la capa base (cobertura 100% sin huecos) + siluetas frontales ancladas a bordes con **Painter's Algorithm** (`z-index` creciente de arriba hacia abajo para no tapar caras).
   - Controles en vivo sincronizados 1:1 con el exportador **PNG 9:16**: botón **Reordenar**, **arrastre libre táctil** con Pointer Events (`touch-none` + `setPointerCapture`), **toque** sobre cualquier foto para alternar *silueta ↔ completa* y botón **Restablecer**.
+
+---
+
+## 6g. Navegación Líquida, Cascada Direccional y Tematización Dinámica
+
+- **Barra Flotante Liquid Glass (`FloatingBottomNav`):** Cápsula inferior con indicador continuo por *spring* (`smoothPos`), modo *scrubbing* por pulsación/arrastre con deformación SVG en tiempo real (`buildPinchedPillPath` + `liquid-nav-lens`), estiramiento líquido proporcional a la velocidad en tap directo (`useVelocity`) y micro-pulso en el icono activo para feedback visual en iOS.
+- **Cascada Direccional entre Secciones (`TabCascade`):** `PairedAppShellContent` mantiene montadas las 3 vistas (`Hoy`, `Momentos`, `Nosotros`) para conmutación instantánea y coordina `TabCascadeContainer` / `TabCascadeItem` con dos perfiles GPU-friendly (`transform` + `opacity`):
+  - `unlock`: caída vertical suave al abrir la app.
+  - `switch`: micro-cascada direccional izquierda ↔ derecha siguiendo la inercia del indicador de la navbar, con soporte `preserveBackdrop` para no interrumpir el `backdrop-filter` de tarjetas `.glass-panel` y degradación instantánea con `useReducedMotion` / `MotionConfig`.
+- **Sombras, Bordes y Reflejos Sincronizados con la Atmósfera (`silkThemeStore`):** Al alternar entre las 5 atmósferas de seda (*Rosa*, *Azul Metálico*, *Plata Titanio*, *Lavanda Perlado*, *Champagne*), `deriveSilkCssRgbTokens` actualiza `--silk-shadow-rgb`, `--silk-accent-rgb`, `--silk-tint-rgb` y `--silk-magenta-rgb` para adaptar dinámicamente las sombras/bordes CSS, el contorno SVG de la navbar, el shader WebGL de `LiquidCrystalCard` y los rebotes de luz en el borde del cromo (`VolumetricChromeHeart`, `LiquidChromeHeartBubble`, `LiquidChromeBurstCanvas`).
 
 ---
 
@@ -238,16 +261,22 @@ pnpm run build
   - `tests/unit/schemas.test.ts`: Validación de contratos de dominio y outbox.
   - `tests/unit/calendar-utils.test.ts`: Grilla mensual Lunes→Domingo en fechas locales y formateo en español.
   - `tests/unit/activities.photo-cadence.test.ts`: Cadencia semanal de prompts con foto (1 L–V + 1 S–D y aplazamiento anti-consecutivos).
+  - `tests/unit/activities.drawing-engine.test.ts`: Normalización `[0..1]`, simplificación RDP, presupuesto de puntos y *replay* por longitud de arco.
+  - `tests/frontend/activities.drawing-viewer.test.tsx`: `DrawingReplayViewer` SSR, layout lado a lado (`RevealedSubmissionsPair`) y `reducedMotion`.
   - `tests/unit/media.cutout.test.ts`: `WebSubjectCutoutProvider` (mock WASM, paisajes y guarda de RAM), caché Dexie `subject_cutouts`, fallback limpio y cola secuencial (= 1).
   - `tests/unit/media.offline-store.test.ts`: Cola offline `pending_media` + sincronización Outbox y purga automática.
+  - `tests/unit/silk-theme.store.test.ts`: Derivación de tripletas RGB (`0–255`) para las 5 paletas de `silkThemeStore` y sincronización de variables CSS.
+  - `tests/frontend/navigation.floating-nav.test.tsx`: `FloatingBottomNav`, deformación `buildPinchedPillPath`, indicador activo y `reducedMotion`.
+  - `tests/frontend/navigation.tab-cascade.test.tsx`: Dirección física (`-1 | 0 | 1`), perfiles `unlock` / `switch` / `reduced` y `preserveBackdrop`.
 - **Middleware:**
   - `tests/middleware/auth.middleware.test.ts`: Tokens válidos/manipulados, sliding expiration y código 401.
 - **API & Integración:**
   - `tests/api/notifications.push.test.ts`: Suscripciones multi-dispositivo, `POST /test`, auto-purga `410 Gone`, disparadores Zero-Leak e idempotencia.
   - `tests/frontend/notifications.ui.test.tsx`: Guía iOS 2 pasos, *Contextual Soft-Ask* y modal de Ajustes Push.
   - `tests/api/activities.test.ts`: Concurrencia diaria, Zero-Leak en JSON, `403` antes de revelar, inmutabilidad (`409`), idempotencia, vigencia diaria, fechas especiales, buscador musical, cadencia semanal de fotos y calendario mensual `GET /api/activities/calendar` Zero-Leak.
-  - `tests/api/media.monthly.test.ts`: Ventana de desbloqueo de últimos 3 días del mes, compilación Zero-Leak y aislamiento entre parejas.
-  - `tests/frontend/media.collage.test.tsx`: Álbum semanal Polaroid, `MonthlyYopeWall` (en progreso vs. desbloqueado), selector horizontal de meses (1 mural a la vez), plantillas asimétricas, Painter's Algorithm, `positionOffsets` y Web Share API Level 2.
+  - `tests/api/media.monthly.test.ts`: `POST /api/media/mural-photos` idempotente, fusión `activity + mural` sin truncar (>14 fotos), desbloqueo libre desde 2 fotos, Zero-Leak, aislamiento entre parejas, Realtime (`mural_photo_added`) y Push no bloqueante.
+  - `tests/frontend/media.collage.test.tsx`: `MonthlyYopeWall` (desbloqueo desde 2 fotos, botón `+`, tope de 14 fotos en collage y grilla vertical de 3 columnas con >14 fotos), plantillas asimétricas, Painter's Algorithm, `positionOffsets` y Web Share API Level 2.
+  - `tests/frontend/headers.ui.test.tsx`: Encabezados semánticos, acción "Capturar momento" en `TodayPage`, `MomentsPage` simplificada (calendario + botón `LazUs`, sin pestaña `Álbum`) y fallback seguro de `?tab=album` en `router.tsx`.
   - `tests/api/realtime.durable-object.test.ts`: Hibernation API (`ping`/`pong`, `serializeAttachment`), presencia multi-pestaña, rechazo Zero-Leak y autolimpieza de sala de espera `user:<userId>`.
   - `tests/api/realtime.routes.test.ts`: Autorización en `GET /api/realtime/ws`, enrutamiento dinámico `user:<id>` vs `couple:<id>` y anti-spoofing.
   - `tests/api/realtime.activities-events.test.ts`: Emisión de `partner_submission_completed`, `activity_ready_to_reveal` y `affection_received` sin duplicados por idempotencia.
@@ -257,7 +286,7 @@ pnpm run build
   - `tests/api/couple.pairing.test.ts`: Auto-discovery JIT, auto-claim de pulsera, reconocimiento propio, vinculación atómica, idempotencia, rechazo de autovinculación, conflictos concurrentes 409, invitaciones digitales `LZ-XXXX` y aislamiento de BD.
   - `tests/api/auth.email.test.ts`: Register, login, concurrencia (409 Conflict), logout y endpoint `GET /me`.
   - `tests/api/auth.takeover.test.ts`: Neutralización atómica de squatting y revocación de sesiones (Caso B).
-  - `tests/api/auth.google.test.ts`: Flujo PKCE, verificación de estado HMAC y UserInfo de Google.
+  - `tests/api/auth.google.test.ts`: Flujo PKCE, verificación de estado HMAC, UserInfo de Google, cancelación (`oauth_error=cancelled`), redirección HTML en error, consistencia de `APP_BASE_URL` y bloqueo de *open redirect*.
   - `tests/api/auth.verify-email.test.ts`: Verificación mutante POST, Referrer-Policy y reenvío silencioso.
   - `tests/api/auth.password-reset.test.ts`: Recuperación de contraseña y orden estricto de purga.
   - `tests/api/auth.set-password.test.ts`: Asignación de contraseña y revocación de sesiones concurrentes.
@@ -296,6 +325,7 @@ LazUs/
 │
 ├── src/                        # Frontend PWA (React + Vite)
 │   ├── sw.ts                   # Service Worker tipado (Workbox injectManifest + Web Push)
+│   ├── components/layout/      # Shell PWA, FloatingBottomNav Liquid Glass y TabCascade direccional
 │   ├── components/ui/          # Primitivas WebGL/Canvas (LiquidSilk, LiquidCrystalCard, LiquidChrome, PairingSuccessScene)
 │   ├── db/                     # Dexie.js local y motor Outbox con Dead-Letter Queue
 │   ├── features/               # Slices modulares de frontend
@@ -330,5 +360,7 @@ Para profundizar en las decisiones de diseño y arquitectura, consulta los docum
 - [02_STACK_AND_ARCHITECTURE.md](02_STACK_AND_ARCHITECTURE.md): Principios arquitectónicos y desacoplamiento.
 - [03_DEPLOYMENT_AND_INFRA.md](03_DEPLOYMENT_AND_INFRA.md): Estrategia de despliegue $0/mes en Cloudflare.
 - [docs/plans/01_FEATURE_AUTH_SPEC.md](docs/plans/01_FEATURE_AUTH_SPEC.md): Especificación técnica definitiva de autenticación (Hito 1).
+- [docs/r2-production-setup.md](docs/r2-production-setup.md): CORS de R2, sincronización del modelo ONNX privado y limpieza de huérfanas.
+- [docs/production-deploy-checklist.md](docs/production-deploy-checklist.md): Checklist de primer despliegue (migración `0008` en Neon, secretos Wrangler y auditoría $0/mes).
 - [GEMINI.md](GEMINI.md): Directivas inmutables para desarrollo con agentes IA.
 

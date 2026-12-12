@@ -6,7 +6,7 @@ import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { ActivitiesApiError, activitiesApi } from '../api/activities.api'
 import { activitiesStore } from '../store/activities.store'
-import { WEEKLY_COLLAGES_QUERY_KEY, mediaApi, pendingMediaStore } from '../../media'
+import { WEEKLY_COLLAGES_QUERY_KEY, mediaApi, pendingMediaStore } from '../../media/primitives'
 import { ACTIVITY_CALENDAR_QUERY_KEY } from './useActivityCalendar'
 import { ACTIVITY_HISTORY_QUERY_KEY } from './useActivityHistory'
 

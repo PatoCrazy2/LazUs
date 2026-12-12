@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import lazusChromeButtonSrc from '../../assets/lazus-chrome-button.webp'
 import lazusChromeMatcapSrc from '../../assets/lazus-chrome-matcap.png'
+import { silkThemeStore } from '../../lib/silkThemeStore'
 
 export interface LiquidChromeAnchor {
   startCenterX: number
@@ -27,9 +28,12 @@ export interface LiquidChromeBurstCanvasProps {
   mode?:
     | 'button_morph'
     | 'button_morph_heart'
+    | 'button_morph_in_place'
     | 'center_check'
     | 'center_check_synced'
     | 'center_heart'
+  /** Optional className override for z-index layering (defaults to z-30). */
+  className?: string
   /**
    * Optional dock-target getter: when provided, the bubble does NOT pop—instead it glides smoothly
    * from viewport center into the target slot `(x, y, radius)` and cross-fades cleanly into the resting bubble.
@@ -63,6 +67,13 @@ const T_FILM_GONE = 2765 // 145ms crisp soap-film capillary unzip across the med
 const T_END = 2900 // Sparkling chrome-prism micro-mist finishes evaporating cleanly
 const T_DOCK_END = T_HOLD_END + 640 // Smooth glide from center into resting card slot
 const T_DOCK_FADE_END = T_DOCK_END + 180 // Pixel-locked cross-fade into resting LiquidChromeHeartBubble
+
+// Compact in-place contraction -> droplet -> burst timeline for LazUs Mode
+const T_IN_PLACE_SPINE = 620
+const T_IN_PLACE_CONTRACT = 780
+const T_IN_PLACE_POP = 900
+const T_IN_PLACE_FILM_GONE = 1050
+const T_IN_PLACE_END = 1280
 
 interface CachedChromeImages {
   buttonImg: HTMLImageElement | null
@@ -136,6 +147,7 @@ const FRAGMENT_SHADER_SOURCE = `
   uniform float u_thinFilm;
   uniform float u_popHole;
   uniform vec2 u_popOffset;
+  uniform vec3 u_bounceTint;
 
   // xy = CSS position, z = tiny radius (1.0 - 2.8 px), w = alpha
   uniform vec4 u_mist[${MIST_COUNT}];
@@ -368,10 +380,10 @@ const FRAGMENT_SHADER_SOURCE = `
           matcapCol = texture2D(u_matcapTex, mUv).rgb;
         }
 
-        // Warm LazUs pink bounce on the extreme grazing bottom meniscus so metal sits in the scene
+        // Theme-matched ambient bounce on the extreme grazing bottom meniscus so metal sits in the scene
         float fresnel = pow(1.0 - clamp(N.z, 0.0, 1.0), 3.6);
-        float pinkBounce = smoothstep(0.35, 0.96, N.y) * fresnel * 0.16;
-        matcapCol = mix(matcapCol, vec3(1.0, 0.68, 0.86), pinkBounce);
+        float bounce = smoothstep(0.35, 0.96, N.y) * fresnel * 0.16;
+        matcapCol = mix(matcapCol, u_bounceTint, bounce);
 
         vec3 chrome = matcapCol;
 
@@ -390,22 +402,21 @@ const FRAGMENT_SHADER_SOURCE = `
           chrome = mix(btnRgb, matcapCol, u_matcapMix);
         }
 
-        // Pre-pop soap-film thinning: delicate ice + whisper of LazUs rose iridescence near highlight
+        // Pre-pop soap-film thinning: delicate ice + whisper of active silk iridescence near highlight
         if (u_thinFilm > 0.001) {
           float phase = atan(q.y, q.x) * 2.0 + length(q) * 0.06 - u_timeSec * 5.0;
-          float roseShift = 0.5 + 0.5 * sin(phase);
-          vec3 thinTint = mix(vec3(0.76, 0.90, 1.0), vec3(1.0, 0.72, 0.88), roseShift * 0.65);
+          float tintShift = 0.5 + 0.5 * sin(phase);
+          vec3 thinTint = mix(vec3(0.76, 0.90, 1.0), u_bounceTint, tintShift * 0.65);
           chrome = mix(chrome, thinTint, u_thinFilm * fresnel * 0.42);
         }
 
         // Crisp capillary rim roll-up along the retreating soap-bubble tear edge
-        // (obsidian inner contrast + dazzling ice/LazUs-pink prism highlight so it reads clearly on pastel bg)
         if (u_popHole > 0.001) {
           float rimDist = holeDist - holeR;
           float outerBand = smoothstep(7.5, 1.8, rimDist) * smoothstep(-0.5, 1.8, rimDist);
           float innerLip = smoothstep(2.6, 0.0, abs(rimDist));
           float iridWave = 0.5 + 0.5 * sin(atan(q.y, q.x) * 2.0 + u_popHole * 9.0);
-          vec3 prismCol = mix(vec3(0.80, 0.93, 1.0), vec3(1.0, 0.64, 0.86), iridWave * 0.62);
+          vec3 prismCol = mix(vec3(0.80, 0.93, 1.0), u_bounceTint, iridWave * 0.62);
           chrome = mix(chrome, vec3(0.03, 0.06, 0.14), outerBand * 0.55);
           chrome = mix(chrome, mix(prismCol, vec3(1.0), 0.55), innerLip * 0.94);
         }
@@ -563,6 +574,7 @@ function spawnSoapBubbleMist(cx: number, cy: number, rimRadius: number): MistPar
 export function LiquidChromeBurstCanvas({
   anchor,
   mode = 'button_morph',
+  className,
   getDockTarget,
   postContractPauseMs = 0,
   onContractEnd,
@@ -716,7 +728,11 @@ export function LiquidChromeBurstCanvas({
     const locThinFilm = gl.getUniformLocation(program, 'u_thinFilm')
     const locPopHole = gl.getUniformLocation(program, 'u_popHole')
     const locPopOffset = gl.getUniformLocation(program, 'u_popOffset')
+    const locBounceTint = gl.getUniformLocation(program, 'u_bounceTint')
     const locMist = gl.getUniformLocation(program, 'u_mist')
+
+    const bounceTint = silkThemeStore.getPalette().c2
+    gl.uniform3f(locBounceTint, bounceTint[0], bounceTint[1], bounceTint[2])
 
     gl.uniform1i(locButtonTex, 0)
     gl.uniform1i(locMatcapTex, 1)
@@ -755,6 +771,7 @@ export function LiquidChromeBurstCanvas({
     }
 
     const isCenterSynced = mode === 'center_check_synced'
+    const isInPlaceBurst = mode === 'button_morph_in_place'
     const isCenterMode =
       mode === 'center_check' || mode === 'center_check_synced' || mode === 'center_heart'
     const glyphType = mode === 'center_heart' || mode === 'button_morph_heart' ? 1.0 : 0.0
@@ -786,7 +803,7 @@ export function LiquidChromeBurstCanvas({
       prevTime = now
       const timeSec = elapsed / 1000
 
-      if (!hasContracted && !isCenterMode && elapsed >= T_SPINE_COLLAPSE) {
+      if (!hasContracted && !isCenterMode && elapsed >= (isInPlaceBurst ? T_IN_PLACE_SPINE : T_SPINE_COLLAPSE)) {
         hasContracted = true
         onContractEndRef.current?.()
       }
@@ -794,13 +811,13 @@ export function LiquidChromeBurstCanvas({
       // 1. Texture -> 3D MatCap cross-blend over the first 520ms (instant 3D MatCap in center modes)
       const matcapMix = isCenterMode
         ? 1.0
-        : smoothstep01((elapsed - 45) / (T_MATCAP_FULL - 45))
+        : smoothstep01((elapsed - 45) / ((isInPlaceBurst ? 420 : T_MATCAP_FULL) - 45))
 
       // 2. Hero position: stays in place during full contraction (+ optional envelope pause), then glides to center
       let heroX = isCenterMode ? targetX : anchor.startCenterX
       let heroY = isCenterMode ? targetY : anchor.startCenterY
 
-      if (!isCenterMode) {
+      if (!isCenterMode && !isInPlaceBurst) {
         if (elapsed < T_CONTRACT_END) {
           // Subtle buoyancy hover (-6px) in the final 300ms of contraction as droplet rounds up
           const preHover = smoothstep01((elapsed - 720) / (T_CONTRACT_END - 720))
@@ -834,7 +851,81 @@ export function LiquidChromeBurstCanvas({
       let thinFilm = 0.0
       let popHole = 0.0
 
-      if (isCenterSynced && elapsed < T_RISE_END) {
+      if (isInPlaceBurst) {
+        const dropletR = Math.max(21, startHalfH + 6.5)
+        if (elapsed < T_IN_PLACE_CONTRACT) {
+          const uSpine = easeInOutSine(clamp01(elapsed / T_IN_PLACE_SPINE))
+          spineHalfLen = initialSpine * (1 - uSpine)
+          const gatherBell = Math.sin(clamp01(elapsed / T_IN_PLACE_SPINE) * Math.PI)
+          baseR =
+            startHalfH +
+            (dropletR - startHalfH) * smoothstep01(elapsed / T_IN_PLACE_CONTRACT) +
+            gatherBell * 2.6
+          dropMode = smoothstep01((elapsed - 320) / 420)
+          rimWaveAmp = smoothstep01((elapsed - 100) / 500) * 0.52
+          internalWaveAmp = smoothstep01((elapsed - 80) / 420) * 1.05
+          const slosh = Math.sin((elapsed - 300) * 0.01) * smoothstep01((elapsed - 380) / 260)
+          stretchX = 1.0 + slosh * 0.05
+          stretchY = 1.0 - slosh * 0.05
+        } else if (elapsed < T_IN_PLACE_POP) {
+          const uInhale = smoothstep01((elapsed - T_IN_PLACE_CONTRACT) / (T_IN_PLACE_POP - T_IN_PLACE_CONTRACT))
+          baseR = dropletR + uInhale * 4.5
+          dropMode = 1.0 - uInhale * 0.65
+          rimWaveAmp = 0.52 + uInhale * 0.25
+          internalWaveAmp = 1.05 - uInhale * 0.25
+          thinFilm = uInhale
+        } else {
+          const popR = dropletR + 4.5
+          if (!hasPopped) {
+            hasPopped = true
+            mistParticles = spawnSoapBubbleMist(anchor.startCenterX, anchor.startCenterY, popR)
+            onPopStartRef.current?.()
+            const canVibrate =
+              typeof navigator !== 'undefined' &&
+              typeof navigator.vibrate === 'function' &&
+              Boolean(navigator.userActivation?.hasBeenActive)
+            if (canVibrate) {
+              try {
+                navigator.vibrate(14)
+              } catch {
+                // Ignore haptics permission errors
+              }
+            }
+          }
+
+          const postMs = elapsed - T_IN_PLACE_POP
+          const filmU = clamp01(postMs / (T_IN_PLACE_FILM_GONE - T_IN_PLACE_POP))
+          thinFilm = 1.0
+
+          if (filmU < 1.0) {
+            baseR = popR + easeOutCubic(filmU) * 12.0
+            rimWaveAmp = 0.8
+            internalWaveAmp = 0.6
+            popHole = easeOutCubic(filmU) * 1.14
+            heroAlpha = 1.0 - smoothstep01((filmU - 0.52) / 0.48)
+          } else {
+            heroAlpha = 0.0
+          }
+
+          for (let i = 0; i < mistParticles.length; i++) {
+            const m = mistParticles[i]
+            const lifeU = clamp01(postMs / m.lifeMs)
+            const drag = Math.exp(-5.8 * dt)
+            m.vx *= drag
+            m.vy *= drag
+            m.x += m.vx * dt
+            m.y += m.vy * dt
+
+            const radius = m.startRadius * (1.0 - lifeU * 0.76)
+            const alpha = (1.0 - lifeU) * (1.0 - lifeU) * 0.86
+
+            mistData[i * 4] = m.x
+            mistData[i * 4 + 1] = m.y
+            mistData[i * 4 + 2] = lifeU >= 1.0 ? 0.0 : radius
+            mistData[i * 4 + 3] = lifeU >= 1.0 ? 0.0 : alpha
+          }
+        }
+      } else if (isCenterSynced && elapsed < T_RISE_END) {
         // SYNCED CENTER BLOOM (0 -> 1780ms): slow organic inflation matching partner's button_morph pop
         const uBloom = clamp01(elapsed / T_RISE_END)
         const inflate = easeOutCubic(uBloom)
@@ -1007,7 +1098,7 @@ export function LiquidChromeBurstCanvas({
       // 4. 3D Embossed Checkmark emergence (Frame 04 subsurface bulge -> Frame 06/07 crisp 3D chrome)
       let checkProgress = 0.0
       let checkSharp = 0.0
-      if (elapsed >= checkStart) {
+      if (!isInPlaceBurst && elapsed >= checkStart) {
         checkProgress = easeOutCubic(
           clamp01((elapsed - checkStart) / (checkSculpted - checkStart))
         )
@@ -1047,7 +1138,11 @@ export function LiquidChromeBurstCanvas({
 
       gl.drawArrays(gl.TRIANGLES, 0, 6)
 
-      const endTime = getDockTargetRef.current ? dockFadeEnd : endNormal
+      const endTime = isInPlaceBurst
+        ? T_IN_PLACE_END
+        : getDockTargetRef.current
+          ? dockFadeEnd
+          : endNormal
       if (elapsed >= endTime) {
         finishOnce()
         return
@@ -1076,7 +1171,7 @@ export function LiquidChromeBurstCanvas({
       ref={canvasRef}
       aria-hidden="true"
       data-testid="liquid-chrome-burst-canvas"
-      className="fixed inset-0 z-30 w-full h-full pointer-events-none"
+      className={`fixed inset-0 w-full h-full pointer-events-none ${className ?? 'z-30'}`}
     />
   )
 }

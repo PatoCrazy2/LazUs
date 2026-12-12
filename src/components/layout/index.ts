@@ -3,10 +3,23 @@ export {
   useAppShell,
   type AppShellContextValue,
 } from './AppShellContext'
-export { AppTopBar, type AppTopBarProps } from './AppTopBar'
 export {
   FloatingBottomNav,
   type AppNavTab,
   type FloatingBottomNavProps,
 } from './FloatingBottomNav'
 export { PwaUpdateToast } from './PwaUpdateToast'
+export {
+  TabCascadeContainer,
+  TabCascadeItem,
+  type TabCascadeContainerProps,
+  type TabCascadeItemProps,
+} from './TabCascade'
+export {
+  getTabCascadeConfig,
+  getTabOrderIndex,
+  resolveTabDirection,
+  type TabCascadeConfig,
+  type TabCascadeMode,
+  type TabDirection,
+} from './tabCascadeConfig'

@@ -67,7 +67,7 @@ export const ChromeButton = forwardRef<HTMLButtonElement, ChromeButtonProps>(fun
             className="absolute inset-y-0 w-1/2 pointer-events-none"
             style={{
               background:
-                'linear-gradient(105deg, transparent 12%, rgba(255,255,255,0.46) 48%, rgba(255,112,184,0.28) 68%, transparent 88%)',
+                'linear-gradient(105deg, transparent 12%, rgba(255,255,255,0.46) 48%, rgb(var(--silk-accent-rgb) / 0.28) 68%, transparent 88%)',
             }}
             initial={{ x: '-140%' }}
             animate={{ x: '280%' }}
