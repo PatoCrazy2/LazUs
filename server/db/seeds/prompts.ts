@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import type {
   ActivityCategory,
   ActivityOccasion,
@@ -512,5 +513,17 @@ export async function seedActivityPrompts(db: DbClient) {
         specialDate: p.specialDate ?? null,
       }))
     )
-    .onConflictDoNothing({ target: activityPrompts.slug })
+    .onConflictDoUpdate({
+      target: activityPrompts.slug,
+      set: {
+        prompt: sql`excluded.prompt`,
+        category: sql`excluded.category`,
+        tone: sql`excluded.tone`,
+        occasion: sql`excluded.occasion`,
+        intensity: sql`excluded.intensity`,
+        responseType: sql`excluded.response_type`,
+        promptConfig: sql`excluded.prompt_config`,
+        specialDate: sql`excluded.special_date`,
+      },
+    })
 }
