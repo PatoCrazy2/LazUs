@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -13,8 +14,13 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import lazusWordmark from '../assets/lazus-wordmark.webp'
+import { LiquidSilkBackground } from '../components/ui/LiquidSilkBackground'
+
+// Track tab switches between /privacy and /terms so switching tabs crossfades
+// instead of replaying the full bottom-to-top sheet entrance.
+let lastLegalShellUnmountAt = 0
 
 interface SummaryPill {
   icon: ReactNode
@@ -32,10 +38,10 @@ interface LegalSectionCardProps {
 
 function LegalSectionCard({ icon, accentClass, title, children }: LegalSectionCardProps) {
   return (
-    <section className="rounded-[24px] border border-white/85 bg-white/68 p-5 shadow-[0_10px_28px_rgba(42,24,41,0.06)] backdrop-blur-xl space-y-2.5">
+    <section className="rounded-[24px] border border-white/72 bg-white/50 p-5 shadow-[0_12px_32px_rgba(42,24,41,0.08)] backdrop-blur-md space-y-2.5">
       <div className="flex items-center gap-2.5">
         <span
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${accentClass}`}
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-xs ${accentClass}`}
         >
           {icon}
         </span>
@@ -43,7 +49,7 @@ function LegalSectionCard({ icon, accentClass, title, children }: LegalSectionCa
           {title}
         </h2>
       </div>
-      <div className="space-y-2 text-[13.5px] font-ui-soft leading-relaxed text-[#2A1829]/85 pl-[42px]">
+      <div className="space-y-2 text-[13.5px] font-ui-soft leading-relaxed text-[#241223]/90 pl-[42px]">
         {children}
       </div>
     </section>
@@ -65,25 +71,39 @@ function LegalPageShell({
   summaryPills: SummaryPill[]
   children: ReactNode
 }) {
-  return (
-    <div className="relative min-h-[100dvh] w-full overflow-x-hidden bg-[linear-gradient(160deg,#FFF3F9_0%,#F5F0FF_48%,#FFF7F3_100%)] text-[#1F0F1E] pt-safe pb-safe">
-      {/* Ambient Liquid Crystal pastel glows */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden"
-      >
-        <div className="absolute -top-24 -left-20 h-72 w-72 rounded-full bg-[#FFAED8]/35 blur-3xl" />
-        <div className="absolute top-1/3 -right-24 h-80 w-80 rounded-full bg-[#C7B8FF]/30 blur-3xl" />
-        <div className="absolute -bottom-24 left-1/4 h-72 w-72 rounded-full bg-[#FFD4C2]/30 blur-3xl" />
-      </div>
+  const shouldReduceMotion = useReducedMotion()
+  const [isTabSwitch] = useState(() => Date.now() - lastLegalShellUnmountAt < 250)
 
-      {/* Sticky Liquid Glass Header */}
-      <header className="sticky top-0 z-20 border-b border-white/60 bg-white/55 backdrop-blur-xl">
+  useEffect(() => {
+    return () => {
+      lastLegalShellUnmountAt = Date.now()
+    }
+  }, [])
+
+  const sheetInitial = shouldReduceMotion
+    ? { y: 0 }
+    : isTabSwitch
+      ? { y: 6 }
+      : { y: 28 }
+
+  const sheetTransition = shouldReduceMotion
+    ? { duration: 0 }
+    : isTabSwitch
+      ? { duration: 0.16, ease: 'easeOut' as const }
+      : { duration: 0.26, ease: [0.22, 1, 0.36, 1] as const }
+
+  return (
+    <div className="relative min-h-[100dvh] w-full overflow-x-hidden bg-transparent text-[#1F0F1E] pt-safe pb-safe">
+      {/* Live Liquid Crystal silk background (persisted seamlessly from /login & /register) */}
+      <LiquidSilkBackground />
+
+      {/* Sticky Translucent Liquid Glass Header */}
+      <header className="sticky top-0 z-20 border-b border-white/45 bg-white/32 backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-3">
           <Link
             to="/"
             aria-label="Volver a LazUs"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/85 bg-white/75 text-[#1F0F1E] shadow-xs transition-all hover:bg-white active:scale-95"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/75 bg-white/55 text-[#1F0F1E] shadow-xs backdrop-blur-md transition-all hover:bg-white/80 active:scale-95"
           >
             <ArrowLeft className="h-4 w-4 text-[var(--brand-magenta)]" />
           </Link>
@@ -92,7 +112,7 @@ function LegalPageShell({
             <img
               src={lazusWordmark}
               alt="LazUs"
-              className="h-7 w-auto object-contain select-none"
+              className="h-7 w-auto object-contain select-none drop-shadow-[0_4px_10px_rgba(31,15,30,0.12)]"
             />
           </Link>
 
@@ -100,19 +120,24 @@ function LegalPageShell({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-2xl px-4 pt-6 pb-12 space-y-5">
+      <motion.main
+        initial={sheetInitial}
+        animate={{ y: 0 }}
+        transition={sheetTransition}
+        className="relative z-10 mx-auto w-full max-w-2xl px-4 pt-6 pb-12 space-y-5 will-change-transform"
+      >
         {/* Segmented Pill Toggle */}
         <div className="flex justify-center">
           <nav
             aria-label="Documentos legales"
-            className="inline-flex items-center gap-1 rounded-full border border-white/85 bg-white/55 p-1 shadow-[0_6px_20px_rgba(42,24,41,0.06)] backdrop-blur-xl"
+            className="inline-flex items-center gap-1 rounded-full border border-white/70 bg-white/38 p-1 shadow-[0_8px_24px_rgba(42,24,41,0.08)] backdrop-blur-xl"
           >
             <Link
               to="/privacy"
               className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-ui-soft font-semibold transition-all ${
                 activeTab === 'privacy'
-                  ? 'bg-white text-[#1F0F1E] shadow-sm'
-                  : 'text-[#3A1E37]/75 hover:text-[#1F0F1E]'
+                  ? 'bg-white/88 text-[#1F0F1E] shadow-sm'
+                  : 'text-[#2A1829]/80 hover:text-[#1F0F1E]'
               }`}
             >
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--brand-magenta)]" />
@@ -122,8 +147,8 @@ function LegalPageShell({
               to="/terms"
               className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-ui-soft font-semibold transition-all ${
                 activeTab === 'terms'
-                  ? 'bg-white text-[#1F0F1E] shadow-sm'
-                  : 'text-[#3A1E37]/75 hover:text-[#1F0F1E]'
+                  ? 'bg-white/88 text-[#1F0F1E] shadow-sm'
+                  : 'text-[#2A1829]/80 hover:text-[#1F0F1E]'
               }`}
             >
               <FileText className="h-3.5 w-3.5 text-[#6D3FD6]" />
@@ -134,13 +159,13 @@ function LegalPageShell({
 
         {/* Hero Title */}
         <div className="text-center space-y-1.5 px-2">
-          <p className="text-[11px] font-ui-soft font-semibold uppercase tracking-[0.12em] text-[var(--brand-magenta)]/85">
+          <p className="text-[11px] font-ui-soft font-semibold uppercase tracking-[0.12em] text-[#3A1E37]/80">
             Actualizado · {updatedAt}
           </p>
-          <h1 className="font-brand-tagline text-[26px] sm:text-[30px] font-bold tracking-[-0.025em] text-[#1F0F1E]">
+          <h1 className="font-brand-tagline text-[26px] sm:text-[30px] font-bold tracking-[-0.025em] text-[#1F0F1E] drop-shadow-[0_2px_10px_rgba(255,255,255,0.45)]">
             {title}
           </h1>
-          <p className="text-[13.5px] font-ui-soft text-[#3A1E37]/80 max-w-md mx-auto">
+          <p className="text-[13.5px] font-ui-soft text-[#2A1829]/85 max-w-md mx-auto">
             {subtitle}
           </p>
         </div>
@@ -150,10 +175,10 @@ function LegalPageShell({
           {summaryPills.map((item) => (
             <div
               key={item.title}
-              className="rounded-[20px] border border-white/85 bg-white/72 p-3.5 shadow-[0_6px_18px_rgba(42,24,41,0.05)] backdrop-blur-xl flex sm:flex-col items-center sm:items-start gap-3 sm:gap-2"
+              className="rounded-[20px] border border-white/70 bg-white/46 p-3.5 shadow-[0_10px_28px_rgba(42,24,41,0.08)] backdrop-blur-md flex sm:flex-col items-center sm:items-start gap-3 sm:gap-2"
             >
               <span
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${item.accentClass}`}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-xs ${item.accentClass}`}
               >
                 {item.icon}
               </span>
@@ -161,7 +186,7 @@ function LegalPageShell({
                 <p className="text-[13px] font-semibold text-[#1F0F1E] leading-tight">
                   {item.title}
                 </p>
-                <p className="text-[11.5px] font-ui-soft leading-snug text-[#3A1E37]/75">
+                <p className="text-[11.5px] font-ui-soft leading-snug text-[#2A1829]/85">
                   {item.description}
                 </p>
               </div>
@@ -174,25 +199,25 @@ function LegalPageShell({
 
         {/* Contact Pill Footer */}
         <footer className="pt-2">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-[22px] border border-white/85 bg-white/65 px-5 py-4 backdrop-blur-xl shadow-xs text-center sm:text-left">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-[22px] border border-white/72 bg-white/48 px-5 py-4 backdrop-blur-md shadow-[0_10px_28px_rgba(42,24,41,0.08)] text-center sm:text-left">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FFEAF4] text-[#C82874]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/80 text-[#C82874] shadow-xs">
                 <Mail className="h-4 w-4" />
               </span>
-              <div className="text-xs font-ui-soft text-[#3A1E37]/80">
+              <div className="text-xs font-ui-soft text-[#2A1829]/85">
                 <p className="font-semibold text-[#1F0F1E]">¿Dudas o solicitud de borrado?</p>
                 <p>Escríbenos directamente y te respondemos.</p>
               </div>
             </div>
             <a
               href="mailto:hola@lazus.app"
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/90 bg-white/90 px-4 py-2 text-xs font-ui-soft font-semibold text-[var(--brand-magenta)] shadow-xs transition-all hover:bg-white hover:shadow-sm"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/80 px-4 py-2 text-xs font-ui-soft font-semibold text-[var(--brand-magenta)] shadow-xs transition-all hover:bg-white hover:shadow-sm"
             >
               hola@lazus.app
             </a>
           </div>
         </footer>
-      </main>
+      </motion.main>
     </div>
   )
 }
@@ -207,19 +232,19 @@ export function PrivacyPolicyPage() {
       summaryPills={[
         {
           icon: <Lock className="h-4 w-4" />,
-          accentClass: 'bg-[#FFEAF4] text-[#C82874]',
+          accentClass: 'bg-white/80 text-[#C82874]',
           title: 'Solo entre dos',
           description: 'Sin perfiles públicos, sin feed abierto y sin anuncios.',
         },
         {
           icon: <Image className="h-4 w-4" />,
-          accentClass: 'bg-[#F1ECFF] text-[#6D3FD6]',
+          accentClass: 'bg-white/80 text-[#6D3FD6]',
           title: 'Bóveda privada',
           description: 'Fotos y audios en almacenamiento privado con enlaces temporales.',
         },
         {
           icon: <KeyRound className="h-4 w-4" />,
-          accentClass: 'bg-[#E9FBF3] text-[#158057]',
+          accentClass: 'bg-white/80 text-[#158057]',
           title: 'Google mínimo',
           description: 'Solo nombre y correo para iniciar sesión. Nada más.',
         },
@@ -227,7 +252,7 @@ export function PrivacyPolicyPage() {
     >
       <LegalSectionCard
         icon={<Heart className="h-4 w-4" />}
-        accentClass="bg-[#FFEAF4] text-[#C82874]"
+        accentClass="bg-white/80 text-[#C82874]"
         title="1. Qué es LazUs"
       >
         <p>
@@ -239,7 +264,7 @@ export function PrivacyPolicyPage() {
 
       <LegalSectionCard
         icon={<Database className="h-4 w-4" />}
-        accentClass="bg-[#F1ECFF] text-[#6D3FD6]"
+        accentClass="bg-white/80 text-[#6D3FD6]"
         title="2. Datos que recopilamos"
       >
         <ul className="list-disc pl-4 space-y-1.5">
@@ -263,7 +288,7 @@ export function PrivacyPolicyPage() {
 
       <LegalSectionCard
         icon={<ShieldCheck className="h-4 w-4" />}
-        accentClass="bg-[#E9FBF3] text-[#158057]"
+        accentClass="bg-white/80 text-[#158057]"
         title="3. Privacidad, almacenamiento y aislamiento"
       >
         <p>
@@ -280,7 +305,7 @@ export function PrivacyPolicyPage() {
 
       <LegalSectionCard
         icon={<KeyRound className="h-4 w-4" />}
-        accentClass="bg-[#FFF2E5] text-[#C25E00]"
+        accentClass="bg-white/80 text-[#C25E00]"
         title="4. Uso de datos de Google"
       >
         <p>
@@ -292,7 +317,7 @@ export function PrivacyPolicyPage() {
 
       <LegalSectionCard
         icon={<Trash2 className="h-4 w-4" />}
-        accentClass="bg-[#FEECEF] text-[#BE123C]"
+        accentClass="bg-white/80 text-[#BE123C]"
         title="5. Conservación y eliminación"
       >
         <p>
@@ -321,19 +346,19 @@ export function TermsOfServicePage() {
       summaryPills={[
         {
           icon: <Heart className="h-4 w-4" />,
-          accentClass: 'bg-[#FFEAF4] text-[#C82874]',
+          accentClass: 'bg-white/80 text-[#C82874]',
           title: 'Uso entre dos',
           description: 'Pensado para uso personal entre dos personas de mutuo acuerdo.',
         },
         {
           icon: <Sparkles className="h-4 w-4" />,
-          accentClass: 'bg-[#F1ECFF] text-[#6D3FD6]',
+          accentClass: 'bg-white/80 text-[#6D3FD6]',
           title: 'Tu contenido es tuyo',
           description: 'Conservas la propiedad de tus fotos, notas y recuerdos.',
         },
         {
           icon: <CheckCircle2 className="h-4 w-4" />,
-          accentClass: 'bg-[#E9FBF3] text-[#158057]',
+          accentClass: 'bg-white/80 text-[#158057]',
           title: 'Sin letras chiquitas',
           description: 'Uso responsable y sin sorpresas ni monetización de datos.',
         },
@@ -341,7 +366,7 @@ export function TermsOfServicePage() {
     >
       <LegalSectionCard
         icon={<Heart className="h-4 w-4" />}
-        accentClass="bg-[#FFEAF4] text-[#C82874]"
+        accentClass="bg-white/80 text-[#C82874]"
         title="1. Aceptación y uso previsto"
       >
         <p>
@@ -353,7 +378,7 @@ export function TermsOfServicePage() {
 
       <LegalSectionCard
         icon={<Sparkles className="h-4 w-4" />}
-        accentClass="bg-[#F1ECFF] text-[#6D3FD6]"
+        accentClass="bg-white/80 text-[#6D3FD6]"
         title="2. Tu cuenta y tu contenido"
       >
         <p>
@@ -365,7 +390,7 @@ export function TermsOfServicePage() {
 
       <LegalSectionCard
         icon={<ShieldCheck className="h-4 w-4" />}
-        accentClass="bg-[#E9FBF3] text-[#158057]"
+        accentClass="bg-white/80 text-[#158057]"
         title="3. Uso responsable"
       >
         <p>
@@ -378,7 +403,7 @@ export function TermsOfServicePage() {
 
       <LegalSectionCard
         icon={<CheckCircle2 className="h-4 w-4" />}
-        accentClass="bg-[#FFF2E5] text-[#C25E00]"
+        accentClass="bg-white/80 text-[#C25E00]"
         title="4. Disponibilidad y cambios"
       >
         <p>
