@@ -652,9 +652,7 @@ export class MediaService {
     const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
     const lockInfo = computeMonthlyLockInfo(logicalDate)
 
-    // Compilación perezosa del mes activo si hay actividades reveladas o fotos espontáneas
-    await this.compileMonthlyCollageForCouple(coupleCtx.coupleId, coupleCtx.timezone, now)
-
+    // Solo lectura: la compilación del mural mensual ocurre al escribir (createMuralPhoto / reveal de actividad)
     const rows = await this.repo.listMonthlyCollagesForCouple(coupleCtx.coupleId)
     const currentMonthRow = rows.find((row) => row.monthKey === lockInfo.month_key)
     const currentMonthUnlocked = isMonthlyCollageUnlocked(currentMonthRow?.photosCount ?? 0)

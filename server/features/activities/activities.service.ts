@@ -60,7 +60,12 @@ export class ActivitiesService {
     private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init),
     private readonly realtimePublisher?: CoupleEventPublisher,
     private readonly scheduleBackground?: (task: Promise<unknown>) => Promise<void> | void,
-    private readonly pushNotifier?: ActivityPushNotifier
+    private readonly pushNotifier?: ActivityPushNotifier,
+    private readonly onActivityRevealed?: (params: {
+      coupleId: string
+      timezone: string
+      now: Date
+    }) => Promise<unknown>
   ) {
     this.repo = new ActivitiesRepository(db)
   }
@@ -143,6 +148,14 @@ export class ActivitiesService {
         return error.responseBody as SubmitActivityResponse
       }
       throw error
+    }
+
+    if (result.activity_status === 'revealed' && this.onActivityRevealed) {
+      await this.onActivityRevealed({
+        coupleId: coupleCtx.coupleId,
+        timezone: coupleCtx.timezone,
+        now: this.nowProvider(),
+      }).catch(() => undefined)
     }
 
     if (this.realtimePublisher) {

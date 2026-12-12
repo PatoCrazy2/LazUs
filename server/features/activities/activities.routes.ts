@@ -3,6 +3,8 @@ import { zValidator } from '@hono/zod-validator'
 import { SubmitActivityInputSchema } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
+import { MediaService } from '../media/media.service'
+import { createMediaSigner, type MediaSignerEnv } from '../media/r2.signer'
 import {
   createNotificationsService,
   type VapidEnvBindings,
@@ -23,9 +25,14 @@ function getActivitiesService(c: any): ActivitiesService {
   return new ActivitiesService(
     db,
     () => new Date(),
-    (input, init) => fetch(input, init),    publisher,
+    (input, init) => fetch(input, init),
+    publisher,
     (task) => dispatchRealtimeTask(c, task),
-    pushNotifier
+    pushNotifier,
+    async ({ coupleId, timezone, now }) => {
+      const mediaService = new MediaService(db, createMediaSigner(c.env as MediaSignerEnv))
+      await mediaService.compileMonthlyCollageForCouple(coupleId, timezone, now)
+    }
   )
 }
 

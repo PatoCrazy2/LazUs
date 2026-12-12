@@ -452,12 +452,12 @@ export function MomentsGallery({
 }: MomentsGalleryProps) {
   const { user } = useAuth()
   const { partner } = useCouple()
-  const { collages, isLoading } = useWeeklyCollages()
+  const { collages, isLoading } = useWeeklyCollages({ enabled: mode === 'weekly' })
   const {
     collages: monthlyCollages,
     currentMonthLock,
     isLoading: isMonthlyLoading,
-  } = useMonthlyCollages()
+  } = useMonthlyCollages({ enabled: mode === 'monthly' })
   const { uploadMuralPhoto, isUploading: isUploadingMuralPhoto } = useUploadMuralPhoto()
 
   const [exportingId, setExportingId] = useState<string | null>(null)

@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { CreateMuralPhotoResponse } from '../../../../shared'
 import { mediaApi } from '../api/media.api'
 import { compressImageToWebP } from '../utils/image-compressor'
-import { MONTHLY_COLLAGES_QUERY_KEY } from './useMonthlyCollages'
+import { MONTHLY_COLLAGES_QUERY_KEY } from '../query-keys'
 
 export interface UploadMuralPhotoParams {
   file: Blob

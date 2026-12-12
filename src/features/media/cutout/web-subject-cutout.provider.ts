@@ -13,6 +13,7 @@ export type RemoveBackgroundFn = (image: Blob, config?: Config) => Promise<Blob>
 export interface WebSubjectCutoutProviderOptions {
   maxDimension?: number
   timeoutMs?: number
+  proxyToWorker?: boolean
   removeBackgroundFn?: RemoveBackgroundFn
   downscaleFn?: typeof downscaleImageBlob
   validateFn?: typeof validateAndTrimCutoutPng
@@ -77,6 +78,7 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
 
   private readonly maxDimension: number
   private readonly timeoutMs: number
+  private readonly proxyToWorker: boolean
   private readonly removeBackgroundFn?: RemoveBackgroundFn
   private readonly downscaleFn: typeof downscaleImageBlob
   private readonly validateFn: typeof validateAndTrimCutoutPng
@@ -85,6 +87,7 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
   constructor(options: WebSubjectCutoutProviderOptions = {}) {
     this.maxDimension = options.maxDimension ?? MAX_CUTOUT_DIMENSION
     this.timeoutMs = options.timeoutMs ?? DEFAULT_SEGMENTATION_TIMEOUT_MS
+    this.proxyToWorker = options.proxyToWorker ?? true
     this.removeBackgroundFn = options.removeBackgroundFn
     this.downscaleFn = options.downscaleFn ?? downscaleImageBlob
     this.validateFn = options.validateFn ?? validateAndTrimCutoutPng
@@ -104,7 +107,7 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
         model: 'isnet_quint8',
         device: 'cpu',
         rescale: true,
-        proxyToWorker: false,
+        proxyToWorker: this.proxyToWorker,
         debug: false,
         output: {
           format: 'image/png',

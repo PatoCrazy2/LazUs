@@ -43,7 +43,7 @@ describe('SubjectCutoutProvider + Caché Dexie v3 + Fallback orgánico', () => {
       expect.objectContaining({
         model: 'isnet_quint8',
         device: 'cpu',
-        proxyToWorker: false,
+        proxyToWorker: true,
       })
     )
     expect(validateFn).toHaveBeenCalledWith(rawPng, { maxDimension: 600 })

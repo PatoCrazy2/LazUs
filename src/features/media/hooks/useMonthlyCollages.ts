@@ -3,22 +3,28 @@ import type { MonthlyCollageItem } from '../../../../shared'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { mediaApi } from '../api/media.api'
+import { MONTHLY_COLLAGES_QUERY_KEY } from '../query-keys'
 import {
   renderMonthlyCollageCanvas,
   type CollageTheme,
 } from '../utils/collage-renderer'
 
-export const MONTHLY_COLLAGES_QUERY_KEY = ['media', 'collages', 'monthly'] as const
+export { MONTHLY_COLLAGES_QUERY_KEY }
 
-export function useMonthlyCollages() {
+export interface UseMonthlyCollagesOptions {
+  enabled?: boolean
+}
+
+export function useMonthlyCollages(options?: UseMonthlyCollagesOptions) {
   const queryClient = useQueryClient()
   const { isAuthenticated, user } = useAuth()
   const { couple, partner } = useCouple()
   const hasActiveCouple = couple?.status === 'active'
+  const isEnabled = options?.enabled ?? true
 
   const collagesQuery = useQuery({
     queryKey: MONTHLY_COLLAGES_QUERY_KEY,
-    enabled: isAuthenticated && hasActiveCouple,
+    enabled: isEnabled && isAuthenticated && hasActiveCouple,
     staleTime: 2 * 60 * 1000,
     queryFn: async () => await mediaApi.listMonthlyCollages(),
   })

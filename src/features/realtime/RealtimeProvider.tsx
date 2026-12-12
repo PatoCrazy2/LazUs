@@ -5,7 +5,7 @@ import { ACTIVITY_HISTORY_QUERY_KEY } from '../activities/hooks/useActivityHisto
 import { TODAY_ACTIVITY_QUERY_KEY } from '../activities/hooks/useTodayActivity'
 import { AUTH_QUERY_KEY, useAuth } from '../auth/hooks/useAuth'
 import { COUPLE_CURRENT_QUERY_KEY, useCouple } from '../couple/hooks/useCouple'
-import { MONTHLY_COLLAGES_QUERY_KEY, WEEKLY_COLLAGES_QUERY_KEY } from '../media'
+import { MONTHLY_COLLAGES_QUERY_KEY, WEEKLY_COLLAGES_QUERY_KEY } from '../media/query-keys'
 import { CoupleRealtimeClient, type RealtimeConnectionStatus } from './realtime.client'
 import {
   type AffectionPulse,

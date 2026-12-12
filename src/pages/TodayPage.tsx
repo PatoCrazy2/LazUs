@@ -13,7 +13,7 @@ import {
 import { AffectionGestureCard } from '../features/affection'
 import { useAuth } from '../features/auth/hooks/useAuth'
 import { useCouple } from '../features/couple/hooks/useCouple'
-import { CaptureMomentButton } from '../features/media'
+import { CaptureMomentButton } from '../features/media/capture'
 import {
   ContextualPushPrompt,
   markPostSealPushModalSeen,

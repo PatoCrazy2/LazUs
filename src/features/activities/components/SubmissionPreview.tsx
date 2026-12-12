@@ -1,7 +1,7 @@
 import { CloudUpload } from 'lucide-react'
 import type { SubmissionItem } from '../../../../shared'
 import { GlassPanel } from '../../../components/ui'
-import { PrivateMediaImage, PrivateVoicePlayer } from '../../media'
+import { PrivateMediaImage, PrivateVoicePlayer } from '../../media/primitives'
 import { DrawingReplayViewer } from './DrawingReplayViewer'
 import { MusicPlayerCard } from './MusicPlayerCard'
 

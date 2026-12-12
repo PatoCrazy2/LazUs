@@ -19,7 +19,7 @@ import {
   VoiceRecorderInput,
   type RecordedVoiceNote,
   type SelectedPhotoMedia,
-} from '../../media'
+} from '../../media/primitives'
 import { useMusicSearch } from '../hooks/useMusicSearch'
 import { buildDrawingPayload } from '../utils/drawing-engine'
 import { DrawingCanvasInput } from './DrawingCanvasInput'

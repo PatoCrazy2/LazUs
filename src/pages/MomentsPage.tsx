@@ -2,7 +2,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { TabCascadeContainer, TabCascadeItem } from '../components/layout/TabCascade'
 import {
@@ -13,8 +13,13 @@ import {
 } from '../components/ui'
 import { MomentsCalendar } from '../features/activities/components'
 import { useCouple } from '../features/couple/hooks/useCouple'
-import { LazUsModeOverlay } from '../features/media'
 import type { MomentsTab } from '../router'
+
+const LazyLazUsModeOverlay = lazy(() =>
+  import('../features/media/mural-overlay').then((m) => ({
+    default: m.LazUsModeOverlay,
+  }))
+)
 
 export function MomentsPage() {
   const { partner } = useCouple()
@@ -193,14 +198,18 @@ export function MomentsPage() {
         />
       )}
 
-      <LazUsModeOverlay
-        isOpen={isLazUsMode}
-        onClose={closeLazUsMode}
-        onExitComplete={handleLazUsExitComplete}
-        selectedMonthKey={month ?? null}
-        onSelectMonthKey={handleSelectMonth}
-        originPoint={originPoint}
-      />
+      {(isMorphing || isLazUsMode || isExitingLazUs) && (
+        <Suspense fallback={null}>
+          <LazyLazUsModeOverlay
+            isOpen={isLazUsMode}
+            onClose={closeLazUsMode}
+            onExitComplete={handleLazUsExitComplete}
+            selectedMonthKey={month ?? null}
+            onSelectMonthKey={handleSelectMonth}
+            originPoint={originPoint}
+          />
+        </Suspense>
+      )}
     </TabCascadeContainer>
   )
 }

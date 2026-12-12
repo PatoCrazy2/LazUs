@@ -279,7 +279,7 @@ export function LazUsModeOverlay({
   const [hasOnboarded, setHasOnboarded] = useState<boolean>(() =>
     initialOnboarded !== undefined ? initialOnboarded : readHasOnboarded()
   )
-  const { collages: monthlyCollages, currentMonthLock } = useMonthlyCollages()
+  const { collages: monthlyCollages, currentMonthLock } = useMonthlyCollages({ enabled: isOpen })
 
   // Determinar si el mes activo está desbloqueado para elegir el título ("Comparte tu mes" vs "Explora tu mes")
   const selectedCollage = selectedMonthKey

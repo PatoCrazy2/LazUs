@@ -571,6 +571,10 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
       }))
     )
 
+    // Como el seed anterior inserta directo en DB (sin pasar por createMuralPhoto), compilamos explícitamente
+    const mediaService = new MediaService(db, createMediaSigner(env))
+    await mediaService.compileMonthlyCollageForCouple(coupleId, 'America/Mexico_City')
+
     const listRes = await app.request(
       '/api/media/collages/monthly',
       { method: 'GET', headers: { Cookie: userA.cookie } },
@@ -589,5 +593,38 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
     expect(listData.items[0]!.photos).toHaveLength(16)
     expect(listData.items[0]!.photos.filter((p) => p.source === 'activity')).toHaveLength(2)
     expect(listData.items[0]!.photos.filter((p) => p.source === 'mural')).toHaveLength(14)
+  })
+
+  it('6. GET /api/media/collages/monthly es solo lectura (no compila ni escribe en DB al leer)', async () => {
+    const { userA, coupleId } = await createPairedCouple('monthly-readonly')
+    const db = getDb(env.DATABASE_URL)
+    const service = new MediaService(db, createMediaSigner(env))
+    const compileSpy = vi.spyOn(service, 'compileMonthlyCollageForCouple')
+
+    const result = await service.listMonthlyCollages(userA.userId)
+    expect(result.items).toHaveLength(0)
+    expect(compileSpy).not.toHaveBeenCalled()
+
+    // Incluso si existe una fila sin compilar insertada manualmente, GET no escribe en monthly_collages
+    const { logicalDate } = computeLogicalDateParts('America/Mexico_City')
+    await db.insert(muralPhotos).values({
+      coupleId,
+      userId: userA.userId,
+      mediaKey: `couples/${coupleId}/photo/raw-uncompiled.webp`,
+      logicalDate,
+      monthKey: logicalDate.slice(0, 7),
+    })
+
+    const res = await app.request(
+      '/api/media/collages/monthly',
+      { method: 'GET', headers: { Cookie: userA.cookie } },
+      env
+    )
+    expect(res.status).toBe(200)
+    const rows = await db
+      .select()
+      .from(monthlyCollages)
+      .where(eq(monthlyCollages.coupleId, coupleId))
+    expect(rows).toHaveLength(0)
   })
 })
