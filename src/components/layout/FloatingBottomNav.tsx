@@ -35,8 +35,8 @@ const NAV_TABS: readonly NavTabItem[] = [
 
 const NAV_PADDING_PX = 4
 const NAV_GAP_PX = 4
-const LONG_PRESS_MS = 120
-const DRAG_THRESHOLD_PX = 6
+const LONG_PRESS_MS = 70
+const DRAG_THRESHOLD_PX = 4
 const EDGE_OVERSCROLL_MAX = 0.08
 const MAX_BAR_PINCH_PX = 3.8
 
@@ -149,9 +149,11 @@ export function FloatingBottomNav({
   const [navSize, setNavSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
 
   const navRef = useRef<HTMLElement | null>(null)
+  const surfaceRef = useRef<HTMLDivElement | null>(null)
   const navSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 })
   const clipPathRef = useRef<SVGPathElement | null>(null)
   const borderPathRef = useRef<SVGPathElement | null>(null)
+  const isPinchActiveRef = useRef(false)
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dragStateRef = useRef<{
     pointerId: number | null
@@ -159,12 +161,14 @@ export function FloatingBottomNav({
     currentX: number
     isScrubbing: boolean
     lastTab: AppNavTab | null
+    cachedRect: { left: number; width: number; scaleX: number } | null
   }>({
     pointerId: null,
     startX: 0,
     currentX: 0,
     isScrubbing: false,
     lastTab: null,
+    cachedRect: null,
   })
   const suppressClickRef = useRef(false)
 
@@ -173,17 +177,17 @@ export function FloatingBottomNav({
   const trackWidthMv = useMotionValue(0)
   const posTarget = useMotionValue(activeIndex)
   const smoothPos = useSpring(posTarget, {
-    stiffness: 520,
-    damping: 36,
-    mass: 0.72,
+    stiffness: 620,
+    damping: 38,
+    mass: 0.62,
   })
   const smoothPosVelocity = useVelocity(smoothPos)
 
   const lensTarget = useMotionValue(0)
   const lensProgress = useSpring(lensTarget, {
-    stiffness: 560,
-    damping: 30,
-    mass: 0.65,
+    stiffness: 640,
+    damping: 32,
+    mass: 0.58,
   })
 
   // Pop de toda la barra al mantener pulsado / arrastrar
@@ -237,34 +241,52 @@ export function FloatingBottomNav({
   })
 
   const syncBarPinchPaths = useCallback(
-    (pos: number, lens: number) => {
+    (pos: number, lens: number, force = false) => {
       const { width, height } = navSizeRef.current
       if (width <= 0 || height <= 0) return
+
+      const pinchDepth = shouldReduceMotion ? 0 : MAX_BAR_PINCH_PX * Math.max(0, lens)
+      const isPinched = pinchDepth > 0.05
+
+      // En reposo y en taps normales (lens === 0), evitar mutar el SVG/clip-path en cada frame
+      // para no invalidar el backdrop-filter de la barra en GPU.
+      if (!isPinched && !isPinchActiveRef.current && !force) {
+        return
+      }
+
+      isPinchActiveRef.current = isPinched
+
+      if (surfaceRef.current) {
+        const clipVal = isPinched ? `url(#${clipPathId})` : ''
+        surfaceRef.current.style.clipPath = clipVal
+        surfaceRef.current.style.setProperty('-webkit-clip-path', clipVal)
+      }
 
       const innerWidth = Math.max(1, width - NAV_PADDING_PX * 2)
       const slotWidth = (innerWidth - NAV_GAP_PX * (NAV_TABS.length - 1)) / NAV_TABS.length
       const centerX = NAV_PADDING_PX + slotWidth / 2 + pos * (slotWidth + NAV_GAP_PX)
-      const pinchDepth = shouldReduceMotion ? 0 : MAX_BAR_PINCH_PX * Math.max(0, lens)
       const halfSpan = slotWidth * 0.62
 
-      if (clipPathRef.current) {
+      if (clipPathRef.current && (isPinched || force)) {
         clipPathRef.current.setAttribute(
           'd',
-          buildPinchedPillPath(width, height, centerX, pinchDepth, halfSpan, 0)
+          buildPinchedPillPath(width, height, centerX, isPinched ? pinchDepth : 0, halfSpan, 0)
         )
       }
       if (borderPathRef.current) {
         borderPathRef.current.setAttribute(
           'd',
-          buildPinchedPillPath(width, height, centerX, pinchDepth, halfSpan, 0.75)
+          buildPinchedPillPath(width, height, centerX, isPinched ? pinchDepth : 0, halfSpan, 0.75)
         )
       }
     },
-    [shouldReduceMotion]
+    [clipPathId, shouldReduceMotion]
   )
 
   useMotionValueEvent(smoothPos, 'change', (latestPos) => {
-    syncBarPinchPaths(latestPos, lensProgress.get())
+    const latestLens = lensProgress.get()
+    if (latestLens <= 0.001 && !isPinchActiveRef.current) return
+    syncBarPinchPaths(latestPos, latestLens)
   })
 
   useMotionValueEvent(lensProgress, 'change', (latestLens) => {
@@ -303,7 +325,7 @@ export function FloatingBottomNav({
 
   useLayoutEffect(() => {
     if (navSize.width > 0 && navSize.height > 0) {
-      syncBarPinchPaths(smoothPos.get(), lensProgress.get())
+      syncBarPinchPaths(smoothPos.get(), lensProgress.get(), true)
     }
   }, [lensProgress, navSize.height, navSize.width, smoothPos, syncBarPinchPaths])
 
@@ -377,24 +399,37 @@ export function FloatingBottomNav({
       suppressClickRef.current = false
       return
     }
+    const nextIndex = getTabIndex(tab)
+    // Arrancar el spring en el mismo instante del tap, antes del re-render de la pestaña
+    posTarget.set(nextIndex)
+    if (shouldReduceMotion) {
+      smoothPos.jump(nextIndex)
+    }
     if (tab !== activeTab) {
       triggerHaptic(8)
     }
     onSelectTab(tab)
   }
 
-  const resolveContinuousPosFromClientX = (clientX: number): number | null => {
+  const readNavRectMetrics = (): { left: number; width: number; scaleX: number } | null => {
     const nav = navRef.current
     if (!nav) return null
     const rect = nav.getBoundingClientRect()
     if (rect.width <= 0) return null
     const scaleX = nav.clientWidth > 0 ? rect.width / nav.clientWidth : 1
+    return { left: rect.left, width: rect.width, scaleX }
+  }
+
+  const resolveContinuousPosFromClientX = (clientX: number): number | null => {
+    const metrics = dragStateRef.current.cachedRect ?? readNavRectMetrics()
+    if (!metrics) return null
+    const { left, width, scaleX } = metrics
     const scaledPadding = NAV_PADDING_PX * scaleX
     const scaledGap = NAV_GAP_PX * scaleX
-    const innerWidth = Math.max(1, rect.width - scaledPadding * 2)
+    const innerWidth = Math.max(1, width - scaledPadding * 2)
     const slotWidth = (innerWidth - scaledGap * (NAV_TABS.length - 1)) / NAV_TABS.length
     const slotStep = slotWidth + scaledGap
-    const firstCenterX = rect.left + scaledPadding + slotWidth / 2
+    const firstCenterX = left + scaledPadding + slotWidth / 2
     const rawPos = (clientX - firstCenterX) / slotStep
     const maxIndex = NAV_TABS.length - 1
 
@@ -456,6 +491,7 @@ export function FloatingBottomNav({
       currentX: e.clientX,
       isScrubbing: false,
       lastTab: activeTab,
+      cachedRect: readNavRectMetrics(),
     }
 
     holdTimerRef.current = setTimeout(() => {
@@ -503,6 +539,7 @@ export function FloatingBottomNav({
       currentX: 0,
       isScrubbing: false,
       lastTab: null,
+      cachedRect: null,
     }
 
     if (wasScrubbing) {
@@ -567,12 +604,9 @@ export function FloatingBottomNav({
         {hasMeasuredTrack && (
           <>
             <div
+              ref={surfaceRef}
               aria-hidden="true"
               className="liquid-nav-bar-surface pointer-events-none absolute inset-0 rounded-full"
-              style={{
-                clipPath: `url(#${clipPathId})`,
-                WebkitClipPath: `url(#${clipPathId})`,
-              }}
             />
             <svg
               aria-hidden="true"
