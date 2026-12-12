@@ -1,27 +1,34 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { AlertCircle, ArrowRight, CheckCircle2, Loader2, Mail, Send, ShieldCheck } from 'lucide-react'
-import React, { useEffect, useState } from 'react'
+import { AlertCircle, ArrowRight, CheckCircle2, Loader2, Mail, Send } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { VerifyEmailInputSchema } from '../../../../shared'
 import { AuthApiError, authApi } from '../api/auth.api'
-import { useAuth } from '../hooks/useAuth'
+import { AUTH_QUERY_KEY, useAuth } from '../hooks/useAuth'
 import { authStore } from '../store/auth.store'
+
+const AUTO_REDIRECT_DELAY_MS = 2000
 
 export function VerifyEmailCard() {
   const navigate = useNavigate()
-  const { user, isAuthenticated } = useAuth()
+  const queryClient = useQueryClient()
+  const { user, isAuthenticated, hasResolvedInitialAuth } = useAuth()
   const search = useSearch({ strict: false }) as { token?: string }
   const token = search.token || ''
 
-  const [isVerifying, setIsVerifying] = useState(false)
+  const [isVerifying, setIsVerifying] = useState(Boolean(token))
   const [isVerified, setIsVerified] = useState(false)
   const [verifyError, setVerifyError] = useState<string | null>(null)
+  const hasTriggeredVerifyRef = useRef(false)
 
   // Resend state for expired or invalid token
   const [resendEmail, setResendEmail] = useState(user?.email || '')
   const [isResending, setIsResending] = useState(false)
   const [resendSuccess, setResendSuccess] = useState(false)
   const [resendError, setResendError] = useState<string | null>(null)
+
+  const alreadyVerified = Boolean(isAuthenticated && user?.emailVerified)
 
   // Invariant 2.2: Ensure referrer policy is set to prevent email scanner token leakage
   useEffect(() => {
@@ -34,38 +41,78 @@ export function VerifyEmailCard() {
     }
   }, [])
 
-  const handleVerify = async () => {
-    if (!token || isVerifying) return
+  // Auto-verify on mount via POST (protects against GET email prefetching while removing extra click)
+  useEffect(() => {
+    if (!hasResolvedInitialAuth) return
 
-    setVerifyError(null)
+    if (alreadyVerified) {
+      setIsVerifying(false)
+      setIsVerified(true)
+      return
+    }
+
+    if (!token) {
+      setIsVerifying(false)
+      return
+    }
+
+    if (hasTriggeredVerifyRef.current) return
+    hasTriggeredVerifyRef.current = true
+
     const validation = VerifyEmailInputSchema.safeParse({ token })
     if (!validation.success) {
+      setIsVerifying(false)
       setVerifyError('El enlace de verificación no contiene un formato de token válido.')
       return
     }
 
+    let cancelled = false
     setIsVerifying(true)
-    try {
-      await authApi.verifyEmail(validation.data)
-      setIsVerified(true)
+    setVerifyError(null)
 
-      // Update local Dexie store if currently logged in
-      if (isAuthenticated && user) {
-        await authStore.saveProfile({
-          ...user,
-          emailVerified: true,
-        })
+    void (async () => {
+      try {
+        await authApi.verifyEmail(validation.data)
+        if (cancelled) return
+
+        setIsVerified(true)
+
+        if (isAuthenticated && user) {
+          const verifiedUser = { ...user, emailVerified: true }
+          await authStore.saveProfile(verifiedUser)
+          queryClient.setQueryData(AUTH_QUERY_KEY, verifiedUser)
+        }
+        void queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEY })
+      } catch (err: unknown) {
+        if (cancelled) return
+        if (err instanceof AuthApiError) {
+          setVerifyError(err.message)
+        } else {
+          setVerifyError('No pudimos verificar tu correo. El enlace puede haber expirado.')
+        }
+      } finally {
+        if (!cancelled) {
+          setIsVerifying(false)
+        }
       }
-    } catch (err: unknown) {
-      if (err instanceof AuthApiError) {
-        setVerifyError(err.message)
-      } else {
-        setVerifyError('No pudimos verificar tu correo. El enlace puede haber expirado.')
-      }
-    } finally {
-      setIsVerifying(false)
+    })()
+
+    return () => {
+      cancelled = true
     }
-  }
+  }, [alreadyVerified, hasResolvedInitialAuth, isAuthenticated, queryClient, token, user])
+
+  // Auto-redirect to / after 2s when verified with an active session
+  useEffect(() => {
+    if (!isVerified || !isAuthenticated) return
+    const timer = window.setTimeout(() => {
+      void navigate({ to: '/', replace: true })
+    }, AUTO_REDIRECT_DELAY_MS)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [isAuthenticated, isVerified, navigate])
 
   const handleResend = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -106,25 +153,27 @@ export function VerifyEmailCard() {
       {/* Contenido principal */}
       <section className="space-y-4 my-auto pt-1 pb-1">
         {isVerified ? (
-          /* Case A: Success */
-          <div className="text-center space-y-5 py-5 px-4 rounded-[22px] bg-white/70 backdrop-blur-md border border-white/80 shadow-sm">
-            <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center mx-auto">
+          /* Case A: Success (immediate auto-verify complete) */
+          <div className="text-center space-y-5 py-6 px-5 rounded-[26px] bg-white/65 backdrop-blur-xl border border-white/85 shadow-[0_14px_34px_rgba(42,24,41,0.1)]">
+            <div className="w-14 h-14 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-7 h-7" />
             </div>
             <div className="space-y-1.5">
               <h2 className="text-lg font-semibold text-[#18181B]">
-                ¡Correo verificado con éxito!
+                {alreadyVerified ? '¡Tu correo ya está verificado!' : '¡Correo verificado!'}
               </h2>
-              <p className="text-[13.5px] text-[#52525B] leading-relaxed">
-                Tu cuenta está completamente validada y segura.
+              <p className="text-[13.5px] text-[#3A1E37]/80 leading-relaxed">
+                {isAuthenticated
+                  ? 'Tu cuenta está lista. Redirigiendo a tu espacio...'
+                  : 'Tu cuenta quedó validada. Ya puedes iniciar sesión.'}
               </p>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-1">
               {isAuthenticated ? (
                 <button
                   type="button"
-                  onClick={() => void navigate({ to: '/' })}
+                  onClick={() => void navigate({ to: '/', replace: true })}
                   className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
                 >
                   <img
@@ -135,7 +184,7 @@ export function VerifyEmailCard() {
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
                   />
                   <span className="relative z-10 flex items-center gap-2">
-                    <span>Continuar a nuestro espacio</span>
+                    <span>Ir a mi espacio</span>
                     <ArrowRight className="w-4 h-4 text-white/95" strokeWidth={2.2} />
                   </span>
                 </button>
@@ -159,35 +208,51 @@ export function VerifyEmailCard() {
               )}
             </div>
           </div>
-        ) : verifyError || !token ? (
-          /* Case B: Invalid or expired token -> Dual Recovery Flow */
+        ) : isVerifying ? (
+          /* Case B: Auto-verifying in progress */
+          <div className="text-center space-y-4 py-8 px-5 rounded-[26px] bg-white/60 backdrop-blur-xl border border-white/80 shadow-[0_14px_34px_rgba(42,24,41,0.08)]">
+            <div className="w-12 h-12 rounded-full bg-white/85 border border-white text-[var(--brand-magenta)] flex items-center justify-center mx-auto shadow-xs">
+              <Loader2 className="w-6 h-6 animate-spin" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-[16px] font-semibold text-[#1F0F1E]">
+                Confirmando tu correo...
+              </h2>
+              <p className="text-[13px] text-[#3A1E37]/75">
+                Solo tomará un instante.
+              </p>
+            </div>
+          </div>
+        ) : (
+          /* Case C: Invalid, missing or expired token -> Recovery / Resend Flow */
           <div className="space-y-4 pt-1">
-            <div className="flex items-start gap-3 p-3.5 rounded-[15px] bg-amber-500/10 border border-amber-500/20 text-amber-900 text-xs">
+            <div className="flex items-start gap-3 p-3.5 rounded-[18px] bg-white/60 backdrop-blur-md border border-amber-500/25 text-amber-950 text-xs shadow-xs">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
               <div>
                 <p className="font-semibold">
                   {!token ? 'Enlace incompleto' : 'Enlace expirado o inválido'}
                 </p>
-                <p className="text-amber-800/90 mt-0.5">
-                  {!token
-                    ? 'No detectamos un token en la dirección del enlace.'
-                    : 'Este enlace de verificación ya fue utilizado o ha caducado.'}
+                <p className="text-amber-900/85 mt-0.5">
+                  {verifyError ||
+                    (!token
+                      ? 'No detectamos un token en la dirección del enlace.'
+                      : 'Este enlace de verificación ya fue utilizado o ha caducado.')}
                 </p>
               </div>
             </div>
 
             {resendSuccess ? (
-              <div className="text-center space-y-3 py-4 px-2">
-                <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center mx-auto">
+              <div className="text-center space-y-3 py-5 px-4 rounded-[22px] bg-white/65 backdrop-blur-xl border border-white/85 shadow-sm">
+                <div className="w-12 h-12 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <p className="text-[13.5px] text-[#71717A]">
+                <p className="text-[13.5px] text-[#3A1E37]/85">
                   Hemos enviado un nuevo enlace a tu correo. Revisa tu bandeja de entrada o spam.
                 </p>
                 {isAuthenticated && (
                   <Link
                     to="/"
-                    className="inline-block text-[13px] text-[#18181B] font-medium hover:underline underline-offset-2"
+                    className="inline-block text-[13px] text-[#1F0F1E] font-semibold hover:underline underline-offset-2"
                   >
                     Volver a mi espacio
                   </Link>
@@ -203,9 +268,10 @@ export function VerifyEmailCard() {
 
                 {isAuthenticated && user ? (
                   /* Authenticated 1-click resend without typing email */
-                  <div className="space-y-3">
-                    <p className="text-[13.5px] text-[#71717A]">
-                      ¿Deseas que te enviemos un nuevo enlace a <span className="font-semibold text-[#18181B]">{user.email}</span>?
+                  <div className="space-y-3 rounded-[22px] bg-white/55 backdrop-blur-xl border border-white/80 p-4 shadow-xs">
+                    <p className="text-[13.5px] text-[#3A1E37]/85">
+                      ¿Deseas que te enviemos un nuevo enlace a{' '}
+                      <span className="font-semibold text-[#1F0F1E]">{user.email}</span>?
                     </p>
                     <button
                       type="button"
@@ -294,52 +360,6 @@ export function VerifyEmailCard() {
                 )}
               </div>
             )}
-          </div>
-        ) : (
-          /* Case C: Valid initial token state -> Interactive POST Confirmation */
-          <div className="text-center space-y-5 py-5 px-4 rounded-[22px] bg-white/70 backdrop-blur-md border border-white/80 shadow-sm">
-            <div className="w-14 h-14 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-600 flex items-center justify-center mx-auto">
-              <ShieldCheck className="w-7 h-7" />
-            </div>
-
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-semibold text-[#18181B]">
-                Confirma tu correo
-              </h2>
-              <p className="text-[13.5px] text-[#52525B] leading-relaxed">
-                Presiona el botón a continuación para verificar tu cuenta y activar la sincronización completa.
-              </p>
-            </div>
-
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={handleVerify}
-                disabled={isVerifying}
-                className="relative w-full h-[54px] rounded-full text-white text-[15px] font-semibold tracking-tight flex items-center justify-center gap-2 active:scale-[0.985] transition-transform cursor-pointer disabled:opacity-60 drop-shadow-[0_10px_22px_rgba(24,24,27,0.28)]"
-              >
-                <img
-                  src={lazusChromeButton}
-                  alt=""
-                  aria-hidden="true"
-                  decoding="async"
-                  className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
-                />
-                <span className="relative z-10 flex items-center gap-2">
-                  {isVerifying ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-white" />
-                      <span>Verificando tu cuenta...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Confirmar mi correo</span>
-                      <ArrowRight className="w-4 h-4 text-white/95" strokeWidth={2.2} />
-                    </>
-                  )}
-                </span>
-              </button>
-            </div>
           </div>
         )}
       </section>

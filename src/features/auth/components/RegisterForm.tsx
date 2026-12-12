@@ -362,6 +362,17 @@ export function RegisterForm() {
             Iniciar sesión
           </Link>
         </p>
+        <p className="text-[11.5px] text-[#2A1829]/70 leading-relaxed">
+          Al crear cuenta aceptas las{' '}
+          <Link to="/terms" className="underline underline-offset-2 hover:text-[#1F0F1E]">
+            Condiciones del Servicio
+          </Link>{' '}
+          y la{' '}
+          <Link to="/privacy" className="underline underline-offset-2 hover:text-[#1F0F1E]">
+            Política de Privacidad
+          </Link>
+          .
+        </p>
       </motion.footer>
     </div>
   )
