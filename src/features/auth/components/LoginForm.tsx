@@ -139,6 +139,9 @@ export function LoginForm() {
           <p className="font-brand-tagline text-[15.5px] font-medium leading-snug text-[#1F0F1E]/90 tracking-[-0.01em]">
             El espacio compartido para los dos.
           </p>
+          <p className="text-[12.5px] text-[#3A1E37]/80 leading-snug max-w-[300px] mx-auto">
+            Aplicación privada para parejas: preguntas diarias, notas, recuerdos y mural mensual.
+          </p>
         </div>
       </motion.section>
 
@@ -307,11 +310,16 @@ export function LoginForm() {
             Crear cuenta
           </Link>
         </p>
-        <p className="text-[11.5px] text-[#2A1829]/70">
-          Al continuar aceptas los{' '}
-          <span className="underline underline-offset-2 hover:text-[#1F0F1E] cursor-pointer">
-            Términos y Condiciones
-          </span>
+        <p className="text-[11.5px] text-[#2A1829]/70 leading-relaxed">
+          Al continuar aceptas las{' '}
+          <Link to="/terms" className="underline underline-offset-2 hover:text-[#1F0F1E]">
+            Condiciones del Servicio
+          </Link>{' '}
+          y la{' '}
+          <Link to="/privacy" className="underline underline-offset-2 hover:text-[#1F0F1E]">
+            Política de Privacidad
+          </Link>
+          .
         </p>
       </motion.footer>
     </div>
