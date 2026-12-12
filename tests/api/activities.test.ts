@@ -329,7 +329,7 @@ describe('Feature Activities - Hito 3 (Catálogo 3 Ejes & Zero-Leak Blind Reveal
 
     const xmasActivity = await service.getOrCreateTodayActivity(userA.userId)
     expect(xmasActivity.occasion).toBe('special_date')
-    expect(xmasActivity.prompt).toContain('Navidad')
+    expect(xmasActivity.prompt).toContain('regalos favoritos')
 
     const musicResult = await service.searchMusic('Yellow Coldplay')
     expect(musicResult.tracks).toHaveLength(1)

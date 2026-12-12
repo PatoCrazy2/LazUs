@@ -39,6 +39,8 @@ const ENABLED_HITO3_RESPONSE_TYPES: ActivityResponseType[] = [
   'music',
   'photo_only',
   'both',
+  'voice',
+  'drawing',
 ]
 
 export interface CoupleActivityContext {
