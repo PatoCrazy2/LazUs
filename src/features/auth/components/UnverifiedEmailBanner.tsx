@@ -56,7 +56,7 @@ export const UnverifiedEmailBanner = memo(function UnverifiedEmailBanner({
             <Mail className="w-3.5 h-3.5" aria-hidden="true" />
           </span>
           <span className="truncate font-ui-soft text-[12px] text-[#2A1829]/90">
-            Confirma tu correo{' '}
+            Verifica tu correo{' '}
             <span className="font-semibold text-[#1F0F1E] hidden sm:inline">({user.email})</span>
           </span>
         </div>
