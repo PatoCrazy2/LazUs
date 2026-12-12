@@ -143,6 +143,38 @@ function buildValidSubmissionBody(
           },
         },
       }
+    case 'voice':
+      return {
+        client_mutation_id: clientMutationId,
+        activity_id: activity.id,
+        media_key: `couples/${coupleId}/voice/${secretTag}.webm`,
+        payload: {
+          type: 'voice',
+          duration_sec: 5,
+          mime_type: 'audio/webm',
+        },
+      }
+    case 'drawing':
+      return {
+        client_mutation_id: clientMutationId,
+        activity_id: activity.id,
+        content: `Dibujo secreto ${secretTag}`,
+        payload: {
+          type: 'drawing',
+          aspect_ratio: 1,
+          strokes: [
+            {
+              tool: 'pen',
+              color: '#C82874',
+              size: 0.02,
+              points: [
+                [0.2, 0.2],
+                [0.8, 0.8],
+              ],
+            },
+          ],
+        },
+      }
     case 'photo_only':
       return {
         client_mutation_id: clientMutationId,
