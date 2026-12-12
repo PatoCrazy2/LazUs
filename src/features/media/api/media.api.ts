@@ -1,6 +1,7 @@
 import {
   CreateMuralPhotoResponseSchema,
   MonthlyCollageListResponseSchema,
+  RequestBatchViewUrlsResponseSchema,
   RequestUploadUrlResponseSchema,
   RequestViewUrlResponseSchema,
   SaveRenderedCollageResponseSchema,
@@ -10,6 +11,7 @@ import {
   type CreateMuralPhotoResponse,
   type MediaKind,
   type MonthlyCollageListResponse,
+  type RequestBatchViewUrlsResponse,
   type RequestUploadUrlInput,
   type RequestUploadUrlResponse,
   type RequestViewUrlResponse,
@@ -116,6 +118,27 @@ export const mediaApi = {
     }
 
     return RequestViewUrlResponseSchema.parse(await res.json())
+  },
+
+  async requestViewUrls(mediaKeys: string[]): Promise<RequestBatchViewUrlsResponse> {
+    if (mediaKeys.length === 0) {
+      return { items: [] }
+    }
+    const res = await fetch('/api/media/view-urls', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ media_keys: mediaKeys }),
+    })
+
+    if (!res.ok) {
+      throw new MediaApiError(
+        await parseErrorMessage(res, 'No se pudieron cargar los archivos privados'),
+        res.status
+      )
+    }
+
+    return RequestBatchViewUrlsResponseSchema.parse(await res.json())
   },
 
   async listWeeklyCollages(): Promise<WeeklyCollageListResponse> {

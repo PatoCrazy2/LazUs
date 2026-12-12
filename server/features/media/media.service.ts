@@ -1,4 +1,7 @@
 import {
+  ALLOWED_PHOTO_MIME_TYPES,
+  MAX_BATCH_VIEW_URLS,
+  MAX_PHOTO_SIZE_BYTES,
   UPLOAD_URL_TTL_SECONDS,
   VIEW_URL_TTL_SECONDS,
   getExtensionForMimeType,
@@ -10,6 +13,7 @@ import {
   type MonthlyCollageListResponse,
   type MonthlyCollageLockInfo,
   type MonthlyCollagePhoto,
+  type RequestBatchViewUrlsResponse,
   type RequestUploadUrlInput,
   type RequestUploadUrlResponse,
   type RequestViewUrlResponse,
@@ -27,7 +31,11 @@ import type { MuralPushNotifier } from '../notifications/notifications.service'
 import type { CoupleEventPublisher } from '../realtime/realtime.publisher'
 import { MediaForbiddenError, MediaNotFoundError, MediaValidationError } from './media.errors'
 import { MediaRepository, type RevealedWeekActivityRow } from './media.repository'
-import type { MediaStorageSigner } from './r2.signer'
+import {
+  createMediaObjectInspector,
+  type MediaObjectInspector,
+  type MediaStorageSigner,
+} from './r2.signer'
 
 interface StoredHighlightEntry {
   activity_id: string
@@ -170,6 +178,7 @@ function summarizeSubmissionText(sub: RevealedWeekActivityRow['submissions'][num
 
 export class MediaService {
   private readonly repo: MediaRepository
+  private readonly objectInspector: MediaObjectInspector
 
   constructor(
     db: DbClient,
@@ -179,9 +188,11 @@ export class MediaService {
     private readonly dispatchTask: (task: Promise<unknown>) => Promise<void> = async (task) => {
       await task.catch(() => undefined)
     },
-    private readonly pushNotifier?: MuralPushNotifier
+    private readonly pushNotifier?: MuralPushNotifier,
+    objectInspector?: MediaObjectInspector
   ) {
     this.repo = new MediaRepository(db)
+    this.objectInspector = objectInspector ?? createMediaObjectInspector()
   }
 
   private async requireCoupleContext(userId: string) {
@@ -262,6 +273,78 @@ export class MediaService {
       expires_in: signed.expiresIn,
       expires_at: signed.expiresAt,
     }
+  }
+
+  /**
+   * Emite URLs firmadas GET en lote (hasta MAX_BATCH_VIEW_URLS) verificando estrictamente
+   * aislamiento por pareja e invariante Zero-Leak para CADA clave (fail-closed si alguna falla).
+   */
+  async requestBatchViewUrls(
+    userId: string,
+    mediaKeys: string[]
+  ): Promise<RequestBatchViewUrlsResponse> {
+    if (mediaKeys.length === 0 || mediaKeys.length > MAX_BATCH_VIEW_URLS) {
+      throw new MediaValidationError(
+        `El lote debe contener entre 1 y ${MAX_BATCH_VIEW_URLS} claves de archivo`
+      )
+    }
+
+    const coupleCtx = await this.requireCoupleContext(userId)
+    const uniqueKeys = Array.from(new Set(mediaKeys))
+
+    // 1. Validación estricta de formato y prefijo de pareja para cada clave
+    for (const key of uniqueKeys) {
+      this.assertKeyBelongsToCouple(key, coupleCtx.coupleId)
+    }
+
+    // 2. Verificación Zero-Leak y propiedad en PostgreSQL (en lote)
+    const [submissionsByKey, muralByKey] = await Promise.all([
+      this.repo.findSubmissionsByMediaKeys(uniqueKeys),
+      this.repo.findMuralPhotosByMediaKeys(uniqueKeys),
+    ])
+
+    for (const key of uniqueKeys) {
+      const submissionOwnership = submissionsByKey.get(key)
+      if (submissionOwnership) {
+        if (submissionOwnership.coupleId !== coupleCtx.coupleId) {
+          throw new MediaForbiddenError('No tienes permiso para acceder a este archivo')
+        }
+        if (
+          submissionOwnership.submissionUserId !== userId &&
+          submissionOwnership.activityStatus !== 'revealed'
+        ) {
+          throw new MediaForbiddenError(
+            'El archivo de tu pareja está bloqueado hasta que ambos completen la actividad'
+          )
+        }
+        continue
+      }
+
+      const muralOwnership = muralByKey.get(key)
+      if (muralOwnership && muralOwnership.coupleId !== coupleCtx.coupleId) {
+        throw new MediaForbiddenError('No tienes permiso para acceder a este archivo')
+      }
+    }
+
+    // 3. Firmar todas las claves autorizadas en paralelo
+    const now = this.nowProvider()
+    const items = await Promise.all(
+      uniqueKeys.map(async (key): Promise<RequestViewUrlResponse> => {
+        const signed = await this.signer.createViewUrl({
+          key,
+          expiresInSeconds: VIEW_URL_TTL_SECONDS,
+          now,
+        })
+        return {
+          media_key: key,
+          view_url: signed.url,
+          expires_in: signed.expiresIn,
+          expires_at: signed.expiresAt,
+        }
+      })
+    )
+
+    return { items }
   }
 
   async compileWeeklyCollageForCouple(
@@ -446,6 +529,29 @@ export class MediaService {
     if (submissionOwnership) {
       throw new MediaForbiddenError(
         'Esta imagen pertenece a una actividad diaria y no puede registrarse en el mural'
+      )
+    }
+
+    // Validación servidor (4A.4): comprobar existencia, tamaño y Content-Type real en R2 vía HEAD antes de insertar
+    const storedHead = await this.objectInspector.head(input.media_key)
+    if (!storedHead) {
+      throw new MediaNotFoundError(
+        'El archivo no existe en el almacenamiento. Sube la foto antes de registrarla en el mural.'
+      )
+    }
+    if (
+      !Number.isFinite(storedHead.size) ||
+      storedHead.size <= 0 ||
+      storedHead.size > MAX_PHOTO_SIZE_BYTES
+    ) {
+      throw new MediaValidationError(
+        `El tamaño del archivo en almacenamiento es inválido o supera el máximo (${Math.round(MAX_PHOTO_SIZE_BYTES / (1024 * 1024))} MB)`
+      )
+    }
+    const baseContentType = storedHead.contentType?.split(';')[0]?.trim().toLowerCase() ?? ''
+    if (!(ALLOWED_PHOTO_MIME_TYPES as readonly string[]).includes(baseContentType)) {
+      throw new MediaValidationError(
+        `Tipo MIME inválido en almacenamiento (${baseContentType || 'desconocido'}). Permitidos: ${ALLOWED_PHOTO_MIME_TYPES.join(', ')}`
       )
     }
 

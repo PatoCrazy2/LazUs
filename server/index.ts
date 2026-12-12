@@ -8,6 +8,7 @@ import { affectionRouter } from './features/affection/affection.routes'
 import { authRouter } from './features/auth/auth.routes'
 import { coupleRouter } from './features/couple/couple.routes'
 import { mediaRouter } from './features/media/media.routes'
+import { segmentationAssetsRouter } from './features/media/segmentation-assets.routes'
 import { MediaService } from './features/media/media.service'
 import { createMediaSigner } from './features/media/r2.signer'
 import { notificationsRouter } from './features/notifications/notifications.routes'
@@ -132,6 +133,7 @@ app.route('/api/activities', activitiesRouter)
 app.route('/api/affection', affectionRouter)
 app.route('/api/realtime', realtimeRouter)
 app.route('/api/media', mediaRouter)
+app.route('/api/assets/segmentation', segmentationAssetsRouter)
 app.route('/api/notifications', notificationsRouter)
 
 // Handler de Cloudflare Cron Trigger (§2.6) para limpieza de datos caducados y collages semanales

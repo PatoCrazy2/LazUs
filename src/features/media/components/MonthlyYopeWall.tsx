@@ -18,6 +18,7 @@ import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../share
 import { mediaApi } from '../api/media.api'
 import {
   fetchPrivatePhotoBlob,
+  getCachedSubjectCutout,
   getOrCreateSubjectCutout,
   type CutoutEdgeTouch,
   type CutoutMode,
@@ -328,11 +329,15 @@ function useMonthlyWallAssets(
   }, [])
 
   const loadSingleAsset = useCallback(
-    async (mediaKey: string, forceRecompute = false): Promise<boolean> => {
+    async (
+      mediaKey: string,
+      forceRecompute = false,
+      knownSignedUrl?: string | null
+    ): Promise<boolean> => {
       try {
         const result = await getOrCreateSubjectCutout({
           mediaKey,
-          loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey),
+          loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey, knownSignedUrl),
           forceRecompute,
         })
         if (!mountedRef.current) return false
@@ -392,10 +397,36 @@ function useMonthlyWallAssets(
     const uniqueKeys = Array.from(activeKeys)
 
     const run = async () => {
-      for (const mediaKey of uniqueKeys) {
+      const pendingKeys = uniqueKeys.filter((k) => !urlsByKeyRef.current.has(k))
+      if (pendingKeys.length === 0) return
+
+      // Pre-firmar en un solo lote (POST /api/media/view-urls) todas las claves no cacheadas en Dexie
+      const uncachedKeys: string[] = []
+      for (const mediaKey of pendingKeys) {
+        if (cancelled) return
+        const cached = await getCachedSubjectCutout(mediaKey)
+        if (!cached) {
+          uncachedKeys.push(mediaKey)
+        }
+      }
+      if (cancelled) return
+
+      const batchSignedUrls = new Map<string, string>()
+      if (uncachedKeys.length > 1) {
+        try {
+          const batch = await mediaApi.requestViewUrls(uncachedKeys)
+          for (const item of batch.items) {
+            batchSignedUrls.set(item.media_key, item.view_url)
+          }
+        } catch {
+          // Si falla el lote, cada foto hará fallback a firma individual para no bloquear a las demás
+        }
+      }
+
+      for (const mediaKey of pendingKeys) {
         if (cancelled) return
         if (urlsByKeyRef.current.has(mediaKey)) continue
-        await loadSingleAsset(mediaKey, false)
+        await loadSingleAsset(mediaKey, false, batchSignedUrls.get(mediaKey))
       }
     }
 

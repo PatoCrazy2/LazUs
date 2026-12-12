@@ -627,4 +627,97 @@ describe('Feature Media - Álbum Mensual (Últimos 3 días, Zero-Leak y Aislamie
       .where(eq(monthlyCollages.coupleId, coupleId))
     expect(rows).toHaveLength(0)
   })
+
+  it('7. Validación servidor HEAD en R2 al registrar mural_photos: rechaza objeto inexistente (404), MIME inválido o tamaño inválido (400)', async () => {
+    const { userA, coupleId } = await createPairedCouple('mural-head')
+    const db = getDb(env.DATABASE_URL)
+
+    // 1. Objeto nunca subido a R2 -> 404 y no inserta en DB
+    const ghostKey = `couples/${coupleId}/photo/${crypto.randomUUID()}.webp`
+    const missingRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: ghostKey,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      env
+    )
+    expect(missingRes.status).toBe(404)
+
+    // 2. Objeto existente con MIME no permitido (ej. application/pdf) -> 400
+    const badMimeKey = `couples/${coupleId}/photo/${crypto.randomUUID()}.webp`
+    const fakeBucket = {
+      async head(key: string) {
+        if (key === badMimeKey) {
+          return { size: 2048, httpMetadata: { contentType: 'application/pdf' } }
+        }
+        if (key.endsWith('empty.webp')) {
+          return { size: 0, httpMetadata: { contentType: 'image/webp' } }
+        }
+        if (key.endsWith('valid.webp')) {
+          return { size: 4096, httpMetadata: { contentType: 'image/webp' } }
+        }
+        return null
+      },
+    }
+    const envWithBucket = {
+      ...env,
+      MEDIA_BUCKET: fakeBucket as unknown as R2Bucket,
+    }
+
+    const badMimeRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: badMimeKey,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      envWithBucket
+    )
+    expect(badMimeRes.status).toBe(400)
+
+    // 3. Objeto con tamaño 0 -> 400
+    const emptyRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: `couples/${coupleId}/photo/empty.webp`,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      envWithBucket
+    )
+    expect(emptyRes.status).toBe(400)
+
+    // Ninguno de los inválidos se insertó en mural_photos
+    const rowsBefore = await db
+      .select()
+      .from(muralPhotos)
+      .where(eq(muralPhotos.coupleId, coupleId))
+    expect(rowsBefore).toHaveLength(0)
+
+    // 4. Objeto válido en MEDIA_BUCKET -> 201
+    const okRes = await app.request(
+      '/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: `couples/${coupleId}/photo/valid.webp`,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      envWithBucket
+    )
+    expect(okRes.status).toBe(201)
+  })
 })

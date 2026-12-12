@@ -16,6 +16,51 @@ precacheAndRoute(self.__WB_MANIFEST)
 void self.skipWaiting()
 clientsClaim()
 
+const SEGMENTATION_RUNTIME_CACHE = 'lazus-segmentation-assets-v1'
+const SEGMENTATION_PATH_PREFIX = '/api/assets/segmentation/'
+
+self.addEventListener('activate', (event: ExtendableEvent) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter(
+            (key) =>
+              key.startsWith('lazus-segmentation-assets-') && key !== SEGMENTATION_RUNTIME_CACHE
+          )
+          .map((key) => caches.delete(key))
+      )
+    )
+  )
+})
+
+// Caché en runtime (CacheFirst, sin precache inicial) para pesos ONNX/WASM servidos desde R2 privado
+self.addEventListener('fetch', (event: FetchEvent) => {
+  const { request } = event
+  if (request.method !== 'GET') return
+
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(SEGMENTATION_PATH_PREFIX)) {
+    return
+  }
+
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(SEGMENTATION_RUNTIME_CACHE)
+      const cached = await cache.match(request)
+      if (cached) {
+        return cached
+      }
+
+      const networkResponse = await fetch(request, { credentials: 'same-origin' })
+      if (networkResponse.ok && networkResponse.status === 200) {
+        await cache.put(request, networkResponse.clone()).catch(() => undefined)
+      }
+      return networkResponse
+    })()
+  )
+})
+
 self.addEventListener('push', (event: PushEvent) => {
   const handlePush = async () => {
     const rawText = event.data ? event.data.text() : ''

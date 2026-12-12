@@ -88,6 +88,61 @@ export class MediaRepository {
     return row ?? null
   }
 
+  async findSubmissionsByMediaKeys(
+    mediaKeys: string[]
+  ): Promise<Map<string, SubmissionMediaOwnership>> {
+    const map = new Map<string, SubmissionMediaOwnership>()
+    if (mediaKeys.length === 0) return map
+
+    const rows = await this.db
+      .select({
+        mediaKey: submissions.mediaKey,
+        submissionId: submissions.id,
+        submissionUserId: submissions.userId,
+        activityId: dailyActivities.id,
+        coupleId: dailyActivities.coupleId,
+        activityStatus: dailyActivities.status,
+      })
+      .from(submissions)
+      .innerJoin(dailyActivities, eq(submissions.activityId, dailyActivities.id))
+      .where(inArray(submissions.mediaKey, mediaKeys))
+
+    for (const row of rows) {
+      if (!row.mediaKey) continue
+      map.set(row.mediaKey, {
+        submissionId: row.submissionId,
+        submissionUserId: row.submissionUserId,
+        activityId: row.activityId,
+        coupleId: row.coupleId,
+        activityStatus: row.activityStatus,
+      })
+    }
+
+    return map
+  }
+
+  async findMuralPhotosByMediaKeys(
+    mediaKeys: string[]
+  ): Promise<Map<string, { id: string; coupleId: string }>> {
+    const map = new Map<string, { id: string; coupleId: string }>()
+    if (mediaKeys.length === 0) return map
+
+    const rows = await this.db
+      .select({
+        id: muralPhotos.id,
+        coupleId: muralPhotos.coupleId,
+        mediaKey: muralPhotos.mediaKey,
+      })
+      .from(muralPhotos)
+      .where(inArray(muralPhotos.mediaKey, mediaKeys))
+
+    for (const row of rows) {
+      map.set(row.mediaKey, { id: row.id, coupleId: row.coupleId })
+    }
+
+    return map
+  }
+
   async listActiveCouples(): Promise<Array<{ id: string; timezone: string }>> {
     return await this.db
       .select({

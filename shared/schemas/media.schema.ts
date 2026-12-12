@@ -123,6 +123,23 @@ export const RequestViewUrlResponseSchema = z.object({
 
 export type RequestViewUrlResponse = z.infer<typeof RequestViewUrlResponseSchema>
 
+export const MAX_BATCH_VIEW_URLS = 24
+
+export const RequestBatchViewUrlsInputSchema = z.object({
+  media_keys: z
+    .array(z.string().min(1).max(512))
+    .min(1, 'Debes indicar al menos una clave')
+    .max(MAX_BATCH_VIEW_URLS, `Máximo ${MAX_BATCH_VIEW_URLS} claves por lote`),
+})
+
+export type RequestBatchViewUrlsInput = z.infer<typeof RequestBatchViewUrlsInputSchema>
+
+export const RequestBatchViewUrlsResponseSchema = z.object({
+  items: z.array(RequestViewUrlResponseSchema),
+})
+
+export type RequestBatchViewUrlsResponse = z.infer<typeof RequestBatchViewUrlsResponseSchema>
+
 // --- Collage Semanal y Mensual ("Nuestros Momentos" / "Álbum") ---
 
 export const WeeklyCollageStatusSchema = z.enum(['ready', 'rendered'])

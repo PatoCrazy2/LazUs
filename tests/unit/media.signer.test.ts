@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   LocalDevMediaSigner,
   R2SigV4Signer,
+  createMediaObjectInspector,
   createMediaSigner,
   resolveRequestOrigin,
   verifyLocalDevSignature,
@@ -200,13 +201,31 @@ describe('Fase 1: R2 SigV4 Signer, Local Dev Fallback y Contratos Media', () => 
     expect(prodSigner).toBeInstanceOf(R2SigV4Signer)
   })
 
-  it('falla explícitamente en producción si faltan credenciales R2', () => {
+  it('falla explícitamente en producción si faltan credenciales R2 (signer e inspector HEAD)', async () => {
     expect(() =>
       createMediaSigner({
         ENVIRONMENT: 'production',
         R2_BUCKET_NAME: 'lazus-media',
       })
     ).toThrow(/credenciales de Cloudflare R2/i)
+
+    expect(() =>
+      createMediaObjectInspector({
+        ENVIRONMENT: 'production',
+        R2_BUCKET_NAME: 'lazus-media',
+      })
+    ).toThrow(/MEDIA_BUCKET|credenciales de Cloudflare R2/i)
+
+    // R2SigV4Signer genera URL firmada HEAD válida
+    const headUrl = await r2Signer.createHeadUrl({
+      key: 'couples/couple-1/photo/img-1.webp',
+      expiresInSeconds: 60,
+      now: fixedNow,
+    })
+    const parsedHead = new URL(headUrl)
+    expect(parsedHead.origin).toBe('https://acc1234567890.r2.cloudflarestorage.com')
+    expect(parsedHead.searchParams.get('X-Amz-Expires')).toBe('60')
+    expect(parsedHead.searchParams.get('X-Amz-Signature')).toMatch(/^[a-f0-9]{64}$/)
   })
 
   it('valida MIME y tamaño máximo en RequestUploadUrlInputSchema', () => {

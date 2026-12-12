@@ -2,6 +2,7 @@ import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
 import {
   CreateMuralPhotoInputSchema,
+  RequestBatchViewUrlsInputSchema,
   RequestUploadUrlInputSchema,
   RequestViewUrlInputSchema,
   SaveRenderedCollageInputSchema,
@@ -16,6 +17,7 @@ import { createRealtimePublisher, dispatchRealtimeTask } from '../realtime/realt
 import { MediaForbiddenError, MediaNotFoundError, MediaValidationError } from './media.errors'
 import { MediaService } from './media.service'
 import {
+  createMediaObjectInspector,
   createMediaSigner,
   localDevMediaStore,
   resolveLocalDevMediaSecret,
@@ -28,6 +30,9 @@ function getMediaService(c: any): MediaService {
   const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
   const requestOrigin = c.req ? resolveRequestOrigin(c.req) : undefined
   const signer = createMediaSigner(c.env as MediaSignerEnv, { requestOrigin })
+  const inspector = createMediaObjectInspector(
+    c.env as MediaSignerEnv & { MEDIA_BUCKET?: R2Bucket }
+  )
   const publisher = createRealtimePublisher(c.env?.COUPLE_ROOM)
   const pushNotifier = createNotificationsService(db, c.env)
   return new MediaService(
@@ -36,7 +41,8 @@ function getMediaService(c: any): MediaService {
     () => new Date(),
     publisher,
     (task) => dispatchRealtimeTask(c, task),
-    pushNotifier
+    pushNotifier,
+    inspector
   )
 }
 
@@ -104,6 +110,25 @@ mediaRouter.post(
 
     try {
       const result = await service.requestViewUrl(user.id, input.media_key)
+      return c.json(result, 200)
+    } catch (error) {
+      return mapMediaError(c, error)
+    }
+  }
+)
+
+// 2b. POST /api/media/view-urls — Firma por lotes (<= 24 claves) con verificación Zero-Leak por cada clave
+mediaRouter.post(
+  '/view-urls',
+  authMiddleware,
+  zValidator('json', RequestBatchViewUrlsInputSchema),
+  async (c) => {
+    const user = c.get('user')
+    const input = c.req.valid('json')
+    const service = getMediaService(c)
+
+    try {
+      const result = await service.requestBatchViewUrls(user.id, input.media_keys)
       return c.json(result, 200)
     } catch (error) {
       return mapMediaError(c, error)

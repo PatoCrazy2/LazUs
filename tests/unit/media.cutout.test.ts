@@ -29,6 +29,7 @@ describe('SubjectCutoutProvider + Caché Dexie v3 + Fallback orgánico', () => {
 
     const provider = new WebSubjectCutoutProvider({
       canRunCheck: () => true,
+      publicPath: 'https://app.lazus.app/api/assets/segmentation/',
       removeBackgroundFn,
       downscaleFn,
       validateFn,
@@ -44,6 +45,8 @@ describe('SubjectCutoutProvider + Caché Dexie v3 + Fallback orgánico', () => {
         model: 'isnet_quint8',
         device: 'cpu',
         proxyToWorker: true,
+        publicPath: 'https://app.lazus.app/api/assets/segmentation/',
+        fetchArgs: { credentials: 'same-origin' },
       })
     )
     expect(validateFn).toHaveBeenCalledWith(rawPng, { maxDimension: 600 })
