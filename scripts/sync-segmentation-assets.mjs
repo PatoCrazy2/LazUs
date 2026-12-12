@@ -10,8 +10,12 @@
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+
+const require = createRequire(import.meta.url)
+const WRANGLER_BIN = join(dirname(require.resolve('wrangler')), '..', 'bin', 'wrangler.js')
 
 const PACKAGE_VERSION = '1.7.0'
 const UPSTREAM_BASE = `https://staticimgly.com/@imgly/background-removal-data/${PACKAGE_VERSION}/dist/`
@@ -85,10 +89,9 @@ async function main() {
 function uploadToR2(filename, localPath, contentType) {
   const objectKey = `${BUCKET_NAME}/${R2_PREFIX}/${filename}`
   execFileSync(
-    process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+    process.execPath,
     [
-      'exec',
-      'wrangler',
+      WRANGLER_BIN,
       'r2',
       'object',
       'put',

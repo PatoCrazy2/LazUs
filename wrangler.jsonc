@@ -28,6 +28,12 @@
       "bucket_name": "lazus-media"
     }
   ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "77f1f1217e0e4e2a9aab8ea16865b524"
+    }
+  ],
   "triggers": {
     "crons": [
       "0 4 * * *"
@@ -41,8 +47,15 @@
       ]
     }
   ],
+  "routes": [
+    {
+      "pattern": "lazus.app",
+      "custom_domain": true
+    }
+  ],
   "vars": {
-    "ENVIRONMENT": "development",
+    "ENVIRONMENT": "production",
+    "APP_BASE_URL": "https://lazus.app",
     "R2_BUCKET_NAME": "lazus-media",
     "VAPID_SUBJECT": "mailto:hola@lazus.app"
   }

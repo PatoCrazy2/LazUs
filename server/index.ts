@@ -142,7 +142,7 @@ app.route('/api/notifications', notificationsRouter)
 
 // Handler de Cloudflare Cron Trigger (§2.6) para limpieza de datos caducados y collages semanales
 export const scheduledHandler = async (_event: any, env: Bindings, _ctx?: any) => {
-  const dbUrl = env?.DATABASE_URL || process.env.DATABASE_URL
+  const dbUrl = env?.HYPERDRIVE?.connectionString || env?.DATABASE_URL || process.env.DATABASE_URL
   const db = getDb(dbUrl)
   const authService = new AuthService(db)
   const result = await authService.cleanupExpiredAuthData()
