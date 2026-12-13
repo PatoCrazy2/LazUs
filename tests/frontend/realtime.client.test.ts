@@ -8,6 +8,7 @@ import {
 import {
   AFFECTION_VIBRATION_PATTERN,
   handleRealtimeDomainEvent,
+  handleServiceWorkerPushSignal,
   PAIRING_VIBRATION_PATTERN,
   shouldRecoverPairingCelebration,
 } from '../../src/features/realtime/realtime.context'
@@ -365,5 +366,99 @@ describe('CoupleRealtimeClient & Domain Event Handlers - Fase 3', () => {
         hasAlreadyCelebrated: false,
       })
     ).toBe(false)
+  })
+
+  it('8. Detecta sockets zombie en móvil (pongTimeoutMs): fuerza reconexión si no llega pong y cancela si sí responde', () => {
+    const sockets: FakeBrowserWebSocket[] = []
+    let visibility: DocumentVisibilityState = 'visible'
+    const documentListeners = new Map<string, () => void>()
+
+    const client = new CoupleRealtimeClient({
+      url: 'wss://lazus.test/api/realtime/ws',
+      onEvent: () => {},
+      heartbeatIntervalMs: 25_000,
+      pongTimeoutMs: 5_000,
+      createWebSocket: () => {
+        const ws = new FakeBrowserWebSocket()
+        sockets.push(ws)
+        return ws
+      },
+      isOnline: () => true,
+      getVisibilityState: () => visibility,
+      addWindowListener: () => {},
+      removeWindowListener: () => {},
+      addDocumentListener: (type, fn) => documentListeners.set(type, fn),
+      removeDocumentListener: (type) => documentListeners.delete(type),
+    })
+
+    client.start()
+    sockets[0].simulateOpen()
+
+    // Caso A: vuelve a visible, envía ping y SÍ llega pong -> no reconecta
+    visibility = 'visible'
+    documentListeners.get('visibilitychange')?.()
+    expect(sockets[0].sent).toEqual(['ping'])
+    vi.advanceTimersByTime(2_000)
+    sockets[0].simulateMessage('pong')
+    vi.advanceTimersByTime(5_000)
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0].closed).toBe(false)
+
+    // Caso B: vuelve a visible con socket zombie (sin pong en 5s) -> cierra y abre socket nuevo
+    documentListeners.get('visibilitychange')?.()
+    expect(sockets[0].sent).toEqual(['ping', 'ping'])
+    vi.advanceTimersByTime(4_999)
+    expect(sockets).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    expect(sockets[0].closed).toBe(true)
+    expect(sockets).toHaveLength(2)
+
+    client.stop()
+  })
+
+  it('9. handleServiceWorkerPushSignal reconcilia queries por tag y descarta mensajes inválidos (Zero-Leak)', () => {
+    const invalidateTodayActivity = vi.fn()
+    const invalidateActivityHistory = vi.fn()
+    const invalidateMonthlyCollages = vi.fn()
+    const invalidateCoupleState = vi.fn()
+
+    const handlers = {
+      invalidateTodayActivity,
+      invalidateActivityHistory,
+      invalidateMonthlyCollages,
+      invalidateCoupleState,
+    }
+
+    expect(
+      handleServiceWorkerPushSignal(
+        { type: 'LAZUS_PUSH_SIGNAL', tag: 'lazus-daily-activity' },
+        handlers
+      )
+    ).toBe(true)
+    expect(invalidateTodayActivity).toHaveBeenCalledTimes(1)
+    expect(invalidateActivityHistory).toHaveBeenCalledTimes(1)
+
+    expect(
+      handleServiceWorkerPushSignal({ type: 'LAZUS_PUSH_SIGNAL', tag: 'lazus-mural' }, handlers)
+    ).toBe(true)
+    expect(invalidateMonthlyCollages).toHaveBeenCalledTimes(1)
+
+    expect(
+      handleServiceWorkerPushSignal(
+        { type: 'LAZUS_PUSH_SIGNAL', tag: 'lazus-anniversary' },
+        handlers
+      )
+    ).toBe(true)
+    expect(invalidateCoupleState).toHaveBeenCalledTimes(1)
+
+    // Mensaje con campo extra o tipo ajeno -> ignorado (Zero-Leak)
+    expect(
+      handleServiceWorkerPushSignal(
+        { type: 'LAZUS_PUSH_SIGNAL', tag: 'lazus-daily-activity', secret: 'nope' },
+        handlers
+      )
+    ).toBe(false)
+    expect(handleServiceWorkerPushSignal({ type: 'OTHER' }, handlers)).toBe(false)
+    expect(invalidateTodayActivity).toHaveBeenCalledTimes(1)
   })
 })
