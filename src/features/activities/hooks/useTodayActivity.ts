@@ -6,7 +6,12 @@ import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { ActivitiesApiError, activitiesApi } from '../api/activities.api'
 import { activitiesStore } from '../store/activities.store'
-import { WEEKLY_COLLAGES_QUERY_KEY, mediaApi, pendingMediaStore } from '../../media/primitives'
+import {
+  WEEKLY_COLLAGES_QUERY_KEY,
+  mediaApi,
+  pendingMediaStore,
+  prewarmSubjectCutout,
+} from '../../media/primitives'
 import { ACTIVITY_CALENDAR_QUERY_KEY } from './useActivityCalendar'
 import { ACTIVITY_HISTORY_QUERY_KEY } from './useActivityHistory'
 
@@ -150,6 +155,10 @@ export function useTodayActivity() {
               activityId: params.activityId,
             })
             mediaKey = uploaded.mediaKey
+            if (params.media.kind === 'photo') {
+              // Pre-recorte silencioso en segundo plano (Worker) para el Mural Mensual
+              void prewarmSubjectCutout(uploaded.mediaKey, params.media.blob)
+            }
           } catch {
             // Si la red cae durante la subida, respaldamos el Blob comprimido en pending_media
             const saved = await pendingMediaStore.savePendingMedia({

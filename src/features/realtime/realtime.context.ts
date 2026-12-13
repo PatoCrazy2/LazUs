@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { SafeRealtimeEvent } from '../../../shared'
+import { LazusPushSignalMessageSchema, type SafeRealtimeEvent } from '../../../shared'
 import type { RealtimeConnectionStatus } from './realtime.client'
 
 export interface AffectionPulse {
@@ -102,5 +102,38 @@ export function handleRealtimeDomainEvent(
       handlers.invalidateTodayActivity()
       handlers.triggerPairingCelebration?.(event.coupleId, event.partnerDisplayName)
       return
+  }
+}
+
+/**
+ * Reconcilia estado local cuando el Service Worker informa la llegada de un push Zero-Leak
+ * (`LAZUS_PUSH_SIGNAL`), actuando como respaldo si el WebSocket estaba reconectando en móvil.
+ */
+export function handleServiceWorkerPushSignal(
+  rawData: unknown,
+  handlers: Pick<
+    RealtimeDomainHandlers,
+    | 'invalidateTodayActivity'
+    | 'invalidateActivityHistory'
+    | 'invalidateMonthlyCollages'
+    | 'invalidateCoupleState'
+  >
+): boolean {
+  const parsed = LazusPushSignalMessageSchema.safeParse(rawData)
+  if (!parsed.success) return false
+
+  switch (parsed.data.tag) {
+    case 'lazus-daily-activity':
+      handlers.invalidateTodayActivity()
+      handlers.invalidateActivityHistory()
+      return true
+    case 'lazus-mural':
+      handlers.invalidateMonthlyCollages?.()
+      return true
+    case 'lazus-anniversary':
+      handlers.invalidateCoupleState?.()
+      return true
+    default:
+      return true
   }
 }

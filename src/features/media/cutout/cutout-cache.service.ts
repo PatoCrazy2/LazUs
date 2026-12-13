@@ -9,6 +9,7 @@ import {
 } from './cutout-canvas'
 import type {
   CutoutEdgeTouch,
+  CutoutExtractionResult,
   SubjectCutoutProvider,
   SubjectCutoutResult,
 } from './subject-cutout.types'
@@ -19,9 +20,14 @@ const DEFAULT_EDGE_TOUCH: CutoutEdgeTouch = {
   bottom: false,
   left: false,
 }
-import { WebSubjectCutoutProvider } from './web-subject-cutout.provider'
+import { isSlowCutoutDeviceDetected } from './cutout-budget'
+import {
+  supportsDedicatedCutoutWorker,
+  WebSubjectCutoutProvider,
+} from './web-subject-cutout.provider'
 
 export const MAX_CACHED_CUTOUTS = 48
+export const DEFAULT_PREWARM_DELAY_MS = 1_500
 
 /**
  * Cola estrictamente secuencial (concurrencia = 1) para evitar procesar
@@ -132,6 +138,10 @@ export interface GetOrCreateSubjectCutoutParams {
   queue?: SequentialCutoutQueue
   forceRecompute?: boolean
   maxCachedEntries?: number
+  /** Si retorna true, omite la inferencia ONNX y devuelve la foto completa sin escribir en Dexie. */
+  shouldDeferInference?: () => boolean
+  /** Notifica la duración real de la inferencia recién ejecutada para el presupuesto adaptativo. */
+  onInferenceCompleted?: (durationMs: number | undefined) => void
 }
 
 /**
@@ -176,6 +186,8 @@ export async function getOrCreateSubjectCutout(
     queue = cutoutQueue,
     forceRecompute = false,
     maxCachedEntries = MAX_CACHED_CUTOUTS,
+    shouldDeferInference,
+    onInferenceCompleted,
   } = params
 
   if (!forceRecompute) {
@@ -213,12 +225,36 @@ export async function getOrCreateSubjectCutout(
         }
       }
 
+      // Presupuesto adaptativo: si el dispositivo lento agotó su cupo automático, devolver foto
+      // completa sin correr ONNX ni marcarla como paisaje permanente en Dexie.
+      if (shouldDeferInference?.()) {
+        return {
+          mediaKey,
+          blob: compactFull.blob,
+          fullBlob: compactFull.blob,
+          mode: 'organic_fallback',
+          width: compactFull.width,
+          height: compactFull.height,
+          coverage: 1,
+          touchesEdges: { ...DEFAULT_EDGE_TOUCH },
+          fromCache: false,
+          deferred: true,
+        }
+      }
+
       const selectedProvider = provider ?? activeProvider
 
+      let detailedResult: CutoutExtractionResult | null = null
       let extractedBlob: Blob | null = null
       try {
-        extractedBlob = await selectedProvider.extractSubjectCutout(compactFull.blob)
+        if (selectedProvider.extractSubjectCutoutDetailed) {
+          detailedResult = await selectedProvider.extractSubjectCutoutDetailed(compactFull.blob)
+          extractedBlob = detailedResult?.blob ?? null
+        } else {
+          extractedBlob = await selectedProvider.extractSubjectCutout(compactFull.blob)
+        }
       } catch {
+        detailedResult = null
         extractedBlob = null
       }
 
@@ -228,8 +264,17 @@ export async function getOrCreateSubjectCutout(
       let height: number
       let coverage: number | undefined
       let touchesEdges: CutoutEdgeTouch = { ...DEFAULT_EDGE_TOUCH }
+      let inferenceDurationMs: number | undefined
 
-      if (extractedBlob && extractedBlob.size > 0) {
+      if (detailedResult && detailedResult.blob.size > 0) {
+        finalBlob = detailedResult.blob
+        mode = 'silhouette'
+        width = detailedResult.width
+        height = detailedResult.height
+        coverage = detailedResult.coverage
+        touchesEdges = detailedResult.touchesEdges ?? { ...DEFAULT_EDGE_TOUCH }
+        inferenceDurationMs = detailedResult.durationMs
+      } else if (extractedBlob && extractedBlob.size > 0) {
         if (params.readDimensions) {
           const dims = await readDimensions(extractedBlob, MAX_CUTOUT_DIMENSION)
           width = dims.width
@@ -251,6 +296,8 @@ export async function getOrCreateSubjectCutout(
         height = fallback.height
         coverage = 1
       }
+
+      onInferenceCompleted?.(inferenceDurationMs)
 
       try {
         await db.subject_cutouts.put({
@@ -279,6 +326,7 @@ export async function getOrCreateSubjectCutout(
         coverage,
         touchesEdges,
         fromCache: false,
+        inferenceDurationMs,
       }
     })
   })().finally(() => {
@@ -294,4 +342,85 @@ export async function getOrCreateSubjectCutout(
 
 export async function clearSubjectCutoutCache(): Promise<void> {
   await db.subject_cutouts.clear()
+}
+
+export interface PrewarmSubjectCutoutOptions {
+  delayMs?: number
+  provider?: SubjectCutoutProvider
+  queue?: SequentialCutoutQueue
+  canPrewarm?: () => boolean
+}
+
+function defaultCanPrewarmCutout(): boolean {
+  if (!supportsDedicatedCutoutWorker()) {
+    return false
+  }
+  if (isSlowCutoutDeviceDetected()) {
+    return false
+  }
+  if (typeof navigator !== 'undefined') {
+    const navWithMem = navigator as Navigator & { deviceMemory?: number }
+    if (typeof navWithMem.deviceMemory === 'number' && navWithMem.deviceMemory < 2) {
+      return false
+    }
+  }
+  return true
+}
+
+function scheduleAfterDelayAndIdle(delayMs: number, task: () => void): void {
+  const runWhenIdle = () => {
+    const win =
+      typeof window !== 'undefined'
+        ? (window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+          })
+        : undefined
+    if (win && typeof win.requestIdleCallback === 'function') {
+      win.requestIdleCallback(() => task(), { timeout: 2_000 })
+      return
+    }
+    task()
+  }
+
+  if (delayMs <= 0) {
+    runWhenIdle()
+    return
+  }
+
+  setTimeout(runWhenIdle, delayMs)
+}
+
+/**
+ * Pre-calcula silenciosamente en segundo plano el recorte de una foto recién subida usando
+ * el Blob ya presente en memoria (cero descarga extra desde R2), tras un respiro inicial
+ * para no competir con la cámara ni las animaciones post-envío.
+ */
+export function prewarmSubjectCutout(
+  mediaKey: string,
+  sourceBlob: Blob,
+  options?: PrewarmSubjectCutoutOptions
+): Promise<SubjectCutoutResult | null> {
+  if (!mediaKey || !sourceBlob || sourceBlob.size === 0) {
+    return Promise.resolve(null)
+  }
+
+  const canRun = options?.canPrewarm ?? defaultCanPrewarmCutout
+  if (!canRun()) {
+    return Promise.resolve(null)
+  }
+
+  const delayMs = options?.delayMs ?? DEFAULT_PREWARM_DELAY_MS
+
+  return new Promise<SubjectCutoutResult | null>((resolve) => {
+    scheduleAfterDelayAndIdle(delayMs, () => {
+      void getOrCreateSubjectCutout({
+        mediaKey,
+        loadSourceBlob: () => Promise.resolve(sourceBlob),
+        provider: options?.provider,
+        queue: options?.queue,
+      })
+        .then((result) => resolve(result))
+        .catch(() => resolve(null))
+    })
+  })
 }

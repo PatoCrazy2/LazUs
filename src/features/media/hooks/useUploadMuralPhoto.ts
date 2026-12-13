@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { CreateMuralPhotoResponse } from '../../../../shared'
 import { mediaApi } from '../api/media.api'
+import { prewarmSubjectCutout } from '../cutout'
 import { compressImageToWebP } from '../utils/image-compressor'
 import { MONTHLY_COLLAGES_QUERY_KEY } from '../query-keys'
 
@@ -42,6 +43,10 @@ export function useUploadMuralPhoto() {
       })
 
       await queryClient.invalidateQueries({ queryKey: MONTHLY_COLLAGES_QUERY_KEY })
+
+      // Pre-recorte silencioso en segundo plano (Worker) con el Blob ya en memoria
+      void prewarmSubjectCutout(mediaKey, compressed.blob)
+
       return created
     },
   })

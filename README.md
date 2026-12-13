@@ -180,16 +180,16 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 - **WebSocket Hibernation API ($0/mes):** `CoupleDurableObject` (1 instancia por `couple_id`) usa `acceptWebSocket`, `serializeAttachment` y `setWebSocketAutoResponse('ping', 'pong')` para no consumir memoria ni CPU mientras los sockets hibernan.
 - **Zero-Leak en Tiempo Real:** Todos los eventos pasan por `SafeRealtimeEventSchema` (`.strict()`). Nunca viaja contenido de respuestas ni `media_key` por WebSocket; solo señales seguras (`partner_online`, `partner_offline`, `partner_submission_completed`, `activity_ready_to_reveal`, `affection_received`, `couple_paired`, `mural_photo_added`).
 - **Emparejamiento Instantáneo en Vivo:** Sala de espera hibernada `user:<userId>` (0 polling contra Neon) que entrega `couple_paired` al instante con autolimpieza (`close(1000)` + `storage.deleteAll()`), vibración háptica y transición determinista hacia `couple:<coupleId>`.
-- **Cliente Resiliente:** Reconexión automática con backoff exponencial + jitter, reconciliación en `online` / `visibilitychange`, indicador discreto *"En línea"* y animación háptica de corazón flotante.
+- **Cliente Resiliente:** Reconexión automática con backoff exponencial + jitter, *pong timeout* (5 s) para detectar sockets zombie en móvil (Android Chrome PWA), reconciliación automática de pareja activa en `visibilitychange` / `focus` / `pageshow` / `online` / reconexión WS y señal Zero-Leak `LAZUS_PUSH_SIGNAL` desde el Service Worker, indicador discreto *"En línea"* y animación háptica de corazón flotante.
 
 ---
 
 ## 6d. Notificaciones Web Push (Hito 7: `feature/notifications`)
 
 - **Motor Web Crypto Puro (\$0/mes):** Implementación propia en Cloudflare Workers sin dependencias Node incompatibles: firma VAPID JWT (`ES256` / RFC 8292) y cifrado `aes128gcm` (RFC 8291 / RFC 8188) con ECDH P-256 efímero, HKDF-SHA-256 y AES-128-GCM.
-- **Service Worker Tipado (`src/sw.ts`):** Compilado con VitePWA `injectManifest`, precaching Workbox, agrupación por `tag` (`renotify: true`) y supresión automática del banner del sistema cuando la app ya está enfocada en primer plano.
+- **Service Worker Tipado (`src/sw.ts`):** Compilado con VitePWA `injectManifest`, precaching Workbox, agrupación por `tag` (`renotify: true`), emisión de señal Zero-Leak `LAZUS_PUSH_SIGNAL` a ventanas abiertas y supresión automática del banner del sistema cuando la PWA ya está visible o enfocada en primer plano (Android Chrome PWA / iOS Standalone, manteniendo `lazus-test` siempre visible).
 - **Guardia iOS Standalone & *Contextual Soft-Ask*:** Detección obligatoria de `display-mode: standalone` / `navigator.standalone` en iOS/iPadOS antes de solicitar permisos, con guía visual de 2 pasos para Safari móvil y botón de aviso de prueba (3s) en Ajustes.
-- **Zero-Leak & Auto-Purga `410 Gone`:** Payloads validados con `SafePushPayloadSchema.strict()` (nunca viajan respuestas ni claves R2) y limpieza automática en PostgreSQL (`push_subscriptions`) cuando APNs/FCM responde `404`/`410`.
+- **Zero-Leak & Auto-Purga `410 Gone`:** Payloads validados con `SafePushPayloadSchema.strict()` (nunca viajan respuestas ni claves R2), allowlist anti-SSRF en `PushEndpointSchema` (solo HTTPS sin puerto ni credenciales en proveedores oficiales: Apple, FCM/Android, Mozilla, Windows WNS, Samsung) y limpieza automática en PostgreSQL (`push_subscriptions`) cuando APNs/FCM responde `404`/`410`.
 - **Disparadores & Protección Anti-Spam:** Envío en segundo plano tras responder HTTP (el `requestPool` espera la resolución de `executionCtx.waitUntil` antes de cerrarse) para respuesta diaria (`lazus-daily-activity`), revelación mutua, mural mensual (`lazus-mural`), fecha de aniversario (`lazus-anniversary` hacia `/us`) y latidos (`lazus-affection`, con cooldown de 10 s y throttle de Push de 60 s en `POST /api/affection`).
 
 ---
@@ -205,7 +205,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 ## 6f. Momentos, Mural Mensual Vivo tipo Yope y Recorte de Siluetas (`feature/media`)
 
-- **Media Privada Zero-Egress (Cloudflare R2):** Subidas directas desde el cliente (compresión WebP/JPEG) con URLs prefirmadas de corta duración (`PUT <= 10 min`, `GET <= 15 min`), validación servidor `HEAD` en R2 antes de registrar `mural_photos` y lectura individual (`useSignedMediaUrl`) o por lotes (`POST /api/media/view-urls`, hasta 24 claves con verificación Zero-Leak por clave). En desarrollo local usa el origen real de la petición (`X-Forwarded-Proto` / `X-Forwarded-Host`) y el binding R2 local de Wrangler (`MEDIA_BUCKET` persistido en `.wrangler/state`). En producción sin credenciales R2 falla cerrado y `/api/media/dev-object` responde `404`.
+- **Media Privada Zero-Egress (Cloudflare R2):** Subidas directas desde el cliente (compresión WebP/JPEG) con URLs prefirmadas de corta duración (`PUT <= 10 min`, `GET <= 15 min`) que firman el `content-length` exacto en SigV4 (sin exponer el header prohibido `Content-Length` al navegador), límite de **40 solicitudes cada 15 min por pareja** en `POST /api/media/upload-url`, validación servidor `HEAD` en R2 antes de registrar `mural_photos` y sellar collages semanales/mensuales, y lectura individual (`useSignedMediaUrl`) o por lotes (`POST /api/media/view-urls`, hasta 24 claves con verificación Zero-Leak por clave). En desarrollo local usa el origen real de la petición (`X-Forwarded-Proto` / `X-Forwarded-Host`), valida `cl` bajo firma HMAC en `dev-object` y usa el binding R2 local de Wrangler (`MEDIA_BUCKET` persistido en `.wrangler/state`). En producción sin credenciales R2 falla cerrado y `/api/media/dev-object` responde `404`.
 - **Sección Momentos Simplificada (`/moments`):** `MomentsPage` muestra `MomentsCalendar` arriba y el botón cromado **`LazUs`** en la zona del pulgar abajo para abrir `LazUsModeOverlay` (cargado bajo demanda con `React.lazy`, manteniendo fallback seguro en `router.tsx` para enlaces antiguos con `?tab=album`). `GET /api/media/collages/monthly` es solo lectura (la compilación ocurre al escribir en `createMuralPhoto` o al revelar una actividad).
 - **Fotos Espontáneas ("Capturar momento"):** Accesible desde `TodayPage` (junto a `AffectionGestureCard`) y mediante el botón `+` discreto dentro del Mural. Se registra de forma idempotente en `mural_photos` (`POST /api/media/mural-photos` con `client_mutation_id`), aplica un tope diario de **20 fotos espontáneas por pareja** (`429` con mensaje claro según `logical_date`), dispara el evento Realtime Zero-Leak `mural_photo_added` (`partner_only`, sin `media_key`) y envía una notificación Web Push no bloqueante hacia `/moments?tab=lazus&month=YYYY-MM`.
 - **Mural Mensual Vivo (`MonthlyYopeWall` / `LazUsModeOverlay`):**
@@ -215,8 +215,8 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
   - **Protección de memoria en iOS Safari:** El collage 9:16 y `SubjectCutoutProvider` procesan como máximo las **14 fotos más recientes** del mes; cuando el mes supera 14 fotos, debajo del mural aparece una grilla vertical de **3 columnas con lazy loading** (`IntersectionObserver` + `loading="lazy"`) para ver todas las fotos del mes.
 - **Recorte de Silueta Desacoplado (`SubjectCutoutProvider`):**
   - Interfaz agnóstica (`extractSubjectCutout(blob): Promise<Blob | null>`) lista para migrar a app nativa (Capacitor + Apple Vision / ML Kit) sin tocar el mural ni la caché.
-  - Implementación Web (`WebSubjectCutoutProvider`) con carga dinámica de `@imgly/background-removal` (`isnet_quint8`, CPU/WASM, `proxyToWorker: true`), pesos alojados en **R2 privado** (`assets/segmentation/`, ~75.6 MiB) servidos vía `GET /api/assets/segmentation/:file` con autenticación, `Cache-Control: private, max-age=31536000, immutable`, Edge Cache API y caché runtime `CacheFirst` en `src/sw.ts` (sin precache inicial). Sincronización con `pnpm run segmentation:sync -- --local | --remote`.
-  - Redimensionado a ~600 px, cola estrictamente secuencial de 1 foto a la vez (`SequentialCutoutQueue`), limpieza de halos alfa, detección de bordes cortados (`touchesEdges`) y caché local en **Dexie v6 (`subject_cutouts`)** con poda LRU y fallback rectangular limpio para paisajes.
+  - Implementación Web (`WebSubjectCutoutProvider`) ejecutada en un **Web Worker dedicado (`cutout.worker.ts`) con `OffscreenCanvas`** (excluido del precache inicial junto a `ort*` y con auto-terminación tras 25 s de inactividad para liberar ~80 MB en iOS Safari) usando `@imgly/background-removal` (`isnet_quint8`, CPU/WASM), pesos alojados en **R2 privado** (`assets/segmentation/`, ~75.6 MiB) servidos vía `GET /api/assets/segmentation/:file` con autenticación, `Cache-Control: private, max-age=31536000, immutable`, Edge Cache API y caché runtime `CacheFirst` en `src/sw.ts`. Sincronización con `pnpm run segmentation:sync -- --local | --remote`.
+  - Redimensionado a ~600 px, cola estrictamente secuencial de 1 foto a la vez (`SequentialCutoutQueue`), retorno de metadatos en una sola pasada sin doble escaneo, pre-recorte silencioso post-subida (`prewarmSubjectCutout`), prioridad de siluetas frontales, presupuesto adaptativo para dispositivos lentos (`cutout-budget.ts`, corte automático en 4 siluetas con recorte bajo demanda al tocar sin persistir falsos paisajes), caché local en **Dexie v6 (`subject_cutouts`)** con poda LRU y fallback rectangular limpio para paisajes.
 - **Operación y Limpieza (Cron diario `0 4 * * *`):** El `scheduledHandler` en `server/index.ts` compila collages semanales y ejecuta `cleanupOrphanedR2Objects` (borra únicamente objetos bajo `couples/` con >24 h de antigüedad no referenciados en PostgreSQL, nunca toca `assets/segmentation/`). Los logs HTTP registran solo método, ruta sin query string, status y latencia.
 - **Composición Editorial de 2 Capas e Interactividad:**
   - `planMonthlyYopeComposition` combina **4 plantillas asimétricas** en la capa base (cobertura 100% sin huecos) + siluetas frontales ancladas a bordes con **Painter's Algorithm** (`z-index` creciente de arriba hacia abajo para no tapar caras).
@@ -234,12 +234,26 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 
 ---
 
+## 6h. Blindaje de Seguridad en Producción (Tier $0/mes)
+
+- **Rate Limiter Compartido sin Migraciones (`server/lib/rate-limit.ts`):** `consumeRateLimit` realiza un `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` atómico sobre la tabla existente `login_attempts` (purgada diariamente por el cron `cleanupExpiredAuthData`) junto con `getClientIp(c)` centralizado (`cf-connecting-ip` → `x-forwarded-for` → `x-real-ip` → `127.0.0.1`).
+- **Límites por Dominio (`429` + `Retry-After`):**
+  - `POST /api/media/upload-url`: 40 solicitudes cada 15 min por pareja.
+  - `POST /api/notifications/test`: 5 envíos cada 5 min por usuario.
+  - `GET /api/couple/resolve/:identifier`: 30 consultas cada 15 min por IP (anti-enumeración de códigos `LZ-XXXXXX` y tags NFC).
+  - `GET /api/activities/music/search`: 30 búsquedas cada 5 min por usuario (protege cuota de Workers e iTunes API).
+- **CORS Estricto por Entorno (`server/index.ts`):** En `production` permite únicamente el origen de `APP_BASE_URL` (incluyendo `PATCH` en `allowMethods`); en `development`/`test` admite también `localhost` y `127.0.0.1`.
+- **Cabeceras HTTP de Seguridad Globales:** Middleware en `*` (omite upgrades WebSocket `101`) con `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(), payment=(), usb=()` y `Strict-Transport-Security: max-age=31536000; includeSubDomains` solo en producción.
+- **Sanitización de Errores en Producción:** `app.onError` registra únicamente metadatos técnicos (`name`, `path`, `method`, `code`) y responde `{ error: 'Error interno del servidor' }`; ante fallo de BD, `GET /api/health` omite mensajes crudos de PostgreSQL/Hyperdrive.
+
+---
+
 ## 7. Tests Automatizados y Calidad de Código
 
 El proyecto cuenta con una suite completa de pruebas unitarias, de integración, middleware y seguridad ejecutadas secuencialmente (`fileParallelism: false`) para garantizar aislamiento por `TRUNCATE` *(nota: `pnpm test` limpia las tablas de usuario/pareja en la BD local; para probar resiliencia offline con recarga de página usa `pnpm run build && pnpm run preview`)*:
 
 ```bash
-# Ejecutar la suite completa de tests (295 tests / 53 suites)
+# Ejecutar la suite completa de tests (317 tests / 54 suites)
 pnpm test
 
 # Comprobar linter sin errores
@@ -265,8 +279,8 @@ pnpm run build
   - `tests/unit/activities.photo-cadence.test.ts`: Cadencia semanal de prompts con foto (1 L–V + 1 S–D y aplazamiento anti-consecutivos).
   - `tests/unit/activities.drawing-engine.test.ts`: Normalización `[0..1]`, simplificación RDP, presupuesto de puntos y *replay* por longitud de arco.
   - `tests/frontend/activities.drawing-viewer.test.tsx`: `DrawingReplayViewer` SSR, layout lado a lado (`RevealedSubmissionsPair`) y `reducedMotion`.
-  - `tests/frontend/activities.envelope.test.tsx`: `SealedEnvelopeCard` Liquid Glass, botón **Reintentar** en `TodayActivityCard` y política de reintentos selectivos en `useTodayActivity`.
-  - `tests/unit/media.cutout.test.ts`: `WebSubjectCutoutProvider` (mock WASM, paisajes y guarda de RAM), caché Dexie `subject_cutouts`, fallback limpio y cola secuencial (= 1).
+  - `tests/frontend/activities.envelope.test.tsx`: `SealedEnvelopeCard` Liquid Glass (micro-vibración periódica en `ready_to_open`), botón **Reintentar** en `TodayActivityCard` y política de reintentos selectivos en `useTodayActivity`.
+  - `tests/unit/media.cutout.test.ts`: `WebSubjectCutoutProvider` (Worker dedicado + auto-terminación, recuperación ante timeout/crash, paisajes y guarda de RAM), `prewarmSubjectCutout`, prioridad frontal y presupuesto adaptativo (`cutout-budget.ts`), caché Dexie `subject_cutouts` y cola secuencial (= 1).
   - `tests/unit/media.offline-store.test.ts`: Cola offline `pending_media` + sincronización Outbox y purga automática.
   - `tests/unit/silk-theme.store.test.ts`: Derivación de tripletas RGB (`0–255`) para las 5 paletas de `silkThemeStore` y sincronización de variables CSS.
   - `tests/frontend/navigation.floating-nav.test.tsx`: `FloatingBottomNav`, deformación `buildPinchedPillPath`, indicador activo y `reducedMotion`.
@@ -296,6 +310,7 @@ pnpm run build
   - `tests/api/auth.ratelimit.test.ts`: Rate limit dual por IP y anti-botnet por correo.
   - `tests/api/auth.transport.test.ts`: Flags de seguridad en cookies (HttpOnly, SameSite) y CORS.
   - `tests/api/health.test.ts`: Verificación de salud y conectividad real a PostgreSQL.
+  - `tests/api/security.headers.test.ts`: CORS estricto por entorno, cabeceras HTTP de seguridad globales + HSTS en producción, sanitización de `500`/`/api/health`, y rate limits de `/api/couple/resolve/:identifier` y `/api/activities/music/search`.
 
 ---
 
@@ -318,6 +333,7 @@ LazUs/
 ├── server/                     # Backend Hono en Cloudflare Workers
 │   ├── index.ts                # API Entrypoint con /api/health y scheduled handler
 │   ├── db/                     # Conexión Drizzle y schema.ts autoritativo
+│   ├── lib/                    # Utilidades compartidas de backend (rate-limit.ts)
 │   └── features/               # Slices modulares de backend
 │       ├── auth/               # crypto, email, repository, service, middleware, routes
 │       ├── couple/             # repository (FOR UPDATE), service (JIT resolve), errors, routes

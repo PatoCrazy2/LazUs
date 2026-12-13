@@ -165,3 +165,14 @@ export const SafePushPayloadSchema = z
   .strict()
 
 export type SafePushPayload = z.infer<typeof SafePushPayloadSchema>
+
+export const LAZUS_PUSH_SIGNAL_TYPE = 'LAZUS_PUSH_SIGNAL' as const
+
+export const LazusPushSignalMessageSchema = z
+  .object({
+    type: z.literal(LAZUS_PUSH_SIGNAL_TYPE),
+    tag: PushNotificationTagSchema,
+  })
+  .strict()
+
+export type LazusPushSignalMessage = z.infer<typeof LazusPushSignalMessageSchema>

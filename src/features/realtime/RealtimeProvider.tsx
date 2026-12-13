@@ -16,12 +16,14 @@ import {
   type AffectionPulse,
   CoupleRealtimeContext,
   handleRealtimeDomainEvent,
+  handleServiceWorkerPushSignal,
   PAIRING_VIBRATION_PATTERN,
   type PairingCelebration,
   shouldRecoverPairingCelebration,
 } from './realtime.context'
 
 const UNPAIRED_RECONCILE_THROTTLE_MS = 2_000
+const ACTIVE_COUPLE_RECONCILE_THROTTLE_MS = 2_000
 
 interface RealtimeProviderProps {
   children: ReactNode
@@ -49,6 +51,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
   const hadResolvedUnpairedUserIdRef = useRef<string | null>(null)
   const lastUnpairedReconcileAtRef = useRef(0)
+  const lastActiveCoupleReconcileAtRef = useRef(0)
 
   const dismissPairingCelebration = useCallback(() => {
     setPairingCelebration(null)
@@ -79,6 +82,15 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     if (now - lastUnpairedReconcileAtRef.current < UNPAIRED_RECONCILE_THROTTLE_MS) return
     lastUnpairedReconcileAtRef.current = now
     void queryClient.invalidateQueries({ queryKey: COUPLE_CURRENT_QUERY_KEY })
+  }, [isAuthenticated, currentUserId, coupleId, queryClient])
+
+  const reconcileActiveCoupleData = useCallback(() => {
+    if (!isAuthenticated || !currentUserId || coupleId === null) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    const now = Date.now()
+    if (now - lastActiveCoupleReconcileAtRef.current < ACTIVE_COUPLE_RECONCILE_THROTTLE_MS) return
+    lastActiveCoupleReconcileAtRef.current = now
+    void queryClient.invalidateQueries({ queryKey: TODAY_ACTIVITY_QUERY_KEY })
   }, [isAuthenticated, currentUserId, coupleId, queryClient])
 
   // Registrar estado autoritativo sin pareja para detectar transición unpaired -> paired
@@ -155,6 +167,57 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     }
   }, [isAuthenticated, currentUserId, coupleId, reconcileUnpairedCouple])
 
+  // Reconciliar reto diario al volver de segundo plano / recuperar red / foco en móvil (Android Chrome PWA)
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId || coupleId === null) return
+    if (typeof window === 'undefined' || typeof document === 'undefined') return
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        reconcileActiveCoupleData()
+      }
+    }
+    const handleResume = () => {
+      reconcileActiveCoupleData()
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('focus', handleResume)
+    window.addEventListener('pageshow', handleResume)
+    window.addEventListener('online', handleResume)
+
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined
+    const handleSwMessage = (event: MessageEvent) => {
+      handleServiceWorkerPushSignal(event.data, {
+        invalidateTodayActivity: () => {
+          void queryClient.invalidateQueries({ queryKey: TODAY_ACTIVITY_QUERY_KEY })
+        },
+        invalidateActivityHistory: () => {
+          void queryClient.invalidateQueries({ queryKey: ACTIVITY_HISTORY_QUERY_KEY })
+          void queryClient.invalidateQueries({ queryKey: ACTIVITY_CALENDAR_QUERY_KEY })
+          void queryClient.invalidateQueries({ queryKey: WEEKLY_COLLAGES_QUERY_KEY })
+          void queryClient.invalidateQueries({ queryKey: MONTHLY_COLLAGES_QUERY_KEY })
+        },
+        invalidateMonthlyCollages: () => {
+          void queryClient.invalidateQueries({ queryKey: MONTHLY_COLLAGES_QUERY_KEY })
+        },
+        invalidateCoupleState: () => {
+          void queryClient.invalidateQueries({ queryKey: COUPLE_CURRENT_QUERY_KEY })
+          void queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEY })
+        },
+      })
+    }
+    sw?.addEventListener('message', handleSwMessage)
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('focus', handleResume)
+      window.removeEventListener('pageshow', handleResume)
+      window.removeEventListener('online', handleResume)
+      sw?.removeEventListener('message', handleSwMessage)
+    }
+  }, [isAuthenticated, currentUserId, coupleId, queryClient, reconcileActiveCoupleData])
+
   useEffect(() => {
     if (!roomKey) {
       return
@@ -168,8 +231,12 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
         if (status === 'disconnected') {
           setRawPartnerOnline(false)
         } else if (status === 'connected') {
-          if (hasConnectedOnce && coupleId === null) {
-            reconcileUnpairedCouple()
+          if (hasConnectedOnce) {
+            if (coupleId === null) {
+              reconcileUnpairedCouple()
+            } else {
+              reconcileActiveCoupleData()
+            }
           }
           hasConnectedOnce = true
         }
@@ -207,7 +274,14 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     return () => {
       client.stop()
     }
-  }, [roomKey, coupleId, queryClient, reconcileUnpairedCouple, triggerUniquePairingCelebration])
+  }, [
+    roomKey,
+    coupleId,
+    queryClient,
+    reconcileUnpairedCouple,
+    reconcileActiveCoupleData,
+    triggerUniquePairingCelebration,
+  ])
 
   const activePairingCelebration =
     isAuthenticated &&

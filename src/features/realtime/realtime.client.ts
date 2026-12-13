@@ -20,6 +20,7 @@ export interface CoupleRealtimeClientOptions {
   onEvent: (event: SafeRealtimeEvent) => void
   onStatusChange?: (status: RealtimeConnectionStatus) => void
   heartbeatIntervalMs?: number
+  pongTimeoutMs?: number
   baseReconnectDelayMs?: number
   maxReconnectDelayMs?: number
   random?: () => number
@@ -51,6 +52,7 @@ export class CoupleRealtimeClient {
   private readonly onEvent: (event: SafeRealtimeEvent) => void
   private readonly onStatusChange?: (status: RealtimeConnectionStatus) => void
   private readonly heartbeatIntervalMs: number
+  private readonly pongTimeoutMs: number
   private readonly baseReconnectDelayMs: number
   private readonly maxReconnectDelayMs: number
   private readonly random: () => number
@@ -64,6 +66,7 @@ export class CoupleRealtimeClient {
 
   private socket: WebSocketLike | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  private pongTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectAttempt = 0
   private isStarted = false
@@ -73,6 +76,7 @@ export class CoupleRealtimeClient {
     this.onEvent = options.onEvent
     this.onStatusChange = options.onStatusChange
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 25_000
+    this.pongTimeoutMs = options.pongTimeoutMs ?? 5_000
     this.baseReconnectDelayMs = options.baseReconnectDelayMs ?? 1_000
     this.maxReconnectDelayMs = options.maxReconnectDelayMs ?? 30_000
     this.random = options.random ?? Math.random
@@ -139,11 +143,19 @@ export class CoupleRealtimeClient {
     this.onStatusChange?.('disconnected')
   }
 
+  private clearPongTimeout(): void {
+    if (this.pongTimer !== null) {
+      clearTimeout(this.pongTimer)
+      this.pongTimer = null
+    }
+  }
+
   private clearTimers(): void {
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer)
       this.heartbeatTimer = null
     }
+    this.clearPongTimeout()
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
@@ -186,6 +198,7 @@ export class CoupleRealtimeClient {
 
     ws.onmessage = (event) => {
       if (!this.isStarted || this.socket !== ws) return
+      this.clearPongTimeout()
       this.handleMessage(event.data)
     }
 
@@ -209,14 +222,43 @@ export class CoupleRealtimeClient {
       clearInterval(this.heartbeatTimer)
     }
     this.heartbeatTimer = setInterval(() => {
-      if (this.socket === ws && ws.readyState === WS_OPEN) {
-        try {
-          ws.send('ping')
-        } catch {
-          // El cierre del socket disparará reconexión
-        }
-      }
+      this.sendPingWithTimeout(ws)
     }, this.heartbeatIntervalMs)
+  }
+
+  private sendPingWithTimeout(ws: WebSocketLike): void {
+    if (this.socket !== ws || ws.readyState !== WS_OPEN) return
+    try {
+      ws.send('ping')
+    } catch {
+      this.forceReconnectZombieSocket(ws)
+      return
+    }
+    if (this.pongTimer !== null) return
+    this.pongTimer = setTimeout(() => {
+      this.pongTimer = null
+      this.forceReconnectZombieSocket(ws)
+    }, this.pongTimeoutMs)
+  }
+
+  private forceReconnectZombieSocket(ws: WebSocketLike): void {
+    if (!this.isStarted || this.socket !== ws) return
+    this.socket = null
+    this.clearTimers()
+    ws.onopen = null
+    ws.onmessage = null
+    ws.onclose = null
+    ws.onerror = null
+    try {
+      ws.close(4000, 'Heartbeat timeout')
+    } catch {
+      // Socket ya cerrado
+    }
+    this.onStatusChange?.('disconnected')
+    if (this.isOnline()) {
+      this.reconnectAttempt = 0
+      this.connect()
+    }
   }
 
   private handleMessage(data: unknown): void {
@@ -280,13 +322,8 @@ export class CoupleRealtimeClient {
     if (!this.isOnline()) return
 
     if (this.socket && this.socket.readyState === WS_OPEN) {
-      // Reconciliar conexión potencialmente obsoleta tras volver de segundo plano en móvil
-      try {
-        this.socket.send('ping')
-      } catch {
-        this.reconnectAttempt = 0
-        this.connect()
-      }
+      // Reconciliar conexión potencialmente obsoleta tras volver de segundo plano en móvil (con pong timeout)
+      this.sendPingWithTimeout(this.socket)
       return
     }
 

@@ -52,15 +52,21 @@ describe('SealedEnvelopeCard - Sobre Liquid Glass & Sello de Corazón', () => {
     )
 
     expect(html).toContain('Tocar el sello para abrir el sobre y revelar respuestas')
+    expect(html).toContain('data-seal-ready="true"')
     expect(html).not.toContain('role="status"')
   })
 
-  it('5. Oculta el sello en reposo (opacity-0) mientras la gota WebGL está aterrizando', () => {
-    const html = renderToStaticMarkup(
+  it('5. Oculta el sello en reposo (opacity-0) mientras la gota WebGL está aterrizando y desactiva vibración', () => {
+    const htmlWaiting = renderToStaticMarkup(
       <SealedEnvelopeCard mode="waiting" partnerName="Sofía" isSealVisible={false} />
     )
+    expect(htmlWaiting).toContain('opacity-0')
+    expect(htmlWaiting).toContain('data-seal-ready="false"')
 
-    expect(html).toContain('opacity-0')
+    const htmlReadyHidden = renderToStaticMarkup(
+      <SealedEnvelopeCard mode="ready_to_open" partnerName="Sofía" isSealVisible={false} />
+    )
+    expect(htmlReadyHidden).toContain('data-seal-ready="false"')
   })
 })
 
