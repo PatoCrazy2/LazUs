@@ -29,7 +29,7 @@ LazUs **no es** una red social ni una app de citas. Su propósito es fortalecer 
 | **Backend API** | Hono | API edge ultraligera en Cloudflare Workers. |
 | **Autenticación & Crypto** | Web Crypto API, Google OAuth 2.0 | PBKDF2 (100k iteraciones), PKCE, HMAC state, sesiones SHA-256. |
 | **Servicio de Correo** | Resend | Verificación de email y reseteo de contraseñas no bloqueante. |
-| **Base de Datos** | PostgreSQL (Neon en prod, Docker en dev) + Drizzle ORM | Verdad absoluta, integridad relacional y migraciones. |
+| **Base de Datos** | PostgreSQL (Neon en prod vía Hyperdrive sin query cache, Docker en dev) + Drizzle ORM | Verdad absoluta, integridad relacional, consistencia *read-after-write* y migraciones. |
 | **Realtime** | Cloudflare Durable Objects | Sala WebSocket por pareja con WebSocket Hibernation API. |
 | **Testing & CI** | Vitest (secuencial), GitHub Actions | Tests automatizados de integración y pipeline CI. |
 
@@ -158,7 +158,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
   1. Bloqueo de filas de usuario mediante `FOR UPDATE` para neutralizar carreras.
   2. Validación estricta de pertenencia única: si alguno ya tiene pareja activa, se captura el error y se mapea a `CoupleConflictError` $\rightarrow$ respuesta HTTP `409 Conflict`.
   3. Creación de la pareja (`couples`), asignación de los 2 miembros (`couple_members` como `partner_a` y `partner_b`) y vinculación automática de ambas pulseras `nfc_tags` al nuevo `couple_id`.
-- **Garantía de Idempotencia en el Borde:** Soporte para reintentos de red del Outbox mediante `client_mutation_id` almacenado en `idempotency_keys`, respondiendo con éxito (200) sin duplicar entidades.
+- **Garantía de Idempotencia y Consistencia *Read-After-Write*:** Soporte para reintentos de red mediante `client_mutation_id` estable por identificador en `PairingRitualScreen` (registrado en `idempotency_keys`), hidratación inmediata del estado de pareja en TanStack Query y reconciliación al volver de segundo plano (`visibilitychange`) para que el invitador recupere la celebración aunque salga de la app al compartir el código. En producción, Cloudflare Hyperdrive opera con `--caching-disabled true` y las rutas dinámicas `/api/*` responden con `Cache-Control: no-store`.
 - **Respaldo Digital Híbrido:** Para contingencias o parejas a distancia, el sistema genera códigos temporales de 24h (`LZ-XXXXXX`) utilizando la Web Crypto API nativa en Cloudflare Workers.
 - **Inspección de Enlaces con Autenticación Opcional:** `optionalAuthMiddleware` permite que las URLs de deep linking (`/link/:identifier`) sean resueltas tanto por usuarios anónimos como autenticados sin rechazos prematuros 401.
 
@@ -170,6 +170,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 - **Zona Horaria y Fechas Especiales:** Cálculo de `logical_date` según `couples.timezone` con prioridad para `anniversary_date` y fechas `MM-DD` (`02-14`, `12-25`, `01-01`).
 - **Formatos Interactivos y Cadencia de Fotos:** `text_only`, `choice`, `scale`, `prediction`, `music` híbrido (buscador iTunes Search API con portada HD + preview 30s + enlace externo), `photo_only`, `both` (subida privada directa a R2), `voice` y **`drawing`** (trazos vectoriales normalizados `[0..1]` con `perfect-freehand`, lienzo táctil Liquid Crystal y *replay* paralelo de ~2s en el Blind Reveal). El selector diario (`prompt-cadence.ts`) garantiza **~2 actividades con foto por semana** (1 entre semana L–V + 1 en fin de semana S–D) sobre un catálogo ampliado de 20 prompts con foto para nutrir el Mural Mensual sin repetir prompts recientes.
 - **Invariante *Zero-Leak* e Inmutabilidad:** Mientras `status !== 'revealed'`, SQL omite físicamente el contenido/payload de la pareja; las respuestas quedan selladas (`409` ante re-envío) y se desbloquean atómicamente al llegar la segunda respuesta.
+- **Resiliencia en Carga Diaria:** `createOrGetDailyActivity` retorna la fila recién insertada con `.returning()`, `useTodayActivity` aplica reintentos automáticos selectivos (solo red/`5xx`, nunca `400/401/403`) con reconciliación al volver a primer plano, y `TodayActivityCard` ofrece un botón **Reintentar** en estado de error.
 - **Calendario de Recuerdos Bajo Demanda (`/moments`):** `GET /api/activities/calendar?month=YYYY-MM` consulta únicamente fechas `revealed` (cero `submissions` ni firmas R2 al cargar la vista). `MomentsCalendar` renderiza los días con recuerdos en círculos cromados Liquid Crystal y descarga el detalle (`GET /api/activities/:id/results` vía `MemoryDetailCard`) solo al tocar un día.
 
 ---
@@ -237,7 +238,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 El proyecto cuenta con una suite completa de pruebas unitarias, de integración, middleware y seguridad ejecutadas secuencialmente (`fileParallelism: false`) para garantizar aislamiento por `TRUNCATE` *(nota: `pnpm test` limpia las tablas de usuario/pareja en la BD local; para probar resiliencia offline con recarga de página usa `pnpm run build && pnpm run preview`)*:
 
 ```bash
-# Ejecutar la suite completa de tests (233 tests / 44 suites)
+# Ejecutar la suite completa de tests (290 tests / 53 suites)
 pnpm test
 
 # Comprobar linter sin errores
@@ -263,6 +264,7 @@ pnpm run build
   - `tests/unit/activities.photo-cadence.test.ts`: Cadencia semanal de prompts con foto (1 L–V + 1 S–D y aplazamiento anti-consecutivos).
   - `tests/unit/activities.drawing-engine.test.ts`: Normalización `[0..1]`, simplificación RDP, presupuesto de puntos y *replay* por longitud de arco.
   - `tests/frontend/activities.drawing-viewer.test.tsx`: `DrawingReplayViewer` SSR, layout lado a lado (`RevealedSubmissionsPair`) y `reducedMotion`.
+  - `tests/frontend/activities.envelope.test.tsx`: `SealedEnvelopeCard` Liquid Glass, botón **Reintentar** en `TodayActivityCard` y política de reintentos selectivos en `useTodayActivity`.
   - `tests/unit/media.cutout.test.ts`: `WebSubjectCutoutProvider` (mock WASM, paisajes y guarda de RAM), caché Dexie `subject_cutouts`, fallback limpio y cola secuencial (= 1).
   - `tests/unit/media.offline-store.test.ts`: Cola offline `pending_media` + sincronización Outbox y purga automática.
   - `tests/unit/silk-theme.store.test.ts`: Derivación de tripletas RGB (`0–255`) para las 5 paletas de `silkThemeStore` y sincronización de variables CSS.
