@@ -40,6 +40,7 @@ export type Bindings = {
 
 type AppVariables = {
   db: DbClient
+  registerBackgroundTask?: (task: Promise<unknown>) => void
 }
 
 const app = new Hono<{ Bindings: Bindings; Variables: AppVariables }>()
@@ -57,22 +58,33 @@ app.use('/api/*', async (c, next) => {
     c.env?.DATABASE_URL ||
     process.env.DATABASE_URL
   const { db, close } = createRequestDb(dbUrl)
+  const backgroundTasks: Promise<unknown>[] = []
   c.set('db', db)
+  c.set('registerBackgroundTask', (task: Promise<unknown>) => {
+    backgroundTasks.push(task)
+  })
   try {
     await next()
   } finally {
+    const closeAfterBackground = async () => {
+      if (backgroundTasks.length > 0) {
+        await Promise.allSettled(backgroundTasks)
+      }
+      await close()
+    }
+
     let scheduledInCtx = false
     try {
       const executionCtx = c.executionCtx
       if (executionCtx?.waitUntil) {
-        executionCtx.waitUntil(close())
+        executionCtx.waitUntil(closeAfterBackground())
         scheduledInCtx = true
       }
     } catch {
       // En entornos sin ExecutionContext (ej. Vitest app.request) se cierra inline
     }
     if (!scheduledInCtx) {
-      await close()
+      await closeAfterBackground()
     }
   }
 })

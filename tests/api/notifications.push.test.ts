@@ -603,4 +603,67 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
     })
     expect(JSON.stringify(payloadToA)).not.toContain(secretAnswerB)
   })
+
+  it('6. Regresión Cloudflare Workers: requestPool espera a que terminen las tareas executionCtx.waitUntil antes de cerrarse', async () => {
+    const { userA, userB } = await createPairedCouple(vapidEnv)
+    const deviceB = await createMockDevice('https://web.push.apple.com/waituntil-emilio')
+
+    await app.request(
+      '/api/notifications/subscribe',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({
+          endpoint: deviceB.endpoint,
+          keys: { p256dh: deviceB.p256dh, auth: deviceB.auth },
+        }),
+      },
+      vapidEnv
+    )
+
+    const pushCalls: Array<{ url: string; body: Uint8Array }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      pushCalls.push({ url: String(input), body: init?.body as Uint8Array })
+      return new Response(null, { status: 201 })
+    })
+
+    const waitUntilPromises: Promise<unknown>[] = []
+    const fakeExecutionCtx = {
+      waitUntil: (promise: Promise<unknown>) => {
+        waitUntilPromises.push(promise)
+      },
+      passThroughOnException: () => {},
+    } as unknown as ExecutionContext
+
+    const res = await app.request(
+      '/api/affection',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          event_type: 'heart_tap',
+        }),
+      },
+      vapidEnv,
+      fakeExecutionCtx
+    )
+
+    expect(res.status).toBe(200)
+    expect(waitUntilPromises.length).toBeGreaterThanOrEqual(2)
+
+    // Esperar a que todas las tareas en waitUntil (Push + cierre diferido del pool) concluyan sin error
+    await Promise.all(waitUntilPromises)
+
+    expect(pushCalls).toHaveLength(1)
+    expect(pushCalls[0].url).toBe(deviceB.endpoint)
+    const payload = await decryptPushBody(pushCalls[0].body, deviceB)
+    expect(payload).toEqual({
+      title: 'LazUs',
+      body: '❤️ Ana te envió un toque',
+      tag: 'lazus-affection',
+      renotify: true,
+      url: '/',
+    })
+  })
 })
