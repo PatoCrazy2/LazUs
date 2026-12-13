@@ -1,4 +1,9 @@
-import { SafePushPayloadSchema, type SafePushPayload } from '../../../../shared'
+import {
+  LAZUS_PUSH_SIGNAL_TYPE,
+  SafePushPayloadSchema,
+  type LazusPushSignalMessage,
+  type SafePushPayload,
+} from '../../../../shared'
 
 export interface MinimalWindowClient {
   focused?: boolean
@@ -38,7 +43,9 @@ export function parseIncomingPushPayload(rawText: string | null | undefined): Sa
 
 /**
  * Determina si debe suprimirse el banner nativo del sistema operativo porque el usuario
- * ya tiene LazUs abierta y enfocada en primer plano (recibiendo eventos en vivo vía WebSocket).
+ * ya tiene LazUs abierta y visible en primer plano (recibiendo eventos en vivo vía WebSocket).
+ * En móvil (Android Chrome PWA / iOS Standalone), `client.focused` suele ser `false` incluso con
+ * la app abierta en pantalla, por lo que `visibilityState === 'visible'` también suprime el banner.
  * Los avisos de prueba (`lazus-test`) nunca se suprimen.
  */
 export function shouldSuppressForegroundPush(
@@ -50,8 +57,19 @@ export function shouldSuppressForegroundPush(
   }
 
   return clients.some(
-    (client) => client.focused === true && client.visibilityState !== 'hidden'
+    (client) => client.visibilityState === 'visible' || client.focused === true
   )
+}
+
+/**
+ * Construye una señal Zero-Leak para notificar a las ventanas abiertas de la PWA
+ * que llegó un evento push (solo transmite `type` y `tag`, nunca contenido ni media_key).
+ */
+export function buildPushSignalMessage(payload: SafePushPayload): LazusPushSignalMessage {
+  return {
+    type: LAZUS_PUSH_SIGNAL_TYPE,
+    tag: payload.tag,
+  }
 }
 
 /**

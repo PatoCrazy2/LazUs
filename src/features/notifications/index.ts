@@ -22,6 +22,7 @@ export {
   type PushEnvironmentSnapshot,
 } from './utils/pushSupport'
 export {
+  buildPushSignalMessage,
   parseIncomingPushPayload,
   resolveNotificationTargetUrl,
   shouldSuppressForegroundPush,

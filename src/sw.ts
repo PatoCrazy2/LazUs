@@ -2,6 +2,7 @@
 import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, precacheAndRoute, type PrecacheEntry } from 'workbox-precaching'
 import {
+  buildPushSignalMessage,
   parseIncomingPushPayload,
   resolveNotificationTargetUrl,
   shouldSuppressForegroundPush,
@@ -71,6 +72,16 @@ self.addEventListener('push', (event: PushEvent) => {
       type: 'window',
       includeUncontrolled: true,
     })
+
+    // Aviso Zero-Leak a ventanas abiertas para reconciliar estado (p. ej. si el WS estaba reconectando)
+    const signal = buildPushSignalMessage(payload)
+    for (const client of windowClients) {
+      try {
+        client.postMessage(signal)
+      } catch {
+        // Ignorar clientes en proceso de cierre
+      }
+    }
 
     if (shouldSuppressForegroundPush(payload, windowClients)) {
       return

@@ -4,6 +4,7 @@ import {
   generateVapidKeyPair,
 } from '../../server/features/notifications/webpush.crypto'
 import {
+  buildPushSignalMessage,
   deriveDevicePushUiState,
   detectIosDevice,
   detectStandaloneMode,
@@ -280,6 +281,13 @@ describe('Push Support, iOS Standalone Guard & Service Worker Logic - Fase 3', (
         ])
       ).toBe(true)
 
+      // Móvil (Android Chrome PWA / iOS Standalone): ventana visible pero focused=false -> TAMBIÉN suprimir
+      expect(
+        shouldSuppressForegroundPush(affectionPayload, [
+          { focused: false, visibilityState: 'visible' },
+        ])
+      ).toBe(true)
+
       // App en segundo plano -> NO suprimir
       expect(
         shouldSuppressForegroundPush(affectionPayload, [
@@ -287,7 +295,10 @@ describe('Push Support, iOS Standalone Guard & Service Worker Logic - Fase 3', (
         ])
       ).toBe(false)
 
-      // Aviso de prueba lazus-test -> NUNCA suprimir ni siquiera enfocado
+      // Sin ventanas abiertas -> NO suprimir
+      expect(shouldSuppressForegroundPush(affectionPayload, [])).toBe(false)
+
+      // Aviso de prueba lazus-test -> NUNCA suprimir ni siquiera visible/enfocado
       expect(
         shouldSuppressForegroundPush(
           {
@@ -300,6 +311,12 @@ describe('Push Support, iOS Standalone Guard & Service Worker Logic - Fase 3', (
           [{ focused: true, visibilityState: 'visible' }]
         )
       ).toBe(false)
+
+      // Señal Zero-Leak para ventanas abiertas contiene únicamente type y tag
+      expect(buildPushSignalMessage(affectionPayload)).toEqual({
+        type: 'LAZUS_PUSH_SIGNAL',
+        tag: 'lazus-affection',
+      })
     })
 
     it('resuelve siempre rutas internas del mismo origen al pulsar la notificación', () => {
