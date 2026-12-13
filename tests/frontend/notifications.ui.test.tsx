@@ -5,6 +5,7 @@ import {
   ContextualPushPrompt,
   IosStandaloneInstallGuide,
   PushSettingsModal,
+  parseNotificationNavigateEvent,
   shouldShowPostSealPushModal,
 } from '../../src/features/notifications'
 
@@ -116,5 +117,59 @@ describe('shouldShowPostSealPushModal - Disparo post-sellado', () => {
       expect(shouldShowPostSealPushModal('prompt', 'user-1')).toBe(false)
       expect(shouldShowPostSealPushModal('prompt', 'user-2')).toBe(true)
     }
+  })
+})
+
+describe('parseNotificationNavigateEvent - Deep-linking SPA desde Service Worker', () => {
+  it('acepta mensajes válidos y sanitiza los parámetros de ruta interna', () => {
+    expect(
+      parseNotificationNavigateEvent({
+        type: 'LAZUS_NOTIFICATION_NAVIGATE',
+        url: '/?focus=reveal',
+      })
+    ).toBe('/?focus=reveal')
+
+    expect(
+      parseNotificationNavigateEvent({
+        type: 'LAZUS_NOTIFICATION_NAVIGATE',
+        url: '/moments?tab=lazus&month=2026-12&extra=ignored',
+      })
+    ).toBe('/moments?tab=lazus&month=2026-12')
+
+    expect(
+      parseNotificationNavigateEvent({
+        type: 'LAZUS_NOTIFICATION_NAVIGATE',
+        url: '/us?open=notifications',
+      })
+    ).toBe('/us?open=notifications')
+  })
+
+  it('descarta mensajes inválidos, externos o con campos extra (Zero-Leak strict)', () => {
+    expect(parseNotificationNavigateEvent(null)).toBeNull()
+    expect(
+      parseNotificationNavigateEvent({
+        type: 'LAZUS_PUSH_SIGNAL',
+        tag: 'lazus-affection',
+      })
+    ).toBeNull()
+    expect(
+      parseNotificationNavigateEvent({
+        type: 'LAZUS_NOTIFICATION_NAVIGATE',
+        url: 'https://evil.example/steal',
+      })
+    ).toBeNull()
+    expect(
+      parseNotificationNavigateEvent({
+        type: 'LAZUS_NOTIFICATION_NAVIGATE',
+        url: '//evil.example',
+      })
+    ).toBeNull()
+    expect(
+      parseNotificationNavigateEvent({
+        type: 'LAZUS_NOTIFICATION_NAVIGATE',
+        url: '/us?open=notifications',
+        secret: 'should-fail',
+      })
+    ).toBeNull()
   })
 })

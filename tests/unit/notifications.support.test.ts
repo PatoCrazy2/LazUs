@@ -4,6 +4,7 @@ import {
   generateVapidKeyPair,
 } from '../../server/features/notifications/webpush.crypto'
 import {
+  buildNotificationNavigateMessage,
   buildPushSignalMessage,
   deriveDevicePushUiState,
   detectIosDevice,
@@ -11,6 +12,7 @@ import {
   evaluatePushEnvironment,
   parseIncomingPushPayload,
   resolveNotificationTargetUrl,
+  sanitizeNotificationRelativeUrl,
   serializeBrowserSubscription,
   shouldSuppressForegroundPush,
   urlBase64ToUint8Array,
@@ -332,6 +334,32 @@ describe('Push Support, iOS Standalone Guard & Service Worker Logic - Fase 3', (
       expect(resolveNotificationTargetUrl('//evil.example', 'https://app.lazus.com')).toBe(
         'https://app.lazus.com/'
       )
+      expect(sanitizeNotificationRelativeUrl('/?focus=activity&extra=drop')).toBe('/?focus=activity')
+      expect(sanitizeNotificationRelativeUrl('/?focus=reveal')).toBe('/?focus=reveal')
+      expect(sanitizeNotificationRelativeUrl('/?from=affection')).toBe('/?from=affection')
+      expect(
+        sanitizeNotificationRelativeUrl('/moments?tab=lazus&month=2026-12&evil=1')
+      ).toBe('/moments?tab=lazus&month=2026-12')
+      expect(sanitizeNotificationRelativeUrl('/moments?tab=lazus&month=not-a-month')).toBe(
+        '/moments?tab=lazus'
+      )
+      expect(sanitizeNotificationRelativeUrl('/us?open=notifications')).toBe(
+        '/us?open=notifications'
+      )
+      expect(sanitizeNotificationRelativeUrl('/us?focus=anniversary')).toBe(
+        '/us?focus=anniversary'
+      )
+      expect(sanitizeNotificationRelativeUrl('/admin/secrets')).toBe('/')
+      expect(sanitizeNotificationRelativeUrl('/\\evil.example')).toBe('/')
+
+      expect(buildNotificationNavigateMessage('/us?open=notifications')).toEqual({
+        type: 'LAZUS_NOTIFICATION_NAVIGATE',
+        url: '/us?open=notifications',
+      })
+      expect(buildNotificationNavigateMessage('https://evil.example/phish')).toEqual({
+        type: 'LAZUS_NOTIFICATION_NAVIGATE',
+        url: '/',
+      })
     })
   })
 })
