@@ -13,6 +13,7 @@ export interface LiquidSilkObsidianOrigin {
 export interface LiquidSilkBackdropSnapshot {
   isMounted: boolean
   pulseActive: boolean
+  elevated: boolean
   obsidianActive: boolean
   obsidianOrigin: LiquidSilkObsidianOrigin | null
   obsidianInstant: boolean
@@ -25,11 +26,13 @@ export const SILK_EPOCH_MS = typeof performance !== 'undefined' ? performance.no
 
 let activeCount = 0
 let pulseCount = 0
+let elevatedCount = 0
 let releaseTimer: ReturnType<typeof setTimeout> | null = null
 
 let snapshot: LiquidSilkBackdropSnapshot = {
   isMounted: false,
   pulseActive: false,
+  elevated: false,
   obsidianActive: false,
   obsidianOrigin: null,
   obsidianInstant: false,
@@ -41,6 +44,7 @@ function emitSnapshot(next: LiquidSilkBackdropSnapshot) {
   if (
     snapshot.isMounted === next.isMounted &&
     snapshot.pulseActive === next.pulseActive &&
+    snapshot.elevated === next.elevated &&
     snapshot.obsidianActive === next.obsidianActive &&
     snapshot.obsidianInstant === next.obsidianInstant &&
     snapshot.obsidianOrigin?.x === next.obsidianOrigin?.x &&
@@ -54,11 +58,12 @@ function emitSnapshot(next: LiquidSilkBackdropSnapshot) {
   }
 }
 
-function emitIfChanged(nextMounted: boolean, nextPulse: boolean) {
+function emitIfChanged(nextMounted: boolean, nextPulse: boolean, nextElevated: boolean) {
   emitSnapshot({
     ...snapshot,
     isMounted: nextMounted,
     pulseActive: nextPulse,
+    elevated: nextElevated,
   })
 }
 
@@ -74,7 +79,7 @@ export const liquidSilkBackdropStore = {
     }
   },
 
-  acquire(pulseActive = false): () => void {
+  acquire(pulseActive = false, elevated = false): () => void {
     if (releaseTimer !== null) {
       clearTimeout(releaseTimer)
       releaseTimer = null
@@ -84,8 +89,11 @@ export const liquidSilkBackdropStore = {
     if (pulseActive) {
       pulseCount += 1
     }
+    if (elevated) {
+      elevatedCount += 1
+    }
 
-    emitIfChanged(true, pulseCount > 0)
+    emitIfChanged(true, pulseCount > 0, elevatedCount > 0)
 
     let released = false
     return () => {
@@ -96,9 +104,12 @@ export const liquidSilkBackdropStore = {
       if (pulseActive) {
         pulseCount = Math.max(0, pulseCount - 1)
       }
+      if (elevated) {
+        elevatedCount = Math.max(0, elevatedCount - 1)
+      }
 
       if (activeCount > 0) {
-        emitIfChanged(true, pulseCount > 0)
+        emitIfChanged(true, pulseCount > 0, elevatedCount > 0)
         return
       }
 
@@ -106,7 +117,7 @@ export const liquidSilkBackdropStore = {
       releaseTimer = setTimeout(() => {
         releaseTimer = null
         if (activeCount === 0) {
-          emitIfChanged(false, false)
+          emitIfChanged(false, false, false)
         }
       }, LIQUID_SILK_RELEASE_GRACE_MS)
     }
@@ -137,9 +148,11 @@ export const liquidSilkBackdropStore = {
     }
     activeCount = 0
     pulseCount = 0
+    elevatedCount = 0
     emitSnapshot({
       isMounted: false,
       pulseActive: false,
+      elevated: false,
       obsidianActive: false,
       obsidianOrigin: null,
       obsidianInstant: false,

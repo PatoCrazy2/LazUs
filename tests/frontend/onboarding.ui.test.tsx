@@ -109,6 +109,21 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     expect(liquidSilkBackdropStore.getSnapshot()).toMatchObject({
       isMounted: true,
       pulseActive: true,
+      elevated: false,
+    })
+
+    // 2b. Elevated celebration acquires root backdrop at z-[45] without duplicating WebGL
+    const releaseElevated = liquidSilkBackdropStore.acquire(true, true)
+    expect(liquidSilkBackdropStore.getSnapshot()).toMatchObject({
+      isMounted: true,
+      pulseActive: true,
+      elevated: true,
+    })
+    releaseElevated()
+    expect(liquidSilkBackdropStore.getSnapshot()).toMatchObject({
+      isMounted: true,
+      pulseActive: true,
+      elevated: false,
     })
 
     // 3. Entering paired white Dashboard releases backdrop after grace window

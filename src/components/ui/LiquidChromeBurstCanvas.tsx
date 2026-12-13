@@ -737,9 +737,11 @@ export function LiquidChromeBurstCanvas({
     gl.uniform1i(locButtonTex, 0)
     gl.uniform1i(locMatcapTex, 1)
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
     const cssW = window.innerWidth
     const cssH = window.innerHeight
+    // Cap DPR adaptativo para mantener 60 fps fluidos tanto en móvil como en monitores Retina/4K
+    const maxDpr = cssW >= 768 ? 1.5 : 1.75
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr)
     canvas.width = Math.round(cssW * dpr)
     canvas.height = Math.round(cssH * dpr)
     gl.viewport(0, 0, canvas.width, canvas.height)
@@ -761,8 +763,9 @@ export function LiquidChromeBurstCanvas({
     let hasCompleted = false
     let rafId = 0
 
-    const startTime = performance.now()
+    let startTime = performance.now()
     let prevTime = startTime
+    let hasReceivedFirstRaf = false
 
     const finishOnce = () => {
       if (hasCompleted) return
@@ -790,8 +793,14 @@ export function LiquidChromeBurstCanvas({
 
     let hasContracted = false
 
-    const render = (now: number) => {
+    const render = (now: number, isInitialSyncFrame = false) => {
       if (isDisposed) return
+      if (!isInitialSyncFrame && !hasReceivedFirstRaf) {
+        // Anclar el reloj en el primer rAF real para que el tiempo de compilación/upload del frame 0 nunca cause saltos
+        hasReceivedFirstRaf = true
+        startTime = now
+        prevTime = now
+      }
       const rawElapsed = Math.max(0, now - startTime)
       // `center_check_synced` stays on the full 2.62s button_morph timeline (offset +100ms for WS transit)
       const elapsed = isCenterSynced
@@ -1148,11 +1157,11 @@ export function LiquidChromeBurstCanvas({
         return
       }
 
-      rafId = requestAnimationFrame(render)
+      rafId = requestAnimationFrame((ts) => render(ts, false))
     }
 
     // Draw frame 0 synchronously so there is zero blank flash when the DOM button hides
-    render(startTime)
+    render(startTime, true)
 
     return () => {
       isDisposed = true
