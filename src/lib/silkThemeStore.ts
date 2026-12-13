@@ -32,7 +32,7 @@ export const SILK_THEMES: readonly SilkThemePalette[] = [
     brandPink: '#ff62b0',
     brandMagenta: '#ff2e93',
     brandBlush: '#ffe4f2',
-    themeColor: '#FFF4FA',
+    themeColor: '#F45EB3',
     swatchGradient: 'radial-gradient(circle at 30% 25%, #FFDDF1 0%, #FF62B0 48%, #D7228B 100%)',
     fallbackBackground:
       'radial-gradient(75% 60% at 22% 24%, rgba(255, 242, 250, 0.92) 0%, rgba(255, 186, 226, 0.68) 46%, rgba(244, 89, 177, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(255, 232, 246, 0.88) 0%, rgba(255, 146, 208, 0.58) 52%, rgba(244, 89, 177, 0) 100%), linear-gradient(145deg, #FF9ED6 0%, #F45EB3 52%, #FFB8E2 100%)',
@@ -47,7 +47,7 @@ export const SILK_THEMES: readonly SilkThemePalette[] = [
     brandPink: '#5b9cf6',
     brandMagenta: '#2563eb',
     brandBlush: '#e0efff',
-    themeColor: '#F2F8FF',
+    themeColor: '#4686DD',
     swatchGradient: 'radial-gradient(circle at 30% 25%, #E2F1FF 0%, #5B9CF6 48%, #224BA4 100%)',
     fallbackBackground:
       'radial-gradient(75% 60% at 22% 24%, rgba(235, 246, 255, 0.92) 0%, rgba(162, 205, 249, 0.68) 46%, rgba(37, 99, 235, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(226, 241, 255, 0.88) 0%, rgba(91, 156, 246, 0.55) 52%, rgba(37, 99, 235, 0) 100%), linear-gradient(145deg, #9EC9FA 0%, #4686DD 52%, #BBD9FC 100%)',
@@ -62,7 +62,7 @@ export const SILK_THEMES: readonly SilkThemePalette[] = [
     brandPink: '#64748b',
     brandMagenta: '#334155',
     brandBlush: '#e8eef5',
-    themeColor: '#F5F7FA',
+    themeColor: '#8895AC',
     swatchGradient: 'radial-gradient(circle at 30% 25%, #F8FAFC 0%, #94A3B8 50%, #475569 100%)',
     fallbackBackground:
       'radial-gradient(75% 60% at 22% 24%, rgba(248, 250, 252, 0.94) 0%, rgba(203, 213, 225, 0.72) 46%, rgba(100, 116, 139, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(241, 245, 249, 0.88) 0%, rgba(148, 163, 184, 0.52) 52%, rgba(100, 116, 139, 0) 100%), linear-gradient(145deg, #CBD5E1 0%, #8895AC 52%, #DCE3EE 100%)',
@@ -77,7 +77,7 @@ export const SILK_THEMES: readonly SilkThemePalette[] = [
     brandPink: '#a855f7',
     brandMagenta: '#7c3aed',
     brandBlush: '#f1e6ff',
-    themeColor: '#F9F5FF',
+    themeColor: '#AA6AEC',
     swatchGradient: 'radial-gradient(circle at 30% 25%, #F1E4FF 0%, #AA6AEC 48%, #7434B9 100%)',
     fallbackBackground:
       'radial-gradient(75% 60% at 22% 24%, rgba(246, 238, 255, 0.92) 0%, rgba(213, 182, 251, 0.68) 46%, rgba(124, 58, 237, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(241, 228, 255, 0.88) 0%, rgba(170, 106, 236, 0.55) 52%, rgba(124, 58, 237, 0) 100%), linear-gradient(145deg, #D5B6FB 0%, #AA6AEC 52%, #E2CCFD 100%)',
@@ -92,7 +92,7 @@ export const SILK_THEMES: readonly SilkThemePalette[] = [
     brandPink: '#f08a6c',
     brandMagenta: '#d95d43',
     brandBlush: '#ffece4',
-    themeColor: '#FFF7F3',
+    themeColor: '#EE937C',
     swatchGradient: 'radial-gradient(circle at 30% 25%, #FFECE2 0%, #EE937C 48%, #C36058 100%)',
     fallbackBackground:
       'radial-gradient(75% 60% at 22% 24%, rgba(255, 245, 240, 0.92) 0%, rgba(251, 200, 177, 0.68) 46%, rgba(217, 93, 67, 0) 100%), radial-gradient(70% 58% at 82% 72%, rgba(255, 236, 226, 0.88) 0%, rgba(238, 147, 124, 0.55) 52%, rgba(217, 93, 67, 0) 100%), linear-gradient(145deg, #FBC8B1 0%, #EE937C 52%, #FCD8C7 100%)',
@@ -159,6 +159,7 @@ function applyThemeToDocument(palette: SilkThemePalette): void {
   root.style.setProperty('--brand-pink', palette.brandPink)
   root.style.setProperty('--brand-magenta', palette.brandMagenta)
   root.style.setProperty('--brand-blush', palette.brandBlush)
+  root.style.setProperty('--silk-bg-base', palette.themeColor)
   root.style.setProperty('--silk-shadow-rgb', tokens.shadowRgb)
   root.style.setProperty('--silk-accent-rgb', tokens.accentRgb)
   root.style.setProperty('--silk-tint-rgb', tokens.tintRgb)

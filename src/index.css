@@ -6,6 +6,7 @@
     --brand-pink: #ff62b0;
     --brand-magenta: #ff2e93;
     --brand-blush: #ffe4f2;
+    --silk-bg-base: #f45eb3;
     --silk-shadow-rgb: 142 23 92;
     --silk-accent-rgb: 255 159 213;
     --silk-tint-rgb: 255 221 241;
@@ -21,9 +22,9 @@
   html,
   body {
     overscroll-behavior-y: none;
+    background-color: var(--silk-bg-base, #f45eb3);
   }
   body {
-    background-color: #FFFFFF;
     color: #18181B;
     min-height: 100dvh;
     font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;

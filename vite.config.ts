@@ -38,8 +38,8 @@ export default defineConfig({
         name: 'LazUs — Para Parejas',
         short_name: 'LazUs',
         description: 'Espacio íntimo y privado para dos. Conexión diaria para parejas.',
-        theme_color: '#FFFFFF',
-        background_color: '#FFFFFF',
+        theme_color: '#F45EB3',
+        background_color: '#F45EB3',
         display: 'standalone',
         orientation: 'portrait',
         icons: [
