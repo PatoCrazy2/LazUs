@@ -1,15 +1,18 @@
 export {
   clearSubjectCutoutCache,
+  DEFAULT_PREWARM_DELAY_MS,
   fetchPrivatePhotoBlob,
   getCachedSubjectCutout,
   getOrCreateSubjectCutout,
   getSubjectCutoutProvider,
   MAX_CACHED_CUTOUTS,
+  prewarmSubjectCutout,
   resetSubjectCutoutProvider,
   runWithBoundedConcurrency,
   SequentialCutoutQueue,
   setSubjectCutoutProvider,
   type GetOrCreateSubjectCutoutParams,
+  type PrewarmSubjectCutoutOptions,
 } from './cutout-cache.service'
 export {
   createOrganicDieCutFallback,

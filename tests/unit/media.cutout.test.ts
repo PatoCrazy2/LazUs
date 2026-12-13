@@ -4,6 +4,7 @@ import { clearLocalSessionData, db } from '../../src/db'
 import {
   getCachedSubjectCutout,
   getOrCreateSubjectCutout,
+  prewarmSubjectCutout,
   runWithBoundedConcurrency,
   SequentialCutoutQueue,
   WebSubjectCutoutProvider,
@@ -409,5 +410,63 @@ describe('SubjectCutoutProvider + Caché Dexie v3 + Fallback orgánico', () => {
     expect(res3?.blob).toBe(okBlob)
     expect(res3?.durationMs).toBe(900)
     provider.dispose()
+  })
+
+  it('9. prewarmSubjectCutout guarda en Dexie sin red, deduplica llamadas concurrentes y respeta canPrewarm', async () => {
+    const sourceBlob = new Blob(['local-compressed-photo'], { type: 'image/webp' })
+    const cutoutBlob = new Blob(['prewarmed-png'], { type: 'image/png' })
+    const extractDetailed = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+      return {
+        blob: cutoutBlob,
+        width: 350,
+        height: 450,
+        coverage: 0.42,
+        touchesEdges: { top: false, right: false, bottom: true, left: false },
+        durationMs: 650,
+      }
+    })
+    const provider: SubjectCutoutProvider = {
+      id: 'prewarm-mock',
+      extractSubjectCutout: vi.fn(),
+      extractSubjectCutoutDetailed: extractDetailed,
+    }
+
+    // Si canPrewarm retorna false -> no ejecuta inferencia
+    const skipped = await prewarmSubjectCutout('couples/c1/photo/skip.webp', sourceBlob, {
+      delayMs: 0,
+      provider,
+      canPrewarm: () => false,
+    })
+    expect(skipped).toBeNull()
+    expect(extractDetailed).not.toHaveBeenCalled()
+
+    // Warm-up + llamada concurrente de getOrCreateSubjectCutout -> una sola inferencia (deduplicada)
+    const mediaKey = 'couples/c1/photo/warm-1.webp'
+    const loadFromNetwork = vi.fn(async () => sourceBlob)
+
+    const prewarmPromise = prewarmSubjectCutout(mediaKey, sourceBlob, {
+      delayMs: 0,
+      provider,
+      canPrewarm: () => true,
+    })
+    // Permitir que prewarm registre la promesa en inFlightByMediaKey
+    await new Promise((r) => setTimeout(r, 2))
+    const concurrentPromise = getOrCreateSubjectCutout({
+      mediaKey,
+      loadSourceBlob: loadFromNetwork,
+      provider,
+    })
+
+    const [warmResult, wallResult] = await Promise.all([prewarmPromise, concurrentPromise])
+    expect(warmResult?.mode).toBe('silhouette')
+    expect(wallResult.mode).toBe('silhouette')
+    expect(extractDetailed).toHaveBeenCalledTimes(1)
+    expect(loadFromNetwork).not.toHaveBeenCalled()
+
+    // Confirmar que ya quedó persistido en Dexie para aperturas posteriores
+    const cached = await getCachedSubjectCutout(mediaKey)
+    expect(cached?.mode).toBe('silhouette')
+    expect(cached?.width).toBe(350)
   })
 })
