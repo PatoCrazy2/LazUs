@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ArrowRight, Check, Clock, Copy, Loader2, Mail, X } from 'lucide-react'
+import { ArrowRight, Check, Clock, Copy, Loader2, Mail, Share2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { CrystalIconButton, LiquidCrystalCard } from '../../../components/ui'
@@ -28,6 +28,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
 
   const [generatedCode, setGeneratedCode] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
   const [inputCode, setInputCode] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
@@ -54,10 +55,28 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
 
   const handleCopy = async () => {
     if (!generatedCode) return
-    const shareText = `¡Únete a mi espacio íntimo en LazUs! Usa este código de invitación: ${generatedCode} o entra en: ${window.location.origin}/link/${generatedCode}`
+    const shareUrl = `${window.location.origin}/link/${generatedCode}`
+    const shareText = `¡Únete a mi espacio íntimo en LazUs! Usa este código de invitación: ${generatedCode} o entra en: ${shareUrl}`
     await navigator.clipboard.writeText(shareText)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
+  }
+
+  const handleNativeShare = async () => {
+    if (!generatedCode || !canNativeShare) return
+    const shareUrl = `${window.location.origin}/link/${generatedCode}`
+    try {
+      await navigator.share({
+        title: 'LazUs — Invitación a nuestro espacio',
+        text: `¡Únete a mi espacio íntimo en LazUs! Usa este código: ${generatedCode}`,
+        url: shareUrl,
+      })
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return
+      }
+      await handleCopy()
+    }
   }
 
   const handleRedeemCode = (e: React.FormEvent) => {
@@ -136,23 +155,55 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                         <span>Válido 24 h</span>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy()}
-                        className="liquid-crystal-pill w-full h-[44px] rounded-full text-[13.5px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        {copied ? (
-                          <>
-                            <Check className="w-4 h-4 text-emerald-700" strokeWidth={2.3} />
-                            <span className="text-emerald-800">¡Copiado!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5 text-[#4B2340]" strokeWidth={2.1} />
-                            <span>Copiar invitación</span>
-                          </>
-                        )}
-                      </button>
+                      {canNativeShare ? (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleNativeShare()}
+                            className="liquid-crystal-pill flex-1 h-[44px] rounded-full text-[13.5px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5 text-[#4B2340]" strokeWidth={2.1} />
+                            <span>Compartir invitación</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleCopy()}
+                            aria-label="Copiar invitación"
+                            className="liquid-crystal-pill h-[44px] px-3.5 rounded-full text-[13px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            {copied ? (
+                              <>
+                                <Check className="w-4 h-4 text-emerald-700" strokeWidth={2.3} />
+                                <span className="text-emerald-800">¡Copiado!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5 text-[#4B2340]" strokeWidth={2.1} />
+                                <span>Copiar</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy()}
+                          className="liquid-crystal-pill w-full h-[44px] rounded-full text-[13.5px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          {copied ? (
+                            <>
+                              <Check className="w-4 h-4 text-emerald-700" strokeWidth={2.3} />
+                              <span className="text-emerald-800">¡Copiado!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-[#4B2340]" strokeWidth={2.1} />
+                              <span>Copiar invitación</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <button
@@ -238,6 +289,11 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                     </button>
                   </form>
                 </div>
+
+                <p className="text-[11.5px] leading-relaxed text-center text-[#4E2340]/80 pt-0.5">
+                  ¿Tienes o consigues pulseras después? Podrás vincularlas en cualquier momento desde{' '}
+                  <span className="font-semibold text-[#1D0E1B]/85">Nosotros → Ajustes</span>.
+                </p>
               </div>
             </LiquidCrystalCard>
           </motion.div>
