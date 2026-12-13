@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../../server'
 import { getDb } from '../../server/db'
-import { dailyActivities } from '../../server/db/schema'
+import { affectionEvents, dailyActivities } from '../../server/db/schema'
 import { seedActivityPrompts } from '../../server/db/seeds/prompts'
 import {
   encodeBase64Url,
@@ -725,5 +725,105 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
     )
     expect(clearRes.status).toBe(200)
     expect(pushCalls).toHaveLength(1)
+  })
+
+  it('8. POST /api/affection aplica cooldown de 10s (429) y throttle de Push de 60s manteniendo el registro y WebSocket', async () => {
+    const { userA, userB } = await createPairedCouple(vapidEnv)
+    const deviceB = await createMockDevice('https://web.push.apple.com/throttle-emilio')
+
+    await app.request(
+      '/api/notifications/subscribe',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({
+          endpoint: deviceB.endpoint,
+          keys: { p256dh: deviceB.p256dh, auth: deviceB.auth },
+        }),
+      },
+      vapidEnv
+    )
+
+    const pushCalls: Array<{ url: string; body: Uint8Array }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      pushCalls.push({ url: String(input), body: init?.body as Uint8Array })
+      return new Response(null, { status: 201 })
+    })
+
+    // 1) Primer latido -> 200 OK y dispara Push
+    const first = await app.request(
+      '/api/affection',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          event_type: 'heart_tap',
+        }),
+      },
+      vapidEnv
+    )
+    expect(first.status).toBe(200)
+    expect(pushCalls).toHaveLength(1)
+
+    // 2) Segundo latido inmediato (<10s) -> 429 con Retry-After, sin Push
+    const burst = await app.request(
+      '/api/affection',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          event_type: 'heart_tap',
+        }),
+      },
+      vapidEnv
+    )
+    expect(burst.status).toBe(429)
+    expect(Number(burst.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
+    expect(pushCalls).toHaveLength(1)
+
+    // 3) Simular que el primer latido fue hace 20s (>10s cooldown, <60s push throttle) -> 200 OK sin Push extra
+    const db = getDb(vapidEnv.DATABASE_URL as string)
+    await db
+      .update(affectionEvents)
+      .set({ createdAt: new Date(Date.now() - 20_000) })
+      .where(eq(affectionEvents.senderUserId, userA.userId))
+
+    const second = await app.request(
+      '/api/affection',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          event_type: 'heart_tap',
+        }),
+      },
+      vapidEnv
+    )
+    expect(second.status).toBe(200)
+    expect(pushCalls).toHaveLength(1)
+
+    // 4) Simular que los latidos previos fueron hace >65s -> 200 OK y vuelve a disparar Push
+    await db
+      .update(affectionEvents)
+      .set({ createdAt: new Date(Date.now() - 65_000) })
+      .where(eq(affectionEvents.senderUserId, userA.userId))
+
+    const third = await app.request(
+      '/api/affection',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          event_type: 'heart_tap',
+        }),
+      },
+      vapidEnv
+    )
+    expect(third.status).toBe(200)
+    expect(pushCalls).toHaveLength(2)
   })
 })

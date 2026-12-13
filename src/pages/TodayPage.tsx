@@ -50,6 +50,7 @@ export function TodayPage() {
     openPushModal,
     sendQuickAffection,
     isSendingAffection,
+    affectionCooldownSeconds = 0,
     autoRevealLatched,
   } = useAppShell()
   const { uiState: pushUiState } = usePushNotifications()
@@ -149,6 +150,7 @@ export function TodayPage() {
               <AffectionGestureCard
                 partnerName={partner.display_name}
                 disabled={isSendingAffection}
+                cooldownSeconds={affectionCooldownSeconds}
                 onSend={() => sendQuickAffection({ skipFloatingBurst: true })}
               />
             )}

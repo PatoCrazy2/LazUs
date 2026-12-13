@@ -6,9 +6,20 @@ import {
 } from '../store/affection.store'
 import { triggerAffectionHaptics } from '../utils/haptics'
 
+const UI_AFFECTION_COOLDOWN_SECONDS = 10
+
 export function useSendAffection() {
   const [isSending, setIsSending] = useState(false)
   const [lastSentAt, setLastSentAt] = useState<number | null>(null)
+  const [cooldownSeconds, setCooldownSeconds] = useState(0)
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return
+    const timer = setInterval(() => {
+      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [cooldownSeconds])
 
   useEffect(() => {
     const syncPending = () => {
@@ -44,6 +55,7 @@ export function useSendAffection() {
         triggerAffectionHaptics()
         const result = await affectionStore.sendOrQueueAffection(eventType)
         setLastSentAt(Date.now())
+        setCooldownSeconds(UI_AFFECTION_COOLDOWN_SECONDS)
         return result
       } finally {
         setIsSending(false)
@@ -56,5 +68,6 @@ export function useSendAffection() {
     sendAffection,
     isSending,
     lastSentAt,
+    cooldownSeconds,
   }
 }

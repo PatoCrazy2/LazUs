@@ -11,6 +11,7 @@ import {
 export interface AffectionGestureCardProps {
   partnerName: string
   disabled?: boolean
+  cooldownSeconds?: number
   onSend: () => void
 }
 
@@ -39,6 +40,7 @@ function computeAnchorFromButton(buttonEl: HTMLButtonElement | null): LiquidChro
 export function AffectionGestureCard({
   partnerName,
   disabled = false,
+  cooldownSeconds = 0,
   onSend,
 }: AffectionGestureCardProps) {
   const shouldReduceMotion = Boolean(useReducedMotion())
@@ -58,8 +60,10 @@ export function AffectionGestureCard({
     setBurstAnchor(null)
   }, [])
 
+  const isCooldownActive = phase === 'idle' && cooldownSeconds > 0
+
   const handleClick = () => {
-    if (disabled || phase !== 'idle') return
+    if (disabled || phase !== 'idle' || isCooldownActive) return
 
     const anchor = computeAnchorFromButton(buttonRef.current)
     onSend()
@@ -83,11 +87,15 @@ export function AffectionGestureCard({
         loading={phase === 'loading'}
         liquidShimmer
         hiddenForMorph={phase === 'morphing'}
-        disabled={disabled || phase !== 'idle'}
+        disabled={disabled || phase !== 'idle' || isCooldownActive}
         aria-label={`Enviar toque de afecto a ${partnerName}`}
         icon={<Heart className="w-4 h-4 text-white fill-white shrink-0" />}
       >
-        {phase === 'loading' ? `Enviando latido a ${partnerName}...` : `Enviar latido a ${partnerName}`}
+        {phase === 'loading'
+          ? `Enviando latido a ${partnerName}...`
+          : isCooldownActive
+            ? `Latido enviado · ${cooldownSeconds}s`
+            : `Enviar latido a ${partnerName}`}
       </ChromeButton>
 
       {typeof document !== 'undefined' &&

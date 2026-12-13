@@ -185,7 +185,11 @@ function PairedAppShellContent({
 }: PairedAppShellContentProps) {
   const { partner } = useCouple()
   const { affectionPulse } = useCoupleRealtime()
-  const { sendAffection, isSending: isSendingAffection } = useSendAffection()
+  const {
+    sendAffection,
+    isSending: isSendingAffection,
+    cooldownSeconds: affectionCooldownSeconds,
+  } = useSendAffection()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
 
@@ -262,6 +266,7 @@ function PairedAppShellContent({
         void sendAffection('heart_tap')
       },
       isSendingAffection,
+      affectionCooldownSeconds,
       autoRevealLatched: autoRevealLatched || tapIntent === 'reveal',
       setBottomNavHidden,
     }),
@@ -272,6 +277,7 @@ function PairedAppShellContent({
       setIsPairingModalOpen,
       sendAffection,
       isSendingAffection,
+      affectionCooldownSeconds,
       autoRevealLatched,
       tapIntent,
     ]

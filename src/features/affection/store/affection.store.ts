@@ -44,6 +44,11 @@ async function runFlushPass(): Promise<number> {
       syncedCount++
     } catch (err) {
       const statusCode = err instanceof AffectionApiError ? err.status : 0
+      if (statusCode === 429) {
+        // Un 429 indica cooldown activo por un latido recién enviado: descartar sin ensuciar la DLQ
+        await markMutationSynced(item.id)
+        continue
+      }
       const message = err instanceof Error ? err.message : 'Error de sincronización de afecto'
       await handleSyncError(item.id, statusCode, message)
     }
