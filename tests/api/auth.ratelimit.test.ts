@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb } from '../../server/db'
 import app from '../../server/index'
 import { getTestEnv, truncateAuthTables } from '../helpers/db'
@@ -9,6 +9,10 @@ describe('Dual Rate Limiting (Local IP+Email & Global Email Anti-Botnet §2.3)',
 
   beforeEach(async () => {
     await truncateAuthTables(db)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('debe bloquear tras 5 intentos fallidos desde una misma IP (Nivel Local)', async () => {
@@ -165,5 +169,103 @@ describe('Dual Rate Limiting (Local IP+Email & Global Email Anti-Botnet §2.3)',
 
     expect(blockedRes.status).toBe(429)
     expect(Number(blockedRes.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1)
+  })
+
+  it('valida Cloudflare Turnstile fail-closed en register y forgot-password cuando TURNSTILE_SECRET_KEY está configurado', async () => {
+    const turnstileEnv = {
+      ...env,
+      TURNSTILE_SECRET_KEY: 'test-turnstile-secret-key',
+    }
+
+    // 1. Sin token en register -> 400
+    const missingTokenRes = await app.request(
+      '/api/auth/register',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '198.51.100.10',
+        },
+        body: JSON.stringify({
+          email: 'turnstile.missing@example.com',
+          displayName: 'Ana',
+          password: 'Password123!',
+        }),
+      },
+      turnstileEnv
+    )
+    expect(missingTokenRes.status).toBe(400)
+
+    // 2. Token rechazado por siteverify -> 400
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: false, 'error-codes': ['invalid-input-response'] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+
+    const invalidTokenRes = await app.request(
+      '/api/auth/register',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '198.51.100.11',
+        },
+        body: JSON.stringify({
+          email: 'turnstile.invalid@example.com',
+          displayName: 'Ana',
+          password: 'Password123!',
+          turnstileToken: 'bad-token-123',
+        }),
+      },
+      turnstileEnv
+    )
+    expect(invalidTokenRes.status).toBe(400)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // 3. Token válido en register -> 201 Created
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+
+    const validTokenRes = await app.request(
+      '/api/auth/register',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '198.51.100.12',
+        },
+        body: JSON.stringify({
+          email: 'turnstile.valid@example.com',
+          displayName: 'Ana',
+          password: 'Password123!',
+          turnstileToken: 'valid-token-456',
+        }),
+      },
+      turnstileEnv
+    )
+    expect(validTokenRes.status).toBe(201)
+
+    // 4. Sin token en forgot-password -> 400
+    const forgotMissingRes = await app.request(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '198.51.100.13',
+        },
+        body: JSON.stringify({
+          email: 'turnstile.valid@example.com',
+        }),
+      },
+      turnstileEnv
+    )
+    expect(forgotMissingRes.status).toBe(400)
   })
 })

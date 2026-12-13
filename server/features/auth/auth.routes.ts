@@ -60,6 +60,7 @@ function getAuthEnv(c: any): AuthServiceEnv {
     RESEND_FROM_EMAIL: c.env?.RESEND_FROM_EMAIL || process.env.RESEND_FROM_EMAIL,
     APP_BASE_URL: c.env?.APP_BASE_URL || process.env.APP_BASE_URL,
     ENVIRONMENT: c.env?.ENVIRONMENT || process.env.ENVIRONMENT,
+    TURNSTILE_SECRET_KEY: c.env?.TURNSTILE_SECRET_KEY || process.env.TURNSTILE_SECRET_KEY,
   }
 }
 
@@ -198,13 +199,13 @@ authRouter.post('/resend-verification', zValidator('json', ResendVerificationInp
 
 // 7. POST /api/auth/forgot-password
 authRouter.post('/forgot-password', zValidator('json', ForgotPasswordInputSchema), async (c) => {
-  const { email } = c.req.valid('json')
+  const { email, turnstileToken } = c.req.valid('json')
   const ip = getClientIp(c)
   const service = getAuthService(c)
   const env = getAuthEnv(c)
 
   try {
-    const result = await service.forgotPassword(email, ip, env)
+    const result = await service.forgotPassword(email, ip, env, turnstileToken)
     return c.json(result, 200)
   } catch (error: any) {
     const status = error.status || 400

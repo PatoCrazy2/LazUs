@@ -18,6 +18,7 @@ import {
 } from './auth.crypto'
 import { AuthRepository } from './auth.repository'
 import { EmailService } from './email.service'
+import { verifyTurnstileToken } from './turnstile.service'
 
 export interface AuthServiceEnv {
   AUTH_SECRET?: string
@@ -27,6 +28,7 @@ export interface AuthServiceEnv {
   RESEND_FROM_EMAIL?: string
   APP_BASE_URL?: string
   ENVIRONMENT?: string
+  TURNSTILE_SECRET_KEY?: string
 }
 
 type OAuthErrorCode = 'not_configured' | 'invalid_state' | 'expired' | 'unverified_email' | 'failed'
@@ -98,6 +100,13 @@ export class AuthService {
 
     // Contabilizar cada solicitud de registro por IP (exitosa o duplicada) para evitar spam masivo a Resend/BD
     await this.repository.recordFailedAttempt(ipIdentifier, 5, 900, 900)
+
+    // 1b. Verificación anti-bot Cloudflare Turnstile (fail-closed si TURNSTILE_SECRET_KEY está configurado)
+    await verifyTurnstileToken({
+      secretKey: env.TURNSTILE_SECRET_KEY,
+      token: input.turnstileToken,
+      remoteIp: ip,
+    })
 
     // 2. Verificar si el email ya existe
     const existing = await this.repository.findUserByEmail(input.email)
@@ -321,7 +330,7 @@ export class AuthService {
   }
 
   // --- Forgot Password (Soporte para password_hash = NULL §2.4) ---
-  async forgotPassword(email: string, ip: string, env: AuthServiceEnv) {
+  async forgotPassword(email: string, ip: string, env: AuthServiceEnv, turnstileToken?: string) {
     const ipKey = `ip:forgot:${ip}`
     const rateCheck = await this.repository.checkRateLimit(ipKey)
     if (!rateCheck.allowed) {
@@ -335,6 +344,12 @@ export class AuthService {
     }
 
     await this.repository.recordFailedAttempt(ipKey, 5, 900, 900)
+
+    await verifyTurnstileToken({
+      secretKey: env.TURNSTILE_SECRET_KEY,
+      token: turnstileToken,
+      remoteIp: ip,
+    })
 
     const user = await this.repository.findUserByEmail(email)
 
