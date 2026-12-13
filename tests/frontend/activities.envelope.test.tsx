@@ -1,6 +1,10 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { ActivitiesApiError } from '../../src/features/activities/api/activities.api'
 import { SealedEnvelopeCard } from '../../src/features/activities/components/SealedEnvelopeCard'
+import { TodayActivityCard } from '../../src/features/activities/components/TodayActivityCard'
+import { shouldRetryTodayActivityQuery } from '../../src/features/activities/hooks/useTodayActivity'
 
 describe('SealedEnvelopeCard - Sobre Liquid Glass & Sello de Corazón', () => {
   it('1. En espera muestra solo el sobre con sello, sin textos, prompt ni fondo propio', () => {
@@ -57,5 +61,34 @@ describe('SealedEnvelopeCard - Sobre Liquid Glass & Sello de Corazón', () => {
     )
 
     expect(html).toContain('opacity-0')
+  })
+})
+
+describe('TodayActivityCard & useTodayActivity - Resiliencia ante fallos', () => {
+  it('1. shouldRetryTodayActivityQuery reintenta errores de red/5xx hasta 2 veces y nunca reintenta 400/401/403', () => {
+    expect(shouldRetryTodayActivityQuery(0, new ActivitiesApiError('Auth', 401))).toBe(false)
+    expect(shouldRetryTodayActivityQuery(0, new ActivitiesApiError('Sin pareja', 403))).toBe(false)
+    expect(shouldRetryTodayActivityQuery(0, new ActivitiesApiError('Inválido', 400))).toBe(false)
+
+    expect(shouldRetryTodayActivityQuery(0, new ActivitiesApiError('Error interno', 500))).toBe(
+      true
+    )
+    expect(shouldRetryTodayActivityQuery(1, new Error('Failed to fetch'))).toBe(true)
+    expect(shouldRetryTodayActivityQuery(2, new Error('Failed to fetch'))).toBe(false)
+  })
+
+  it('2. TodayActivityCard muestra el botón Reintentar cuando no hay actividad disponible', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <TodayActivityCard />
+      </QueryClientProvider>
+    )
+
+    expect(html).toContain('No pudimos cargar el reto de hoy')
+    expect(html).toContain('Reintentar')
   })
 })

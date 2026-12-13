@@ -12,6 +12,19 @@ import { ACTIVITY_HISTORY_QUERY_KEY } from './useActivityHistory'
 
 export const TODAY_ACTIVITY_QUERY_KEY = ['activities', 'today'] as const
 
+const NON_RETRYABLE_ACTIVITY_STATUSES = new Set([400, 401, 403])
+
+/**
+ * Reintenta automáticamente errores transitorios (red / 5xx) hasta 2 veces,
+ * pero nunca cicla en errores de autorización o negocio (400/401/403).
+ */
+export function shouldRetryTodayActivityQuery(failureCount: number, error: unknown): boolean {
+  if (error instanceof ActivitiesApiError && NON_RETRYABLE_ACTIVITY_STATUSES.has(error.status)) {
+    return false
+  }
+  return failureCount < 2
+}
+
 export function useTodayActivity() {
   const queryClient = useQueryClient()
   const { isAuthenticated } = useAuth()
@@ -21,7 +34,8 @@ export function useTodayActivity() {
   const todayQuery = useQuery({
     queryKey: TODAY_ACTIVITY_QUERY_KEY,
     enabled: isAuthenticated && hasActiveCouple,
-    retry: false,
+    retry: shouldRetryTodayActivityQuery,
+    retryDelay: (attemptIndex) => (attemptIndex === 0 ? 1000 : 2500),
     staleTime: 60 * 1000,
     queryFn: async (): Promise<TodayActivityResponse> => {
       try {
@@ -87,6 +101,13 @@ export function useTodayActivity() {
         await queryClient.invalidateQueries({ queryKey: ACTIVITY_HISTORY_QUERY_KEY })
         await queryClient.invalidateQueries({ queryKey: ACTIVITY_CALENDAR_QUERY_KEY })
         await queryClient.invalidateQueries({ queryKey: WEEKLY_COLLAGES_QUERY_KEY })
+        return
+      }
+
+      // Si el reto diario quedó en error o sin datos tras un fallo previo, reconciliar al recuperar foco/red
+      const todayState = queryClient.getQueryState(TODAY_ACTIVITY_QUERY_KEY)
+      if (!todayState || todayState.status === 'error' || !todayState.data) {
+        await queryClient.invalidateQueries({ queryKey: TODAY_ACTIVITY_QUERY_KEY })
       }
     }
 
