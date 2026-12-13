@@ -1,6 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    useNavigate: () => vi.fn(),
+  }
+})
 import { LiquidChromeHeartBubble } from '../../src/components/ui/LiquidChromeHeartBubble'
 import { LiquidChromeText } from '../../src/components/ui/LiquidChromeText'
 import {
@@ -15,6 +23,7 @@ import {
   LinkStatusCard,
   NfcTapToPayRadar,
   PairingRitualScreen,
+  PairingSettingsModal,
   PostAuthOnboarding,
   SwipeToStartControl,
   ViscousGlitterCrown,
@@ -164,8 +173,28 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     )
     expect(html).toContain('Hola,')
     expect(html).toContain('Sofía')
+    expect(html).toContain('Solo falta conectar con tu pareja.')
     expect(html).toContain('Desliza para comenzar')
     expect(html).not.toContain('Hacerlo después')
+  })
+
+  it('renders PostAuthOnboarding dual pairing card (bracelet or digital code) on first step when myTagsCount is 0', () => {
+    const html = renderToStaticMarkup(
+      <PostAuthOnboarding
+        displayName="Sofía Núñez"
+        myTagsCount={0}
+        initialStep="step_bracelet"
+        onOpenDigitalCode={() => {}}
+        onPostpone={() => {}}
+      />
+    )
+    expect(html).toContain('Conecta tu espacio')
+    expect(html).toContain('Elige cómo vincularte')
+    expect(html).toContain('Vincular con pulsera')
+    expect(html).toContain('Vincular con código')
+    expect(html).toContain('¿Aún no tienes pulsera? Consíguela aquí')
+    expect(html).toContain('Hacerlo después')
+    expect(html).not.toContain('Paso 1 de 2')
   })
 
   it('renders NfcTapToPayRadar with top crystal visor, viscous glitter crown, contactless emblem, and close control only', async () => {
@@ -228,10 +257,11 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
         onPostpone={() => {}}
       />
     )
-    expect(html).toContain('Paso 2 de 2')
+    expect(html).toContain('Último paso')
     expect(html).toContain('Vincula con tu pareja')
     expect(html).not.toContain('Desliza para comenzar')
     expect(html).not.toContain('Paso 1 de 2')
+    expect(html).not.toContain('Paso 2 de 2')
   })
 
   it('renders LinkStatusCard variants with LiquidCrystalCard and contextual chrome CTAs', () => {
@@ -421,5 +451,22 @@ describe('Hito 8 Fase 4 - Direct Step 2 Radar, Liquid Chrome Heart Ritual & Phas
     markPairingCelebrationShown(coupleId)
     expect(hasPairingCelebrationBeenShown(coupleId)).toBe(true)
     expect(hasPairingCelebrationBeenShown('couple-other-002')).toBe(false)
+  })
+
+  it('renders PairingSettingsModal with digital code controls and hardware flexibility note', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <PairingSettingsModal isOpen={true} onClose={() => {}} />
+      </QueryClientProvider>
+    )
+
+    expect(html).toContain('Código digital')
+    expect(html).toContain('Generar código')
+    expect(html).toContain('Unirme')
+    expect(html).toContain('Nosotros → Ajustes')
   })
 })
