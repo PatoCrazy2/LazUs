@@ -6,6 +6,7 @@ import {
   UnsubscribePushInputSchema,
 } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
+import { consumeRateLimit } from '../../lib/rate-limit'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
 import { dispatchRealtimeTask } from '../realtime/realtime.publisher'
 import {
@@ -73,6 +74,9 @@ notificationsRouter.delete(
   }
 )
 
+export const PUSH_TEST_RATE_LIMIT_MAX_ATTEMPTS = 5
+export const PUSH_TEST_RATE_LIMIT_WINDOW_SECONDS = 5 * 60
+
 // POST /api/notifications/test
 notificationsRouter.post(
   '/test',
@@ -81,6 +85,22 @@ notificationsRouter.post(
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')
+    const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
+
+    const rateLimit = await consumeRateLimit(db, {
+      identifier: `push:test:${user.id}`,
+      maxAttempts: PUSH_TEST_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: PUSH_TEST_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: PUSH_TEST_RATE_LIMIT_WINDOW_SECONDS,
+    })
+    if (!rateLimit.allowed) {
+      return c.json(
+        { error: 'Demasiados envíos de prueba. Intenta de nuevo en unos minutos.' },
+        429,
+        { 'Retry-After': String(rateLimit.retryAfterSeconds ?? PUSH_TEST_RATE_LIMIT_WINDOW_SECONDS) }
+      )
+    }
+
     const service = getNotificationsService(c)
 
     try {

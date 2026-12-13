@@ -8,6 +8,7 @@ import {
   generateVapidKeyPair,
 } from '../../server/features/notifications/webpush.crypto'
 import { eq } from 'drizzle-orm'
+import { PUSH_TEST_RATE_LIMIT_MAX_ATTEMPTS } from '../../server/features/notifications/notifications.routes'
 import { getTestEnv, truncateAuthTables } from '../helpers/db'
 
 const baseEnv = getTestEnv()
@@ -825,5 +826,134 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
     )
     expect(third.status).toBe(200)
     expect(pushCalls).toHaveLength(2)
+  })
+
+  it('9. Anti-SSRF en Web Push: rechaza con 400 endpoints arbitrarios, IPs, localhost, puertos o credenciales y permite proveedores oficiales', async () => {
+    const user = await registerUser('ssrf-check@example.com', 'Ana', vapidEnv)
+    const sampleKeys = await createMockDevice('https://web.push.apple.com/sample')
+
+    const forbiddenEndpoints = [
+      'https://evil.example/hook',
+      'https://127.0.0.1/push',
+      'https://[::1]/push',
+      'https://localhost/push',
+      'https://fcm.googleapis.com:8443/fcm/send/abc',
+      'https://user:pass@fcm.googleapis.com/fcm/send/abc',
+      'http://fcm.googleapis.com/fcm/send/abc',
+      'https://evil-fcm.googleapis.com/fcm/send/abc',
+      'https://push.apple.com.evil.example/token',
+    ]
+
+    for (const endpoint of forbiddenEndpoints) {
+      const res = await app.request(
+        '/api/notifications/subscribe',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: user.cookie },
+          body: JSON.stringify({
+            endpoint,
+            keys: { p256dh: sampleKeys.p256dh, auth: sampleKeys.auth },
+          }),
+        },
+        vapidEnv
+      )
+      expect(res.status, `Debería rechazar ${endpoint}`).toBe(400)
+    }
+
+    const allowedEndpoints = [
+      'https://push.apple.com/token-1',
+      'https://web.push.apple.com/token-2',
+      'https://fcm.googleapis.com/fcm/send/token-3',
+      'https://android.googleapis.com/gcm/send/token-4',
+      'https://updates.push.services.mozilla.com/wpush/v2/token-5',
+      'https://wns2-bl2p.notify.windows.com/w/?token=6',
+      'https://useast.push.samsungosp.com/token-7',
+    ]
+
+    for (const endpoint of allowedEndpoints) {
+      const res = await app.request(
+        '/api/notifications/subscribe',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: user.cookie },
+          body: JSON.stringify({
+            endpoint,
+            keys: { p256dh: sampleKeys.p256dh, auth: sampleKeys.auth },
+          }),
+        },
+        vapidEnv
+      )
+      expect(res.status, `Debería aceptar ${endpoint}`).toBe(200)
+    }
+  })
+
+  it('10. Rate limit en POST /api/notifications/test (5 cada 5 min por usuario): devuelve 429 + Retry-After', async () => {
+    const userA = await registerUser('push-rl-a@example.com', 'Ana', vapidEnv)
+    const userB = await registerUser('push-rl-b@example.com', 'Emilio', vapidEnv)
+    const deviceA = await createMockDevice('https://web.push.apple.com/rl-device-a')
+    const deviceB = await createMockDevice('https://web.push.apple.com/rl-device-b')
+
+    for (const [u, dev] of [
+      [userA, deviceA],
+      [userB, deviceB],
+    ] as const) {
+      await app.request(
+        '/api/notifications/subscribe',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: u.cookie },
+          body: JSON.stringify({
+            endpoint: dev.endpoint,
+            keys: { p256dh: dev.p256dh, auth: dev.auth },
+          }),
+        },
+        vapidEnv
+      )
+    }
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(null, { status: 201 }))
+
+    for (let i = 0; i < PUSH_TEST_RATE_LIMIT_MAX_ATTEMPTS; i++) {
+      const res = await app.request(
+        '/api/notifications/test',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+          body: JSON.stringify({ endpoint: deviceA.endpoint, delay_seconds: 0 }),
+        },
+        vapidEnv
+      )
+      expect(res.status).toBe(200)
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(PUSH_TEST_RATE_LIMIT_MAX_ATTEMPTS)
+
+    // 6.º envío de userA -> 429 con Retry-After y sin disparar fetch
+    const blocked = await app.request(
+      '/api/notifications/test',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ endpoint: deviceA.endpoint, delay_seconds: 0 }),
+      },
+      vapidEnv
+    )
+    expect(blocked.status).toBe(429)
+    const retryAfter = Number(blocked.headers.get('retry-after'))
+    expect(Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter <= 300).toBe(true)
+    expect(fetchSpy).toHaveBeenCalledTimes(PUSH_TEST_RATE_LIMIT_MAX_ATTEMPTS)
+
+    // userB no resulta afectado -> 200
+    const otherUserRes = await app.request(
+      '/api/notifications/test',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({ endpoint: deviceB.endpoint, delay_seconds: 0 }),
+      },
+      vapidEnv
+    )
+    expect(otherUserRes.status).toBe(200)
   })
 })

@@ -1,10 +1,38 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../../server'
-import { getTestEnv } from '../helpers/db'
+import { MUSIC_SEARCH_RATE_LIMIT_MAX_ATTEMPTS } from '../../server/features/activities/activities.routes'
+import { COUPLE_RESOLVE_RATE_LIMIT_MAX_ATTEMPTS } from '../../server/features/couple/couple.routes'
+import { getTestEnv, truncateAuthTables } from '../helpers/db'
 
 const baseEnv = getTestEnv()
 
+async function registerUser(email: string, displayName: string) {
+  const res = await app.request(
+    '/api/auth/register',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password: 'Password123!',
+        displayName,
+      }),
+    },
+    baseEnv
+  )
+  const setCookie = res.headers.get('set-cookie') || ''
+  return { cookie: setCookie.split(';')[0] }
+}
+
 describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Errores', () => {
+  beforeEach(async () => {
+    await truncateAuthTables()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   const prodEnv = {
     ...baseEnv,
     ENVIRONMENT: 'production',
@@ -181,5 +209,108 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     expect(typeof test500Body.error).toBe('string')
     expect(test500Body.error).not.toBe('Error interno del servidor')
     expect(typeof test500Body.stack).toBe('string')
+  })
+
+  it('5. Rate limit en GET /api/couple/resolve/:identifier (30/15min por IP): devuelve 429 + Retry-After y aísla por IP', async () => {
+    const ipA = '203.0.113.42'
+    const ipB = '203.0.113.99'
+
+    for (let i = 0; i < COUPLE_RESOLVE_RATE_LIMIT_MAX_ATTEMPTS; i++) {
+      const res = await app.request(
+        `/api/couple/resolve/LZ-ENUM${String(i).padStart(2, '0')}`,
+        {
+          method: 'GET',
+          headers: { 'cf-connecting-ip': ipA },
+        },
+        baseEnv
+      )
+      expect(res.status).toBe(200)
+    }
+
+    const blocked = await app.request(
+      '/api/couple/resolve/LZ-ENUM99',
+      {
+        method: 'GET',
+        headers: { 'cf-connecting-ip': ipA },
+      },
+      baseEnv
+    )
+    expect(blocked.status).toBe(429)
+    const retryAfter = Number(blocked.headers.get('retry-after'))
+    expect(Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter <= 900).toBe(true)
+
+    // Otra IP distinta no resulta bloqueada -> 200
+    const otherIpRes = await app.request(
+      '/api/couple/resolve/LZ-ENUM99',
+      {
+        method: 'GET',
+        headers: { 'cf-connecting-ip': ipB },
+      },
+      baseEnv
+    )
+    expect(otherIpRes.status).toBe(200)
+  })
+
+  it('6. Rate limit en GET /api/activities/music/search (30/5min por usuario): devuelve 429 + Retry-After sin llamar a iTunes', async () => {
+    const userA = await registerUser('music-rl-a@example.com', 'Ana')
+    const userB = await registerUser('music-rl-b@example.com', 'Emilio')
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return new Response(
+        JSON.stringify({
+          resultCount: 1,
+          results: [
+            {
+              trackId: 12345,
+              trackName: 'Yellow',
+              artistName: 'Coldplay',
+              collectionName: 'Parachutes',
+              artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+              previewUrl: 'https://audio-ssl.itunes.apple.com/preview.m4a',
+              trackTimeMillis: 266000,
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    for (let i = 0; i < MUSIC_SEARCH_RATE_LIMIT_MAX_ATTEMPTS; i++) {
+      const res = await app.request(
+        '/api/activities/music/search?q=yellow',
+        {
+          method: 'GET',
+          headers: { Cookie: userA.cookie },
+        },
+        baseEnv
+      )
+      expect(res.status).toBe(200)
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(MUSIC_SEARCH_RATE_LIMIT_MAX_ATTEMPTS)
+
+    // Solicitud #31 de userA -> 429 + Retry-After y sin nueva llamada a fetch (iTunes)
+    const blocked = await app.request(
+      '/api/activities/music/search?q=yellow',
+      {
+        method: 'GET',
+        headers: { Cookie: userA.cookie },
+      },
+      baseEnv
+    )
+    expect(blocked.status).toBe(429)
+    const retryAfter = Number(blocked.headers.get('retry-after'))
+    expect(Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter <= 300).toBe(true)
+    expect(fetchSpy).toHaveBeenCalledTimes(MUSIC_SEARCH_RATE_LIMIT_MAX_ATTEMPTS)
+
+    // Otro usuario (userB) sigue pudiendo buscar -> 200
+    const otherUserRes = await app.request(
+      '/api/activities/music/search?q=yellow',
+      {
+        method: 'GET',
+        headers: { Cookie: userB.cookie },
+      },
+      baseEnv
+    )
+    expect(otherUserRes.status).toBe(200)
   })
 })

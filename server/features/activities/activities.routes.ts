@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { SubmitActivityInputSchema } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
+import { consumeRateLimit } from '../../lib/rate-limit'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
 import { MediaService } from '../media/media.service'
 import { createMediaSigner, type MediaSignerEnv } from '../media/r2.signer'
@@ -101,8 +102,32 @@ activitiesRouter.get('/calendar', authMiddleware, async (c) => {
   }
 })
 
+export const MUSIC_SEARCH_RATE_LIMIT_MAX_ATTEMPTS = 30
+export const MUSIC_SEARCH_RATE_LIMIT_WINDOW_SECONDS = 5 * 60
+
 // 3. GET /api/activities/music/search?q=... — Buscador musical vía iTunes Search API
 activitiesRouter.get('/music/search', authMiddleware, async (c) => {
+  const user = c.get('user')
+  const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
+
+  const rateLimit = await consumeRateLimit(db, {
+    identifier: `music:search:${user.id}`,
+    maxAttempts: MUSIC_SEARCH_RATE_LIMIT_MAX_ATTEMPTS,
+    windowSeconds: MUSIC_SEARCH_RATE_LIMIT_WINDOW_SECONDS,
+    lockoutSeconds: MUSIC_SEARCH_RATE_LIMIT_WINDOW_SECONDS,
+  })
+  if (!rateLimit.allowed) {
+    return c.json(
+      { error: 'Demasiadas búsquedas musicales en poco tiempo. Intenta de nuevo en unos minutos.' },
+      429,
+      {
+        'Retry-After': String(
+          rateLimit.retryAfterSeconds ?? MUSIC_SEARCH_RATE_LIMIT_WINDOW_SECONDS
+        ),
+      }
+    )
+  }
+
   const q = c.req.query('q') || ''
   const service = getActivitiesService(c)
   const startedAt = Date.now()

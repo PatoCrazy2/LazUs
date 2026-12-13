@@ -5,7 +5,8 @@ import {
   PairCoupleInputSchema,
   UpdateAnniversaryInputSchema,
 } from '../../../shared'
-import { getDb } from '../../db'
+import { getDb, type DbClient } from '../../db'
+import { consumeRateLimit, getClientIp } from '../../lib/rate-limit'
 import {
   authMiddleware,
   optionalAuthMiddleware,
@@ -38,14 +39,37 @@ export const coupleRouter = new Hono<{
     ENVIRONMENT?: string
     COUPLE_ROOM?: DurableObjectNamespace
   }
-  Variables: AuthContextVariables & OptionalAuthContextVariables
+  Variables: AuthContextVariables & OptionalAuthContextVariables & { db: DbClient }
 }>()
+
+export const COUPLE_RESOLVE_RATE_LIMIT_MAX_ATTEMPTS = 30
+export const COUPLE_RESOLVE_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
 
 // 1. GET /api/couple/resolve/:identifier (Autenticación opcional)
 coupleRouter.get('/resolve/:identifier', optionalAuthMiddleware, async (c) => {
   const identifier = c.req.param('identifier')
   if (!identifier) {
     return c.json({ error: 'Identificador requerido' }, 400)
+  }
+
+  const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
+  const ip = getClientIp(c)
+  const rateLimit = await consumeRateLimit(db, {
+    identifier: `couple:resolve:${ip}`,
+    maxAttempts: COUPLE_RESOLVE_RATE_LIMIT_MAX_ATTEMPTS,
+    windowSeconds: COUPLE_RESOLVE_RATE_LIMIT_WINDOW_SECONDS,
+    lockoutSeconds: COUPLE_RESOLVE_RATE_LIMIT_WINDOW_SECONDS,
+  })
+  if (!rateLimit.allowed) {
+    return c.json(
+      { error: 'Demasiadas consultas de códigos o pulseras. Intenta de nuevo en unos minutos.' },
+      429,
+      {
+        'Retry-After': String(
+          rateLimit.retryAfterSeconds ?? COUPLE_RESOLVE_RATE_LIMIT_WINDOW_SECONDS
+        ),
+      }
+    )
   }
 
   const user = c.get('user')

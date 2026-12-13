@@ -7,19 +7,58 @@ function decodeBase64ByteLength(value: string): number {
   return Math.floor((cleaned.length * 3) / 4)
 }
 
+const ALLOWED_PUSH_EXACT_HOSTS = new Set([
+  'push.apple.com',
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+])
+
+const ALLOWED_PUSH_SUBDOMAIN_SUFFIXES = [
+  '.push.apple.com',
+  '.push.services.mozilla.com',
+  '.notify.windows.com',
+  '.push.samsungosp.com',
+] as const
+
+/**
+ * Valida estrictamente que el endpoint Web Push pertenezca a un proveedor oficial
+ * sobre HTTPS sin puerto personalizado ni credenciales (protección anti-SSRF).
+ */
+export function isAllowedWebPushEndpoint(rawUrl: string): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return false
+  }
+
+  if (parsed.protocol !== 'https:') return false
+  if (parsed.port !== '') return false
+  if (parsed.username !== '' || parsed.password !== '') return false
+
+  const hostname = parsed.hostname.toLowerCase()
+  if (!hostname || hostname.startsWith('.') || hostname.endsWith('.') || hostname.includes('..')) {
+    return false
+  }
+
+  if (ALLOWED_PUSH_EXACT_HOSTS.has(hostname)) {
+    return true
+  }
+
+  return ALLOWED_PUSH_SUBDOMAIN_SUFFIXES.some(
+    (suffix) => hostname.endsWith(suffix) && hostname.length > suffix.length
+  )
+}
+
 export const PushEndpointSchema = z
   .string()
   .trim()
   .url('El endpoint de suscripción debe ser una URL válida')
   .max(2048, 'El endpoint de suscripción excede el tamaño máximo permitido')
-  .refine((val) => {
-    try {
-      const parsed = new URL(val)
-      return parsed.protocol === 'https:'
-    } catch {
-      return false
-    }
-  }, 'El endpoint Web Push debe utilizar HTTPS')
+  .refine(
+    isAllowedWebPushEndpoint,
+    'El endpoint Web Push debe usar HTTPS en un proveedor oficial soportado sin puerto personalizado'
+  )
 
 export const PushSubscriptionKeysSchema = z.object({
   p256dh: z
