@@ -14,16 +14,26 @@ import {
 } from '../auth/auth.middleware'
 import { CoupleConflictError } from './couple.errors'
 import { CoupleService } from './couple.service'
+import {
+  createNotificationsService,
+  type VapidEnvBindings,
+} from '../notifications/notifications.service'
 import { createRealtimePublisher, dispatchRealtimeTask } from '../realtime/realtime.publisher'
 
 function getCoupleService(c: any): CoupleService {
   const db = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
   const publisher = createRealtimePublisher(c.env?.COUPLE_ROOM)
-  return new CoupleService(db, publisher, (task) => dispatchRealtimeTask(c, task))
+  const pushNotifier = createNotificationsService(db, c.env)
+  return new CoupleService(
+    db,
+    publisher,
+    (task) => dispatchRealtimeTask(c, task),
+    pushNotifier
+  )
 }
 
 export const coupleRouter = new Hono<{
-  Bindings: {
+  Bindings: VapidEnvBindings & {
     DATABASE_URL?: string
     ENVIRONMENT?: string
     COUPLE_ROOM?: DurableObjectNamespace

@@ -11,6 +11,7 @@ import type {
 } from '../../../shared'
 import { CoupleRepository } from './couple.repository'
 import { CoupleConflictError, IdempotencyConflictError } from './couple.errors'
+import type { CouplePushNotifier } from '../notifications/notifications.service'
 import {
   getUserWaitingRoomKey,
   type CoupleEventPublisher,
@@ -22,7 +23,8 @@ export class CoupleService {
   constructor(
     db: DbClient,
     private readonly realtimePublisher?: CoupleEventPublisher,
-    private readonly scheduleBackground?: (task: Promise<unknown>) => Promise<void> | void
+    private readonly scheduleBackground?: (task: Promise<unknown>) => Promise<void> | void,
+    private readonly pushNotifier?: CouplePushNotifier
   ) {
     this.repo = new CoupleRepository(db)
   }
@@ -299,6 +301,18 @@ export class CoupleService {
       const err = new Error('No se encontró la pareja') as Error & { status?: number }
       err.status = 404
       throw err
+    }
+
+    if (parsedDate !== null && this.pushNotifier) {
+      const pushTask = this.pushNotifier.notifyPartnerAnniversaryUpdated(
+        membership.coupleId,
+        userId
+      )
+      if (this.scheduleBackground) {
+        await this.scheduleBackground(pushTask)
+      } else {
+        await pushTask.catch(() => undefined)
+      }
     }
 
     return {

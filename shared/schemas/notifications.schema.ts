@@ -102,6 +102,7 @@ export const PushNotificationTagSchema = z.enum([
   'lazus-affection',
   'lazus-daily-activity',
   'lazus-mural',
+  'lazus-anniversary',
   'lazus-test',
 ])
 

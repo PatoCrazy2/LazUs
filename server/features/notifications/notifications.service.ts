@@ -51,6 +51,13 @@ export interface MuralPushNotifier {
   ): Promise<PushDispatchSummary>
 }
 
+export interface CouplePushNotifier {
+  notifyPartnerAnniversaryUpdated(
+    coupleId: string,
+    senderUserId: string
+  ): Promise<PushDispatchSummary>
+}
+
 export function resolveVapidConfig(env?: VapidEnvBindings): VapidConfig | null {
   const publicKey = (env?.VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '').trim()
   const privateKey = (env?.VAPID_PRIVATE_KEY || process.env.VAPID_PRIVATE_KEY || '').trim()
@@ -74,7 +81,9 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export class NotificationsService implements ActivityPushNotifier, MuralPushNotifier {
+export class NotificationsService
+  implements ActivityPushNotifier, MuralPushNotifier, CouplePushNotifier
+{
   private readonly repo: NotificationsRepository
 
   constructor(
@@ -297,6 +306,36 @@ export class NotificationsService implements ActivityPushNotifier, MuralPushNoti
     return this.dispatchToSubscriptions(target.subscriptions, payload, {
       coupleId,
       eventType: 'mural_photo_added',
+      urgency: 'normal',
+      ttlSeconds: 43200,
+    })
+  }
+
+  async notifyPartnerAnniversaryUpdated(
+    coupleId: string,
+    senderUserId: string
+  ): Promise<PushDispatchSummary> {
+    if (!this.vapidConfig) {
+      return { sent: 0, pruned: 0, failed: 0, skipped: true }
+    }
+
+    const target = await this.repo.findPartnerSubscriptionsForCouple(coupleId, senderUserId)
+    if (target.subscriptions.length === 0) {
+      return { sent: 0, pruned: 0, failed: 0, skipped: false }
+    }
+
+    const senderFirstName = getDisplayFirstName(target.senderName)
+    const payload: SafePushPayload = {
+      title: 'LazUs',
+      body: `💕 ${senderFirstName} actualizó su fecha de aniversario`,
+      tag: 'lazus-anniversary',
+      renotify: true,
+      url: '/us',
+    }
+
+    return this.dispatchToSubscriptions(target.subscriptions, payload, {
+      coupleId,
+      eventType: 'anniversary_updated',
       urgency: 'normal',
       ttlSeconds: 43200,
     })

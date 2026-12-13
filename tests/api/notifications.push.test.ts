@@ -666,4 +666,64 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
       url: '/',
     })
   })
+
+  it('7. PATCH /api/couple/anniversary dispara Push lazus-anniversary hacia /us al definir fecha y omite al limpiarla', async () => {
+    const { userA, userB } = await createPairedCouple(vapidEnv)
+    const deviceB = await createMockDevice('https://web.push.apple.com/anniversary-emilio')
+
+    await app.request(
+      '/api/notifications/subscribe',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({
+          endpoint: deviceB.endpoint,
+          keys: { p256dh: deviceB.p256dh, auth: deviceB.auth },
+        }),
+      },
+      vapidEnv
+    )
+
+    const pushCalls: Array<{ url: string; body: Uint8Array }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      pushCalls.push({ url: String(input), body: init?.body as Uint8Array })
+      return new Response(null, { status: 201 })
+    })
+
+    // Ana define la fecha de aniversario -> Emilio recibe Push hacia /us
+    const setRes = await app.request(
+      '/api/couple/anniversary',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ anniversary_date: '2024-02-14' }),
+      },
+      vapidEnv
+    )
+    expect(setRes.status).toBe(200)
+    expect(pushCalls).toHaveLength(1)
+    expect(pushCalls[0].url).toBe(deviceB.endpoint)
+
+    const payload = await decryptPushBody(pushCalls[0].body, deviceB)
+    expect(payload).toEqual({
+      title: 'LazUs',
+      body: '💕 Ana actualizó su fecha de aniversario',
+      tag: 'lazus-anniversary',
+      renotify: true,
+      url: '/us',
+    })
+
+    // Limpiar la fecha (null) -> no envía notificación innecesaria
+    const clearRes = await app.request(
+      '/api/couple/anniversary',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ anniversary_date: null }),
+      },
+      vapidEnv
+    )
+    expect(clearRes.status).toBe(200)
+    expect(pushCalls).toHaveLength(1)
+  })
 })
