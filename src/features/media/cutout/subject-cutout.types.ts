@@ -14,9 +14,23 @@ export type CutoutEdgeTouch = LocalCutoutEdgeTouch
  * Debe devolver un `Blob` PNG con fondo transparente si detecta un sujeto válido,
  * o `null` si la imagen no tiene sujeto claro (ej. paisaje) o el motor falla.
  */
+export interface CutoutExtractionResult {
+  blob: Blob
+  width: number
+  height: number
+  coverage: number
+  touchesEdges: CutoutEdgeTouch
+  durationMs?: number
+}
+
 export interface SubjectCutoutProvider {
   readonly id: string
   extractSubjectCutout(blob: Blob): Promise<Blob | null>
+  /**
+   * Variante opcional que devuelve directamente el PNG recortado junto con sus
+   * metadatos alfa ya evaluados (evita re-decodificar y barrer el PNG en el hilo principal).
+   */
+  extractSubjectCutoutDetailed?(blob: Blob): Promise<CutoutExtractionResult | null>
 }
 
 export interface SubjectCutoutResult {
@@ -29,6 +43,7 @@ export interface SubjectCutoutResult {
   coverage?: number
   touchesEdges: CutoutEdgeTouch
   fromCache: boolean
+  inferenceDurationMs?: number
 }
 
 export interface CompactImageBlob {

@@ -31,8 +31,8 @@ export default defineConfig({
       ],
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
-        // No precachear runtimes ONNX/WASM al instalar la PWA; se cargan bajo demanda en el Mural Mensual
-        globIgnores: ['**/ort*'],
+        // No precachear runtimes ONNX/WASM ni el Worker de recorte al instalar la PWA; se cargan bajo demanda
+        globIgnores: ['**/ort*', '**/cutout.worker*'],
       },
       manifest: {
         name: 'LazUs — Para Parejas',

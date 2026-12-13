@@ -1,0 +1,129 @@
+import type { Config } from '@imgly/background-removal'
+import { downscaleImageBlob, validateAndTrimCutoutPng } from './cutout-canvas'
+import type { CutoutWorkerRequest, CutoutWorkerResponse } from './cutout.worker.protocol'
+
+const SEGMENTATION_ASSETS_ROUTE_PREFIX = '/api/assets/segmentation/'
+
+type RemoveBackgroundFn = (image: Blob, config?: Config) => Promise<Blob>
+
+interface CutoutWorkerGlobalScope {
+  location?: { origin?: string }
+  onmessage: ((event: MessageEvent<CutoutWorkerRequest>) => void) | null
+  postMessage(message: CutoutWorkerResponse): void
+}
+
+const workerSelf = globalThis as unknown as CutoutWorkerGlobalScope
+
+let cachedRemoveBackground: RemoveBackgroundFn | null = null
+
+async function loadRemoveBackground(): Promise<RemoveBackgroundFn> {
+  if (cachedRemoveBackground) return cachedRemoveBackground
+  const mod = await import('@imgly/background-removal')
+  const fn: RemoveBackgroundFn = (image, config) => mod.removeBackground(image, config)
+  cachedRemoveBackground = fn
+  return fn
+}
+
+function resolveWorkerPublicPath(overridePath?: string): string | undefined {
+  if (overridePath && overridePath.trim().length > 0) {
+    return overridePath.endsWith('/') ? overridePath : `${overridePath}/`
+  }
+  const origin = workerSelf.location?.origin
+  if (origin && origin !== 'null') {
+    return `${origin}${SEGMENTATION_ASSETS_ROUTE_PREFIX}`
+  }
+  return undefined
+}
+
+/**
+ * Web Worker dedicado para el pipeline completo de recorte de silueta:
+ * downscale (OffscreenCanvas) -> ONNX/WASM (@imgly isnet_quint8) -> limpieza alfa y recorte.
+ * Evita por completo bloquear el hilo principal de la UI (60/120 fps en móvil).
+ */
+workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
+  const req = event.data
+  if (!req || typeof req.id !== 'number' || !req.blob) {
+    return
+  }
+
+  void (async () => {
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const elapsedMs = () =>
+      Math.max(
+        0,
+        Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
+      )
+
+    try {
+      const compact = await downscaleImageBlob(req.blob, req.maxDimension)
+      const removeBg = await loadRemoveBackground()
+      const resolvedPublicPath = resolveWorkerPublicPath(req.publicPath)
+
+      const config: Config = {
+        model: 'isnet_quint8',
+        device: 'cpu',
+        rescale: true,
+        // Ya corremos dentro de nuestro propio Web Worker dedicado
+        proxyToWorker: false,
+        debug: false,
+        ...(resolvedPublicPath
+          ? {
+              publicPath: resolvedPublicPath,
+              fetchArgs: { credentials: 'same-origin' as RequestCredentials },
+            }
+          : {}),
+        output: {
+          format: 'image/png',
+          quality: 0.9,
+        },
+      }
+
+      const rawCutout = await removeBg(compact.blob, config)
+      if (!rawCutout || rawCutout.size === 0) {
+        workerSelf.postMessage({
+          id: req.id,
+          ok: true,
+          result: null,
+          durationMs: elapsedMs(),
+        })
+        return
+      }
+
+      const evaluated = await validateAndTrimCutoutPng(rawCutout, {
+        maxDimension: req.maxDimension,
+      })
+      const durationMs = elapsedMs()
+
+      if (!evaluated.valid || !evaluated.blob) {
+        workerSelf.postMessage({
+          id: req.id,
+          ok: true,
+          result: null,
+          durationMs,
+        })
+        return
+      }
+
+      workerSelf.postMessage({
+        id: req.id,
+        ok: true,
+        result: {
+          blob: evaluated.blob,
+          width: evaluated.width,
+          height: evaluated.height,
+          coverage: evaluated.coverage,
+          touchesEdges: evaluated.touchesEdges,
+          durationMs,
+        },
+        durationMs,
+      })
+    } catch (error) {
+      workerSelf.postMessage({
+        id: req.id,
+        ok: false,
+        error: error instanceof Error ? error.message : 'cutout_worker_error',
+        durationMs: elapsedMs(),
+      })
+    }
+  })()
+}

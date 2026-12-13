@@ -26,12 +26,20 @@ export {
 export type {
   CompactImageBlob,
   CutoutEdgeTouch,
+  CutoutExtractionResult,
   CutoutMaskEvaluation,
   CutoutMode,
   SubjectCutoutProvider,
   SubjectCutoutResult,
 } from './subject-cutout.types'
+export type {
+  CutoutWorkerLike,
+  CutoutWorkerRequest,
+  CutoutWorkerResponse,
+} from './cutout.worker.protocol'
 export {
+  DEFAULT_WORKER_IDLE_TERMINATE_MS,
+  supportsDedicatedCutoutWorker,
   WebSubjectCutoutProvider,
   type RemoveBackgroundFn,
   type WebSubjectCutoutProviderOptions,

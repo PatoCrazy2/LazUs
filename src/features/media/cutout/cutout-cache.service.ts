@@ -9,6 +9,7 @@ import {
 } from './cutout-canvas'
 import type {
   CutoutEdgeTouch,
+  CutoutExtractionResult,
   SubjectCutoutProvider,
   SubjectCutoutResult,
 } from './subject-cutout.types'
@@ -215,10 +216,17 @@ export async function getOrCreateSubjectCutout(
 
       const selectedProvider = provider ?? activeProvider
 
+      let detailedResult: CutoutExtractionResult | null = null
       let extractedBlob: Blob | null = null
       try {
-        extractedBlob = await selectedProvider.extractSubjectCutout(compactFull.blob)
+        if (selectedProvider.extractSubjectCutoutDetailed) {
+          detailedResult = await selectedProvider.extractSubjectCutoutDetailed(compactFull.blob)
+          extractedBlob = detailedResult?.blob ?? null
+        } else {
+          extractedBlob = await selectedProvider.extractSubjectCutout(compactFull.blob)
+        }
       } catch {
+        detailedResult = null
         extractedBlob = null
       }
 
@@ -228,8 +236,17 @@ export async function getOrCreateSubjectCutout(
       let height: number
       let coverage: number | undefined
       let touchesEdges: CutoutEdgeTouch = { ...DEFAULT_EDGE_TOUCH }
+      let inferenceDurationMs: number | undefined
 
-      if (extractedBlob && extractedBlob.size > 0) {
+      if (detailedResult && detailedResult.blob.size > 0) {
+        finalBlob = detailedResult.blob
+        mode = 'silhouette'
+        width = detailedResult.width
+        height = detailedResult.height
+        coverage = detailedResult.coverage
+        touchesEdges = detailedResult.touchesEdges ?? { ...DEFAULT_EDGE_TOUCH }
+        inferenceDurationMs = detailedResult.durationMs
+      } else if (extractedBlob && extractedBlob.size > 0) {
         if (params.readDimensions) {
           const dims = await readDimensions(extractedBlob, MAX_CUTOUT_DIMENSION)
           width = dims.width
@@ -279,6 +296,7 @@ export async function getOrCreateSubjectCutout(
         coverage,
         touchesEdges,
         fromCache: false,
+        inferenceDurationMs,
       }
     })
   })().finally(() => {

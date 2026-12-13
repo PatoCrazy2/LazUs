@@ -31,19 +31,54 @@ interface DecodedImageResource {
   release: () => void
 }
 
-function releaseCanvas(canvas: HTMLCanvasElement): void {
+type Any2dCanvas = HTMLCanvasElement | OffscreenCanvas
+type Any2dContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
+function hasCanvasSupport(): boolean {
+  return typeof OffscreenCanvas !== 'undefined' || typeof document !== 'undefined'
+}
+
+function create2dCanvas(width: number, height: number): Any2dCanvas | null {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    try {
+      return new OffscreenCanvas(width, height)
+    } catch {
+      // Fallback a HTMLCanvasElement si el entorno restringe OffscreenCanvas
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    return canvas
+  }
+  return null
+}
+
+function get2dContext(
+  canvas: Any2dCanvas,
+  options?: { willReadFrequently?: boolean }
+): Any2dContext | null {
+  return canvas.getContext('2d', options) as Any2dContext | null
+}
+
+function releaseCanvas(canvas: Any2dCanvas): void {
   canvas.width = 0
   canvas.height = 0
 }
 
 function canvasToBlob(
-  canvas: HTMLCanvasElement,
+  canvas: Any2dCanvas,
   mimeType: string,
   quality?: number
 ): Promise<Blob | null> {
+  if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) {
+    return canvas.convertToBlob({ type: mimeType, quality }).catch(() => null)
+  }
+  const htmlCanvas = canvas as HTMLCanvasElement
   return new Promise((resolve) => {
     try {
-      canvas.toBlob((blob) => resolve(blob), mimeType, quality)
+      htmlCanvas.toBlob((blob) => resolve(blob), mimeType, quality)
     } catch {
       resolve(null)
     }
@@ -108,7 +143,7 @@ export async function downscaleImageBlob(
   blob: Blob,
   maxDimension: number = MAX_CUTOUT_DIMENSION
 ): Promise<CompactImageBlob> {
-  if (typeof document === 'undefined') {
+  if (!hasCanvasSupport()) {
     return { blob, width: maxDimension, height: maxDimension }
   }
 
@@ -127,12 +162,10 @@ export async function downscaleImageBlob(
       return { blob, width: targetWidth, height: targetHeight }
     }
 
-    const canvas = document.createElement('canvas')
-    canvas.width = targetWidth
-    canvas.height = targetHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) {
-      releaseCanvas(canvas)
+    const canvas = create2dCanvas(targetWidth, targetHeight)
+    const ctx = canvas ? get2dContext(canvas) : null
+    if (!canvas || !ctx) {
+      if (canvas) releaseCanvas(canvas)
       return { blob, width: targetWidth, height: targetHeight }
     }
 
@@ -173,7 +206,7 @@ export async function validateAndTrimCutoutPng(
   const maxCoverage = options?.maxCoverage ?? MAX_MASK_COVERAGE
   const maxDimension = options?.maxDimension ?? MAX_CUTOUT_DIMENSION
 
-  if (typeof document === 'undefined') {
+  if (!hasCanvasSupport()) {
     return {
       valid: true,
       coverage: 0.5,
@@ -196,13 +229,11 @@ export async function validateAndTrimCutoutPng(
     }
   }
 
-  const canvas = document.createElement('canvas')
-  canvas.width = decoded.width
-  canvas.height = decoded.height
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) {
+  const canvas = create2dCanvas(decoded.width, decoded.height)
+  const ctx = canvas ? get2dContext(canvas, { willReadFrequently: true }) : null
+  if (!canvas || !ctx) {
     decoded.release()
-    releaseCanvas(canvas)
+    if (canvas) releaseCanvas(canvas)
     return {
       valid: false,
       coverage: 0,
@@ -310,12 +341,10 @@ export async function validateAndTrimCutoutPng(
     const scaledBoxW = Math.max(1, Math.round(boxW * scale))
     const scaledBoxH = Math.max(1, Math.round(boxH * scale))
 
-    const outCanvas = document.createElement('canvas')
-    outCanvas.width = outW
-    outCanvas.height = outH
-    const outCtx = outCanvas.getContext('2d')
-    if (!outCtx) {
-      releaseCanvas(outCanvas)
+    const outCanvas = create2dCanvas(outW, outH)
+    const outCtx = outCanvas ? get2dContext(outCanvas) : null
+    if (!outCanvas || !outCtx) {
+      if (outCanvas) releaseCanvas(outCanvas)
       return { valid: true, coverage, blob: pngBlob, width, height, touchesEdges }
     }
 
@@ -361,7 +390,7 @@ export async function inspectCutoutPngMetadata(
   pngBlob: Blob,
   fallbackDimension: number = MAX_CUTOUT_DIMENSION
 ): Promise<{ width: number; height: number; coverage: number; touchesEdges: CutoutEdgeTouch }> {
-  if (typeof document === 'undefined') {
+  if (!hasCanvasSupport()) {
     return {
       width: fallbackDimension,
       height: fallbackDimension,
@@ -380,13 +409,11 @@ export async function inspectCutoutPngMetadata(
     }
   }
 
-  const canvas = document.createElement('canvas')
-  canvas.width = decoded.width
-  canvas.height = decoded.height
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) {
+  const canvas = create2dCanvas(decoded.width, decoded.height)
+  const ctx = canvas ? get2dContext(canvas, { willReadFrequently: true }) : null
+  if (!canvas || !ctx) {
     decoded.release()
-    releaseCanvas(canvas)
+    if (canvas) releaseCanvas(canvas)
     return {
       width: decoded.width,
       height: decoded.height,
@@ -456,7 +483,7 @@ export function hashSeedKey(seedKey: string): number {
  * centrado en (cx, cy) con radios (rx, ry) y ligera asimetría controlada por `variant`.
  */
 export function traceOrganicBlobPath(
-  ctx: CanvasRenderingContext2D,
+  ctx: Any2dContext,
   cx: number,
   cy: number,
   rx: number,
@@ -513,7 +540,7 @@ export async function createOrganicDieCutFallback(
   _seedKey: string,
   maxDimension: number = MAX_CUTOUT_DIMENSION
 ): Promise<CompactImageBlob> {
-  if (typeof document === 'undefined') {
+  if (!hasCanvasSupport()) {
     return { blob: sourceBlob, width: maxDimension, height: maxDimension }
   }
 
@@ -527,13 +554,11 @@ export async function createOrganicDieCutFallback(
   const outW = Math.max(120, Math.round(decoded.width * scale))
   const outH = Math.max(120, Math.round(decoded.height * scale))
 
-  const canvas = document.createElement('canvas')
-  canvas.width = outW
-  canvas.height = outH
-  const ctx = canvas.getContext('2d')
-  if (!ctx) {
+  const canvas = create2dCanvas(outW, outH)
+  const ctx = canvas ? get2dContext(canvas) : null
+  if (!canvas || !ctx) {
     decoded.release()
-    releaseCanvas(canvas)
+    if (canvas) releaseCanvas(canvas)
     return { blob: sourceBlob, width: outW, height: outH }
   }
 

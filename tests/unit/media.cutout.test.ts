@@ -7,6 +7,9 @@ import {
   runWithBoundedConcurrency,
   SequentialCutoutQueue,
   WebSubjectCutoutProvider,
+  type CutoutWorkerLike,
+  type CutoutWorkerRequest,
+  type CutoutWorkerResponse,
   type SubjectCutoutProvider,
 } from '../../src/features/media'
 
@@ -232,5 +235,179 @@ describe('SubjectCutoutProvider + Caché Dexie v3 + Fallback orgánico', () => {
       expect(events.indexOf(`preview:${key}`)).toBeGreaterThanOrEqual(0)
       expect(events.indexOf(`preview:${key}`)).toBeLessThan(events.indexOf(`ready:${key}`))
     }
+  })
+
+  it('7. WebSubjectCutoutProvider delega al Worker dedicado sin doble escaneo y lo auto-termina tras inactividad', async () => {
+    const createdWorkers: Array<{
+      worker: CutoutWorkerLike
+      posted: CutoutWorkerRequest[]
+      terminated: boolean
+      emitResponse: (res: CutoutWorkerResponse) => void
+    }> = []
+
+    const cutoutBlob = new Blob([new Uint8Array([9, 8, 7])], { type: 'image/png' })
+    const readDimensionsSpy = vi.fn()
+
+    const provider = new WebSubjectCutoutProvider({
+      canRunCheck: () => true,
+      publicPath: 'https://lazus.app/api/assets/segmentation/',
+      idleTerminateMs: 60,
+      createWorker: () => {
+        const entry = {
+          posted: [] as CutoutWorkerRequest[],
+          terminated: false,
+          worker: null as unknown as CutoutWorkerLike,
+          emitResponse: (res: CutoutWorkerResponse) => {
+            entry.worker.onmessage?.({ data: res } as MessageEvent<CutoutWorkerResponse>)
+          },
+        }
+        entry.worker = {
+          onmessage: null,
+          onerror: null,
+          postMessage(msg) {
+            entry.posted.push(msg)
+            queueMicrotask(() => {
+              entry.emitResponse({
+                id: msg.id,
+                ok: true,
+                durationMs: 1420,
+                result: {
+                  blob: cutoutBlob,
+                  width: 410,
+                  height: 520,
+                  coverage: 0.44,
+                  touchesEdges: { top: false, right: false, bottom: true, left: false },
+                  durationMs: 1420,
+                },
+              })
+            })
+          },
+          terminate() {
+            entry.terminated = true
+          },
+        }
+        createdWorkers.push(entry)
+        return entry.worker
+      },
+    })
+
+    const first = await getOrCreateSubjectCutout({
+      mediaKey: 'couples/c1/photo/worker-1.webp',
+      loadSourceBlob: async () => new Blob(['raw-1'], { type: 'image/webp' }),
+      provider,
+      readDimensions: readDimensionsSpy,
+    })
+
+    expect(createdWorkers).toHaveLength(1)
+    expect(createdWorkers[0]!.posted).toHaveLength(1)
+    expect(createdWorkers[0]!.posted[0]!.publicPath).toBe(
+      'https://lazus.app/api/assets/segmentation/'
+    )
+    expect(first.mode).toBe('silhouette')
+    expect(first.width).toBe(410)
+    expect(first.height).toBe(520)
+    expect(first.coverage).toBe(0.44)
+    expect(first.touchesEdges).toEqual({ top: false, right: false, bottom: true, left: false })
+    expect(first.inferenceDurationMs).toBe(1420)
+    // Cero doble escaneo: no se llama a readDimensions / inspectCutoutPngMetadata
+    expect(readDimensionsSpy).not.toHaveBeenCalled()
+
+    // Reutiliza el mismo Worker inmediatamente antes de vencer idleTerminateMs
+    expect(createdWorkers[0]!.terminated).toBe(false)
+
+    await getOrCreateSubjectCutout({
+      mediaKey: 'couples/c1/photo/worker-2.webp',
+      loadSourceBlob: async () => new Blob(['raw-2'], { type: 'image/webp' }),
+      provider,
+      readDimensions: readDimensionsSpy,
+    })
+    expect(createdWorkers).toHaveLength(1)
+    expect(createdWorkers[0]!.posted).toHaveLength(2)
+
+    // Tras superar idleTerminateMs sin actividad, termina el Worker automáticamente para liberar RAM en iOS
+    await new Promise((r) => setTimeout(r, 95))
+    expect(createdWorkers[0]!.terminated).toBe(true)
+
+    // Una nueva foto vuelve a crear un Worker fresco
+    await getOrCreateSubjectCutout({
+      mediaKey: 'couples/c1/photo/worker-3.webp',
+      loadSourceBlob: async () => new Blob(['raw-3'], { type: 'image/webp' }),
+      provider,
+      readDimensions: readDimensionsSpy,
+    })
+    expect(createdWorkers).toHaveLength(2)
+    provider.dispose()
+    expect(createdWorkers[1]!.terminated).toBe(true)
+  })
+
+  it('8. Worker dedicado se recupera limpiamente ante timeout o error fatal y degrada a null sin colgar la cola', async () => {
+    let spawnCount = 0
+    const terminatedFlags: boolean[] = []
+    const okBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
+
+    const provider = new WebSubjectCutoutProvider({
+      canRunCheck: () => true,
+      timeoutMs: 40,
+      idleTerminateMs: 200,
+      createWorker: () => {
+        const idx = spawnCount++
+        terminatedFlags[idx] = false
+        const worker: CutoutWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage(msg) {
+            if (idx === 0) {
+              // Primer worker nunca responde -> dispara timeout
+              return
+            }
+            if (idx === 1) {
+              // Segundo worker falla con onerror fatal
+              queueMicrotask(() => {
+                worker.onerror?.({} as ErrorEvent)
+              })
+              return
+            }
+            // Tercer worker responde sano
+            queueMicrotask(() => {
+              worker.onmessage?.({
+                data: {
+                  id: msg.id,
+                  ok: true,
+                  durationMs: 900,
+                  result: {
+                    blob: okBlob,
+                    width: 300,
+                    height: 400,
+                    coverage: 0.35,
+                    touchesEdges: { top: false, right: false, bottom: false, left: false },
+                    durationMs: 900,
+                  },
+                },
+              } as MessageEvent<CutoutWorkerResponse>)
+            })
+          },
+          terminate() {
+            terminatedFlags[idx] = true
+          },
+        }
+        return worker
+      },
+    })
+
+    // 1) Timeout -> termina Worker #0 y devuelve null
+    const res1 = await provider.extractSubjectCutoutDetailed(new Blob(['a'], { type: 'image/jpeg' }))
+    expect(res1).toBeNull()
+    expect(terminatedFlags[0]).toBe(true)
+
+    // 2) Error fatal -> termina Worker #1 y devuelve null
+    const res2 = await provider.extractSubjectCutoutDetailed(new Blob(['b'], { type: 'image/jpeg' }))
+    expect(res2).toBeNull()
+    expect(terminatedFlags[1]).toBe(true)
+
+    // 3) Siguiente foto crea Worker #2 sano y devuelve la silueta
+    const res3 = await provider.extractSubjectCutoutDetailed(new Blob(['c'], { type: 'image/jpeg' }))
+    expect(res3?.blob).toBe(okBlob)
+    expect(res3?.durationMs).toBe(900)
+    provider.dispose()
   })
 })
