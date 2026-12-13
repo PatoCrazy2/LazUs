@@ -14,6 +14,7 @@ import {
 import { getDb } from '../../db'
 import { authMiddleware, SESSION_COOKIE_NAME, type AuthContextVariables } from './auth.middleware'
 import { AuthService, type AuthServiceEnv } from './auth.service'
+import { dispatchRealtimeTask } from '../realtime/realtime.publisher'
 
 export const authRouter = new Hono<{
   Bindings: AuthServiceEnv & { DATABASE_URL?: string; ENVIRONMENT?: string }
@@ -47,7 +48,7 @@ function setSessionCookie(c: any, token: string, expiresAt: Date) {
 
 function getAuthService(c: any): AuthService {
   const db = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
-  return new AuthService(db)
+  return new AuthService(db, (task) => dispatchRealtimeTask(c, task))
 }
 
 function getAuthEnv(c: any): AuthServiceEnv {
@@ -99,7 +100,11 @@ authRouter.post('/register', zValidator('json', RegisterInputSchema), async (c) 
     return c.json({ user: result.user }, 201)
   } catch (error: any) {
     const status = error.status || 500
-    return c.json({ error: error.message }, status)
+    const headers: Record<string, string> = {}
+    if (error.retryAfter) {
+      headers['Retry-After'] = String(error.retryAfter)
+    }
+    return c.json({ error: error.message }, status, headers)
   }
 })
 
@@ -183,7 +188,11 @@ authRouter.post('/resend-verification', zValidator('json', ResendVerificationInp
     return c.json(result, 200)
   } catch (error: any) {
     const status = error.status || 400
-    return c.json({ error: error.message }, status)
+    const headers: Record<string, string> = {}
+    if (error.retryAfter) {
+      headers['Retry-After'] = String(error.retryAfter)
+    }
+    return c.json({ error: error.message }, status, headers)
   }
 })
 
@@ -199,7 +208,11 @@ authRouter.post('/forgot-password', zValidator('json', ForgotPasswordInputSchema
     return c.json(result, 200)
   } catch (error: any) {
     const status = error.status || 400
-    return c.json({ error: error.message }, status)
+    const headers: Record<string, string> = {}
+    if (error.retryAfter) {
+      headers['Retry-After'] = String(error.retryAfter)
+    }
+    return c.json({ error: error.message }, status, headers)
   }
 })
 

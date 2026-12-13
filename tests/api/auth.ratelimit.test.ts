@@ -124,4 +124,46 @@ describe('Dual Rate Limiting (Local IP+Email & Global Email Anti-Botnet §2.3)',
     const json = (await botnetBlocked.json()) as { error: string }
     expect(json.error).toContain('sospechosa')
   })
+
+  it('debe bloquear tras 5 registros exitosos con correos distintos desde la misma IP (anti-spam Resend/BD)', async () => {
+    for (let i = 1; i <= 5; i++) {
+      const res = await app.request(
+        '/api/auth/register',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'cf-connecting-ip': '203.0.113.42',
+          },
+          body: JSON.stringify({
+            email: `spam.bot.${i}@example.com`,
+            displayName: `Bot ${i}`,
+            password: 'Password123!',
+          }),
+        },
+        env
+      )
+      expect(res.status).toBe(201)
+    }
+
+    const blockedRes = await app.request(
+      '/api/auth/register',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '203.0.113.42',
+        },
+        body: JSON.stringify({
+          email: 'spam.bot.6@example.com',
+          displayName: 'Bot 6',
+          password: 'Password123!',
+        }),
+      },
+      env
+    )
+
+    expect(blockedRes.status).toBe(429)
+    expect(Number(blockedRes.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1)
+  })
 })

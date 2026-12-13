@@ -45,8 +45,19 @@ function isPlaceholderCredential(value?: string): boolean {
 export class AuthService {
   private repository: AuthRepository
 
-  constructor(private db: DbClient) {
+  constructor(
+    private db: DbClient,
+    private readonly scheduleBackground?: (task: Promise<unknown>) => Promise<void> | void
+  ) {
     this.repository = new AuthRepository(db)
+  }
+
+  private async runBackground(task: Promise<unknown>): Promise<void> {
+    if (this.scheduleBackground) {
+      await this.scheduleBackground(task)
+      return
+    }
+    void task.catch(() => undefined)
   }
 
   // --- Helper Zero-Leak DTO ---
@@ -72,7 +83,7 @@ export class AuthService {
 
   // --- Registro de Usuario ---
   async register(input: RegisterInput, ip: string, env: AuthServiceEnv) {
-    // 1. Rate limiting por IP (5 intentos en 15 min)
+    // 1. Rate limiting por IP (5 registros o intentos en 15 min)
     const ipIdentifier = `ip:register:${ip}`
     const rateCheck = await this.repository.checkRateLimit(ipIdentifier)
     if (!rateCheck.allowed) {
@@ -85,10 +96,12 @@ export class AuthService {
       throw err
     }
 
+    // Contabilizar cada solicitud de registro por IP (exitosa o duplicada) para evitar spam masivo a Resend/BD
+    await this.repository.recordFailedAttempt(ipIdentifier, 5, 900, 900)
+
     // 2. Verificar si el email ya existe
     const existing = await this.repository.findUserByEmail(input.email)
     if (existing) {
-      await this.repository.recordFailedAttempt(ipIdentifier, 5, 900, 900)
       const err = new Error('El correo electrónico ya está registrado') as Error & { status?: number }
       err.status = 409
       throw err
@@ -125,11 +138,13 @@ export class AuthService {
       environment: env.ENVIRONMENT,
     })
 
-    void emailService.sendVerificationEmail({
-      email: newUser.email,
-      displayName: newUser.displayName,
-      token: rawVerificationToken,
-    })
+    await this.runBackground(
+      emailService.sendVerificationEmail({
+        email: newUser.email,
+        displayName: newUser.displayName,
+        token: rawVerificationToken,
+      })
+    )
 
     // 7. Generar sesión inicial de 30 días
     const rawSessionToken = generateRandomToken(32)
@@ -294,11 +309,13 @@ export class AuthService {
       environment: env.ENVIRONMENT,
     })
 
-    void emailService.sendVerificationEmail({
-      email: user.email,
-      displayName: user.displayName,
-      token: rawToken,
-    })
+    await this.runBackground(
+      emailService.sendVerificationEmail({
+        email: user.email,
+        displayName: user.displayName,
+        token: rawToken,
+      })
+    )
 
     return { message: 'Si la cuenta existe y no está verificada, recibirás un nuevo enlace' }
   }
@@ -347,11 +364,13 @@ export class AuthService {
       environment: env.ENVIRONMENT,
     })
 
-    void emailService.sendPasswordResetEmail({
-      email: user.email,
-      displayName: user.displayName,
-      token: rawToken,
-    })
+    await this.runBackground(
+      emailService.sendPasswordResetEmail({
+        email: user.email,
+        displayName: user.displayName,
+        token: rawToken,
+      })
+    )
 
     return genericResponse
   }
