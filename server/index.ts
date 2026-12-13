@@ -85,6 +85,13 @@ app.use(
     credentials: true,
   })
 )
+// Evitar caché HTTP implícito en rutas dinámicas de API (preserva Cache-Control explícito en assets inmutables)
+app.use('/api/*', async (c, next) => {
+  await next()
+  if (!c.res.headers.has('Cache-Control')) {
+    c.header('Cache-Control', 'no-store')
+  }
+})
 app.onError((err, c) => {
   console.error('[Hono Error]', err)
   const cause = (err as any).cause

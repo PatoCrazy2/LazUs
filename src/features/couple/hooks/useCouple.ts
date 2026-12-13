@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { PairCoupleResponse } from '../../../../shared'
+import type { CurrentCoupleResponse, PairCoupleResponse } from '../../../../shared'
 import { db } from '../../../db'
 import { AUTH_QUERY_KEY, useAuth } from '../../auth/hooks/useAuth'
 import { coupleApi } from '../api/couple.api'
@@ -9,6 +9,81 @@ export const COUPLE_CURRENT_QUERY_KEY = ['couple', 'current'] as const
 export const coupleCurrentQueryKey = (userId?: string | null) =>
   userId ? ([...COUPLE_CURRENT_QUERY_KEY, userId] as const) : COUPLE_CURRENT_QUERY_KEY
 export const COUPLE_RESOLVE_QUERY_KEY = (identifier: string) => ['couple', 'resolve', identifier] as const
+
+const PAIRING_CELEBRATION_STORAGE_PREFIX = 'lazus_pairing_celebration_shown:'
+const celebratedCoupleIds = new Set<string>()
+
+export function markPairingCelebrationShown(coupleId: string): void {
+  if (!coupleId) return
+  celebratedCoupleIds.add(coupleId)
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(`${PAIRING_CELEBRATION_STORAGE_PREFIX}${coupleId}`, '1')
+    }
+  } catch {
+    // Ignorar si sessionStorage está restringido (ej. navegación privada)
+  }
+}
+
+export function hasPairingCelebrationBeenShown(coupleId: string): boolean {
+  if (!coupleId) return false
+  if (celebratedCoupleIds.has(coupleId)) return true
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const seen =
+        sessionStorage.getItem(`${PAIRING_CELEBRATION_STORAGE_PREFIX}${coupleId}`) === '1'
+      if (seen) {
+        celebratedCoupleIds.add(coupleId)
+      }
+      return seen
+    }
+  } catch {
+    // Ignorar si sessionStorage está restringido
+  }
+  return false
+}
+
+export function resetPairingCelebrationTracker(): void {
+  celebratedCoupleIds.clear()
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+        const key = sessionStorage.key(i)
+        if (key?.startsWith(PAIRING_CELEBRATION_STORAGE_PREFIX)) {
+          sessionStorage.removeItem(key)
+        }
+      }
+    }
+  } catch {
+    // Ignorar si sessionStorage está restringido
+  }
+}
+
+export function applyPairedCoupleToCache(
+  previous: CurrentCoupleResponse | undefined,
+  data: PairCoupleResponse
+): CurrentCoupleResponse {
+  return {
+    couple: {
+      id: data.couple_id,
+      status: 'active',
+      anniversary_date: previous?.couple?.anniversary_date ?? null,
+      created_at: previous?.couple?.created_at ?? new Date().toISOString(),
+    },
+    partner: {
+      id: data.partner.id,
+      display_name: data.partner.display_name,
+      avatar_url: data.partner.avatar_url ?? null,
+    },
+    my_tags: previous?.my_tags ?? [],
+    stats: previous?.stats ?? {
+      revealed_activities_count: 0,
+      memories_with_media_count: 0,
+      affections_sent_count: 0,
+      affections_received_count: 0,
+    },
+  }
+}
 
 export function useCouple() {
   const queryClient = useQueryClient()
@@ -97,25 +172,37 @@ export function useCouple() {
       })
     },
     onSuccess: async (data: PairCoupleResponse) => {
-      // 1. Guardar en Dexie db.couple
-      await coupleStore.saveCouple({
-        id: data.couple_id,
-        status: 'active',
-        partnerId: data.partner.id,
-        partnerName: data.partner.display_name,
-      })
+      // 1. Marcar la celebración como asumida por el aceptador para evitar duplicarla en RealtimeProvider
+      markPairingCelebrationShown(data.couple_id)
 
-      // 2. Actualizar db.profile con el nuevo couple_id
-      const currentProfile = await db.profile.toCollection().first()
-      if (currentProfile) {
-        await db.profile.update(currentProfile.id, {
-          coupleId: data.couple_id,
+      // 2. Hidratar inmediatamente TanStack Query con la respuesta autoritativa (0ms en UI)
+      const queryKey = coupleCurrentQueryKey(user?.id)
+      queryClient.setQueryData<CurrentCoupleResponse>(queryKey, (previous) =>
+        applyPairedCoupleToCache(previous, data)
+      )
+
+      // 3. Persistir en Dexie sin bloquear la celebración ante posibles restricciones de IndexedDB
+      try {
+        await coupleStore.saveCouple({
+          id: data.couple_id,
+          status: 'active',
+          partnerId: data.partner.id,
+          partnerName: data.partner.display_name,
         })
+
+        const currentProfile = await db.profile.toCollection().first()
+        if (currentProfile) {
+          await db.profile.update(currentProfile.id, {
+            coupleId: data.couple_id,
+          })
+        }
+      } catch {
+        // El estado autoritativo ya quedó hidratado en memoria; Dexie se resincronizará en el refetch
       }
 
-      // 3. Invalidar consultas de TanStack Query
-      await queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEY })
-      await queryClient.invalidateQueries({ queryKey: COUPLE_CURRENT_QUERY_KEY })
+      // 4. Revalidar en segundo plano sin bloquear el arranque de PairingSuccessScene
+      void queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEY })
+      void queryClient.invalidateQueries({ queryKey: COUPLE_CURRENT_QUERY_KEY })
     },
   })
 

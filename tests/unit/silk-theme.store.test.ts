@@ -79,6 +79,7 @@ describe('silkThemeStore — Tokens RGB dinámicos para Liquid Glass', () => {
     expect(props.get('--brand-pink')).toBe(blue.brandPink)
     expect(props.get('--brand-magenta')).toBe(blue.brandMagenta)
     expect(props.get('--brand-blush')).toBe(blue.brandBlush)
+    expect(props.get('--silk-bg-base')).toBe(blue.themeColor)
     expect(props.get('--silk-shadow-rgb')).toBe(blueTokens.shadowRgb)
     expect(props.get('--silk-accent-rgb')).toBe(blueTokens.accentRgb)
     expect(props.get('--silk-tint-rgb')).toBe(blueTokens.tintRgb)

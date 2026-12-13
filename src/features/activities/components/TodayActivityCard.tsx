@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { CheckCircle2, Sparkles } from 'lucide-react'
+import { CheckCircle2, RefreshCw, Sparkles } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom'
 import { ACTIVITY_CATEGORY_META } from '../../../../shared'
 import {
+  CrystalPillButton,
   GlassPanel,
   LiquidChromeBurstCanvas,
   LiquidCrystalCard,
@@ -95,7 +96,16 @@ export function TodayActivityCard({
   onSealingChange,
 }: TodayActivityCardProps = {}) {
   const { partner } = useCouple()
-  const { activity, isLoading, error, submitAnswer, isSubmitting, submitError } = useTodayActivity()
+  const {
+    activity,
+    isLoading,
+    isFetching,
+    error,
+    refetch,
+    submitAnswer,
+    isSubmitting,
+    submitError,
+  } = useTodayActivity()
   const shouldReduceMotion = Boolean(useReducedMotion())
 
   const [hasTappedReveal, setHasTappedReveal] = useState(false)
@@ -171,13 +181,26 @@ export function TodayActivityCard({
 
   if (error || !activity) {
     return (
-      <GlassPanel radius={34} padding="lg" className="w-full text-center space-y-2">
-        <p className="font-brand-tagline text-base font-semibold text-[var(--brand-text)]">
-          No pudimos cargar el reto de hoy
-        </p>
-        <p className="font-ui-soft text-xs text-[var(--brand-text-muted)]/80">
-          {error instanceof Error ? error.message : 'Verifica tu conexión e intenta nuevamente.'}
-        </p>
+      <GlassPanel radius={34} padding="lg" className="w-full text-center space-y-3">
+        <div className="space-y-1.5">
+          <p className="font-brand-tagline text-base font-semibold text-[var(--brand-text)]">
+            No pudimos cargar el reto de hoy
+          </p>
+          <p className="font-ui-soft text-xs text-[var(--brand-text-muted)]/80">
+            {error instanceof Error ? error.message : 'Verifica tu conexión e intenta nuevamente.'}
+          </p>
+        </div>
+
+        <div className="pt-1 flex justify-center">
+          <CrystalPillButton
+            variant="compact"
+            loading={isFetching}
+            icon={<RefreshCw className="w-3.5 h-3.5 shrink-0" />}
+            onClick={() => void refetch()}
+          >
+            {isFetching ? 'Reintentando...' : 'Reintentar'}
+          </CrystalPillButton>
+        </div>
       </GlassPanel>
     )
   }

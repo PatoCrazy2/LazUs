@@ -91,6 +91,8 @@ describe('Feature Activities - Hito 3 (Catálogo 3 Ejes & Zero-Leak Blind Reveal
 
     expect(resA.status).toBe(200)
     expect(resB.status).toBe(200)
+    expect(resA.headers.get('cache-control')).toBe('no-store')
+    expect(resB.headers.get('cache-control')).toBe('no-store')
 
     const actA = (await resA.json()) as any
     const actB = (await resB.json()) as any

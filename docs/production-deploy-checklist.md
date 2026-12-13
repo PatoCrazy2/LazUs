@@ -22,7 +22,10 @@ Sigue el runbook `/db-migrate` apuntando a la conexión directa (non-pooled) de 
    Remove-Item Env:DATABASE_URL
    ```
 4. **Verificar tabla de migraciones en Neon:** confirmar que existen 9 filas (`0000`–`0008`) en `drizzle.__drizzle_migrations` y que `mural_photos` y `monthly_collages` existen.
-5. **Configurar Cloudflare Hyperdrive:** crear el binding `HYPERDRIVE` apuntando a la conexión directa de Neon y agregarlo en `wrangler.jsonc` antes de desplegar.
+5. **Configurar Cloudflare Hyperdrive:** crear el binding `HYPERDRIVE` apuntando a la conexión directa de Neon **con el caché de consultas desactivado (`--caching-disabled true`)** y agregarlo en `wrangler.jsonc` antes de desplegar. El modelo transaccional de LazUs (emparejamiento, Blind Reveal, sesiones y actividad diaria) exige consistencia *read-after-write*; mantener el query cache activo sirve lecturas vacías obsoletas tras un `INSERT`/`UPDATE`.
+   ```powershell
+   pnpm exec wrangler hyperdrive update <HYPERDRIVE_ID> --caching-disabled true
+   ```
 
 ---
 

@@ -215,7 +215,7 @@ export function PostAuthOnboarding({
                   }
                   className="font-ui-soft text-[15px] leading-relaxed text-[#2A1829]/80 max-w-[290px] mx-auto pt-1"
                 >
-                  El espacio íntimo para los dos está listo. Solo falta conectar sus pulseras.
+                  El espacio íntimo para los dos está listo. Solo falta conectar con tu pareja.
                 </motion.p>
               </div>
 
@@ -282,16 +282,16 @@ export function PostAuthOnboarding({
 
                   <div className="space-y-2.5">
                     <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5C294A]">
-                      {effectiveStep === 'step_bracelet' ? 'Paso 1 de 2' : 'Paso 2 de 2'}
+                      {effectiveStep === 'step_bracelet' ? 'Conecta tu espacio' : 'Último paso'}
                     </p>
                     <h1 className="font-brand-tagline text-[26px] font-bold tracking-[-0.02em] text-[#1D0E1B]">
                       {effectiveStep === 'step_bracelet'
-                        ? 'Vincula tu pulsera'
+                        ? 'Elige cómo vincularte'
                         : 'Vincula con tu pareja'}
                     </h1>
-                    <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[260px] mx-auto">
+                    <p className="font-ui-soft text-[14.5px] leading-[1.55] text-[#351B30]/88 max-w-[265px] mx-auto">
                       {effectiveStep === 'step_bracelet'
-                        ? 'Activa tu pulsera física LazUs acercándola a tu teléfono para empezar.'
+                        ? 'Usa tu pulsera física LazUs o empieza hoy mismo con un código digital.'
                         : 'Acerca tu teléfono a su pulsera o usa un código digital.'}
                     </p>
                   </div>
@@ -310,21 +310,32 @@ export function PostAuthOnboarding({
                           decoding="async"
                           className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
                         />
-                        <span className="relative z-10 flex items-center gap-2">
-                          <ContactlessWavesIcon className="w-[19px] h-[19px] text-white" />
-                          <span>Vincular pulsera</span>
+                        <span className="relative z-10 flex items-center gap-2 whitespace-nowrap">
+                          <ContactlessWavesIcon className="w-[19px] h-[19px] text-white shrink-0" />
+                          <span>Vincular con pulsera</span>
                         </span>
                       </button>
 
-                      <a
-                        href={BRACELET_STORE_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer"
+                      <button
+                        type="button"
+                        onClick={onOpenDigitalCode}
+                        className="liquid-crystal-pill w-full h-[50px] rounded-full text-[#1D0E1B] text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                       >
-                        <ShoppingBag className="w-4 h-4 text-[#4B2340]" strokeWidth={2.1} />
-                        <span>Conseguir pulsera</span>
-                      </a>
+                        <Ticket className="w-4 h-4 shrink-0 text-[#4B2340]" strokeWidth={2.1} />
+                        <span>Vincular con código</span>
+                      </button>
+
+                      <div className="pt-1 flex justify-center">
+                        <a
+                          href={BRACELET_STORE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#5C294A]/85 hover:text-[#1D0E1B] transition-colors"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                          <span>¿Aún no tienes pulsera? Consíguela aquí</span>
+                        </a>
+                      </div>
                     </div>
                   ) : (
                     <div className="space-y-3 pt-1">

@@ -220,7 +220,7 @@ export class ActivitiesRepository {
     responseType: ActivityResponseType
     promptConfig: PromptConfig
   }) {
-    await this.db
+    const inserted = await this.db
       .insert(dailyActivities)
       .values({
         coupleId: params.coupleId,
@@ -237,12 +237,17 @@ export class ActivitiesRepository {
       .onConflictDoNothing({
         target: [dailyActivities.coupleId, dailyActivities.logicalDate],
       })
+      .returning()
 
-    const created = await this.findDailyActivityByDate(params.coupleId, params.logicalDate)
-    if (!created) {
+    if (inserted[0]) {
+      return inserted[0]
+    }
+
+    const existing = await this.findDailyActivityByDate(params.coupleId, params.logicalDate)
+    if (!existing) {
       throw new Error('No se pudo inicializar la actividad diaria')
     }
-    return created
+    return existing
   }
 
   /**
