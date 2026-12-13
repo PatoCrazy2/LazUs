@@ -24,10 +24,11 @@ import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
 import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCouple'
-import { PushSettingsModal } from './features/notifications'
+import { PushSettingsModal, useNotificationNavigation } from './features/notifications'
 import { AffectionHeartOverlay } from './features/realtime/components/AffectionHeartOverlay'
 import { CouplePairedCelebrationOverlay } from './features/realtime/components/CouplePairedCelebrationOverlay'
 import { useCoupleRealtime } from './features/realtime/hooks/useCoupleRealtime'
+import type { AffectionPulse } from './features/realtime/realtime.context'
 import { RealtimeProvider } from './features/realtime/RealtimeProvider'
 import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
 import { MomentsPage } from './pages/MomentsPage'
@@ -40,6 +41,8 @@ import {
   router,
   usRoute,
   type AuthenticatedOnboardingStep,
+  type TodayFromSource,
+  type UsOpenModal,
 } from './router'
 import type { TapIntent } from '../shared'
 
@@ -64,6 +67,8 @@ interface RootSearchParams {
   openCode?: boolean
   openRadar?: boolean
   postpone?: boolean
+  from?: TodayFromSource
+  open?: UsOpenModal
 }
 
 /**
@@ -75,7 +80,7 @@ export function AuthenticatedAppShell() {
   const { user } = useAuth()
   const { partner, myTags, isLoadingCouple, currentCoupleQuery } = useCouple()
   const rootSearch = useSearch({ strict: false }) as RootSearchParams
-  const { onboardingStep, openCode, openRadar, postpone, tapIntent } = rootSearch
+  const { onboardingStep, openCode, openRadar, postpone, tapIntent, from, open } = rootSearch
   const navigate = useNavigate()
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
@@ -164,6 +169,8 @@ export function AuthenticatedAppShell() {
       ) : (
         <PairedAppShellContent
           tapIntent={tapIntent}
+          fromSource={from}
+          openModal={open}
           isPairingModalOpen={isPairingModalOpen}
           setIsPairingModalOpen={setIsPairingModalOpen}
         />
@@ -174,12 +181,16 @@ export function AuthenticatedAppShell() {
 
 interface PairedAppShellContentProps {
   tapIntent?: TapIntent
+  fromSource?: TodayFromSource
+  openModal?: UsOpenModal
   isPairingModalOpen: boolean
   setIsPairingModalOpen: (open: boolean) => void
 }
 
 function PairedAppShellContent({
   tapIntent,
+  fromSource,
+  openModal,
   isPairingModalOpen,
   setIsPairingModalOpen,
 }: PairedAppShellContentProps) {
@@ -195,6 +206,8 @@ function PairedAppShellContent({
 
   const [isPushModalOpen, setIsPushModalOpen] = useState(false)
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
+  const [notificationAffectionPulse, setNotificationAffectionPulse] =
+    useState<AffectionPulse | null>(null)
   const [autoRevealLatched, setAutoRevealLatched] = useState(false)
   const activeTab = resolveActiveTab(pathname)
   const [tabTransition, setTabTransition] = useState<{
@@ -236,6 +249,56 @@ function PairedAppShellContent({
       }
     })
   }, [tapIntent, navigate])
+
+  useEffect(() => {
+    if (activeTab !== 'today' || fromSource !== 'affection') return
+
+    const shouldReduceMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
+
+    void navigate({
+      to: '/',
+      search: {},
+      replace: true,
+    }).then(() => {
+      setNotificationAffectionPulse({
+        id: Date.now(),
+        eventType: 'heart_tap',
+      })
+      if (
+        !shouldReduceMotion &&
+        typeof navigator !== 'undefined' &&
+        typeof navigator.vibrate === 'function'
+      ) {
+        try {
+          navigator.vibrate(18)
+        } catch {
+          // Ignorar si el navegador bloquea vibración
+        }
+      }
+    })
+  }, [activeTab, fromSource, navigate])
+
+  useEffect(() => {
+    if (activeTab !== 'us' || openModal !== 'notifications') return
+
+    void navigate({
+      to: '/us',
+      search: {},
+      replace: true,
+    }).then(() => {
+      setIsPushModalOpen(true)
+    })
+  }, [activeTab, openModal, navigate])
+
+  const effectiveAffectionPulse = useMemo(() => {
+    if (!affectionPulse) return notificationAffectionPulse
+    if (!notificationAffectionPulse) return affectionPulse
+    return notificationAffectionPulse.id >= affectionPulse.id
+      ? notificationAffectionPulse
+      : affectionPulse
+  }, [affectionPulse, notificationAffectionPulse])
 
   const handleSelectTab = (tab: AppNavTab) => {
     if (tab === activeTab) return
@@ -287,7 +350,10 @@ function PairedAppShellContent({
     <AppShellContext.Provider value={shellContextValue}>
       <div className="relative z-10 min-h-[100dvh] w-full pt-safe flex flex-col overflow-x-hidden bg-transparent text-[var(--brand-text)]">
         <LiquidSilkBackground />
-        <AffectionHeartOverlay pulse={affectionPulse} partnerName={partner?.display_name} />
+        <AffectionHeartOverlay
+          pulse={effectiveAffectionPulse}
+          partnerName={partner?.display_name}
+        />
         <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
 
         {/* Top Banner if email is not yet verified */}
@@ -348,6 +414,11 @@ usRoute.update({ component: EmptyRouteSlot })
 export function AppRouter() {
   const auth = useAuth()
   const queryClientInstance = useQueryClient()
+
+  // Deep-linking SPA desde notificaciones Push cuando la PWA ya está abierta en segundo plano
+  useNotificationNavigation((targetUrl) => {
+    void router.navigate({ href: targetUrl })
+  })
 
   // Prefetch couple state & warm the 3D chrome WebP atlas immediately upon login/register 200 OK
   // (while the 2.62s liquid burst plays) so landing on `/` at T_POP has 0ms CPU/network stall.

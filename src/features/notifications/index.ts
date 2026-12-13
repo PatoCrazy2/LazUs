@@ -3,6 +3,10 @@ export { ContextualPushPrompt } from './components/ContextualPushPrompt'
 export { IosStandaloneInstallGuide } from './components/IosStandaloneInstallGuide'
 export { PushSettingsModal } from './components/PushSettingsModal'
 export {
+  parseNotificationNavigateEvent,
+  useNotificationNavigation,
+} from './hooks/useNotificationNavigation'
+export {
   deriveDevicePushUiState,
   usePushNotifications,
   type DevicePushUiState,

@@ -153,6 +153,10 @@ export const tapRoute = createRoute({
 // 6. Authenticated Layout & Child Routes: Guarded couple space (/, /moments, /us)
 export type AuthenticatedOnboardingStep = 'step_bracelet' | 'step_partner'
 export type MomentsTab = 'history' | 'lazus'
+export type TodayFocusTarget = 'activity' | 'reveal'
+export type TodayFromSource = 'affection'
+export type UsFocusTarget = 'anniversary'
+export type UsOpenModal = 'notifications'
 
 export const authenticatedLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -177,6 +181,8 @@ export const authenticatedRoute = createRoute({
     openCode?: boolean
     openRadar?: boolean
     postpone?: boolean
+    focus?: TodayFocusTarget
+    from?: TodayFromSource
   } => {
     const parsed = TapIntentSchema.safeParse(search.tapIntent)
     const onboardingStep =
@@ -186,12 +192,18 @@ export const authenticatedRoute = createRoute({
     const openCode = search.openCode === true || search.openCode === 'true' ? true : undefined
     const openRadar = search.openRadar === true || search.openRadar === 'true' ? true : undefined
     const postpone = search.postpone === true || search.postpone === 'true' ? true : undefined
+    const focus: TodayFocusTarget | undefined =
+      search.focus === 'activity' || search.focus === 'reveal' ? search.focus : undefined
+    const from: TodayFromSource | undefined =
+      search.from === 'affection' ? 'affection' : undefined
     return {
       tapIntent: parsed.success ? parsed.data : undefined,
       onboardingStep,
       openCode,
       openRadar,
       postpone,
+      focus,
+      from,
     }
   },
 })
@@ -218,6 +230,15 @@ export const momentsRoute = createRoute({
 export const usRoute = createRoute({
   getParentRoute: () => authenticatedLayoutRoute,
   path: '/us',
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { focus?: UsFocusTarget; open?: UsOpenModal } => {
+    const focus: UsFocusTarget | undefined =
+      search.focus === 'anniversary' ? 'anniversary' : undefined
+    const open: UsOpenModal | undefined =
+      search.open === 'notifications' ? 'notifications' : undefined
+    return { focus, open }
+  },
 })
 
 // Assemble route tree
