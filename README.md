@@ -190,6 +190,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 - **Service Worker Tipado (`src/sw.ts`):** Compilado con VitePWA `injectManifest`, precaching Workbox, agrupación por `tag` (`renotify: true`) y supresión automática del banner del sistema cuando la app ya está enfocada en primer plano.
 - **Guardia iOS Standalone & *Contextual Soft-Ask*:** Detección obligatoria de `display-mode: standalone` / `navigator.standalone` en iOS/iPadOS antes de solicitar permisos, con guía visual de 2 pasos para Safari móvil y botón de aviso de prueba (3s) en Ajustes.
 - **Zero-Leak & Auto-Purga `410 Gone`:** Payloads validados con `SafePushPayloadSchema.strict()` (nunca viajan respuestas ni claves R2) y limpieza automática en PostgreSQL (`push_subscriptions`) cuando APNs/FCM responde `404`/`410`.
+- **Disparadores & Protección Anti-Spam:** Envío en segundo plano tras responder HTTP (el `requestPool` espera la resolución de `executionCtx.waitUntil` antes de cerrarse) para respuesta diaria (`lazus-daily-activity`), revelación mutua, mural mensual (`lazus-mural`), fecha de aniversario (`lazus-anniversary` hacia `/us`) y latidos (`lazus-affection`, con cooldown de 10 s y throttle de Push de 60 s en `POST /api/affection`).
 
 ---
 
@@ -229,7 +230,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 - **Cascada Direccional entre Secciones (`TabCascade`):** `PairedAppShellContent` mantiene montadas las 3 vistas (`Hoy`, `Momentos`, `Nosotros`) para conmutación instantánea y coordina `TabCascadeContainer` / `TabCascadeItem` con dos perfiles GPU-friendly (`transform` + `opacity`):
   - `unlock`: caída vertical suave al abrir la app.
   - `switch`: micro-cascada direccional izquierda ↔ derecha siguiendo la inercia del indicador de la navbar, con soporte `preserveBackdrop` para no interrumpir el `backdrop-filter` de tarjetas `.glass-panel` y degradación instantánea con `useReducedMotion` / `MotionConfig`.
-- **Sombras, Bordes y Reflejos Sincronizados con la Atmósfera (`silkThemeStore`):** Al alternar entre las 5 atmósferas de seda (*Rosa*, *Azul Metálico*, *Plata Titanio*, *Lavanda Perlado*, *Champagne*), `deriveSilkCssRgbTokens` actualiza `--silk-shadow-rgb`, `--silk-accent-rgb`, `--silk-tint-rgb` y `--silk-magenta-rgb` para adaptar dinámicamente las sombras/bordes CSS, el contorno SVG de la navbar, el shader WebGL de `LiquidCrystalCard` y los rebotes de luz en el borde del cromo (`VolumetricChromeHeart`, `LiquidChromeHeartBubble`, `LiquidChromeBurstCanvas`).
+- **Sombras, Bordes y Reflejos Sincronizados con la Atmósfera (`silkThemeStore`):** Al alternar entre las 5 atmósferas de seda (*Rosa*, *Azul Metálico*, *Plata Titanio*, *Lavanda Perlado*, *Champagne*), `deriveSilkCssRgbTokens` actualiza `--silk-shadow-rgb`, `--silk-accent-rgb`, `--silk-tint-rgb` y `--silk-magenta-rgb` para adaptar dinámicamente las sombras/bordes CSS, el contorno SVG de la navbar, el shader WebGL de `LiquidCrystalCard` y los rebotes de luz en el borde del cromo (`VolumetricChromeHeart`, `LiquidChromeHeartBubble`, `LiquidChromeBurstCanvas`). En modo navegador (oculto en `@media (display-mode: standalone)`), `LiquidSilkBackground` añade un fundido suave en los bordes hacia `--silk-bg-base` para evitar cortes duros con las barras de Safari iOS.
 
 ---
 
@@ -238,7 +239,7 @@ LazUs implementa un ritual de vinculación íntimo y sin fricción técnica:
 El proyecto cuenta con una suite completa de pruebas unitarias, de integración, middleware y seguridad ejecutadas secuencialmente (`fileParallelism: false`) para garantizar aislamiento por `TRUNCATE` *(nota: `pnpm test` limpia las tablas de usuario/pareja en la BD local; para probar resiliencia offline con recarga de página usa `pnpm run build && pnpm run preview`)*:
 
 ```bash
-# Ejecutar la suite completa de tests (290 tests / 53 suites)
+# Ejecutar la suite completa de tests (295 tests / 53 suites)
 pnpm test
 
 # Comprobar linter sin errores
