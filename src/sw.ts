@@ -2,6 +2,7 @@
 import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, precacheAndRoute, type PrecacheEntry } from 'workbox-precaching'
 import {
+  buildNotificationNavigateMessage,
   buildPushSignalMessage,
   parseIncomingPushPayload,
   resolveNotificationTargetUrl,
@@ -106,10 +107,9 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
   event.notification.close()
 
   const handleNotificationClick = async () => {
-    const targetHref = resolveNotificationTargetUrl(
-      (event.notification.data as { url?: unknown } | undefined)?.url,
-      self.location.origin
-    )
+    const rawUrl = (event.notification.data as { url?: unknown } | undefined)?.url
+    const navigateMessage = buildNotificationNavigateMessage(rawUrl)
+    const targetHref = resolveNotificationTargetUrl(navigateMessage.url, self.location.origin)
 
     const windowClients = await self.clients.matchAll({
       type: 'window',
@@ -118,10 +118,12 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
 
     for (const client of windowClients) {
       if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-        if ('navigate' in client && client.url !== targetHref) {
-          await client.navigate(targetHref).catch(() => undefined)
+        try {
+          client.postMessage(navigateMessage)
+        } catch {
+          // Ignorar si el cliente está cerrándose; fallback a openWindow si aplica
         }
-        await client.focus()
+        await client.focus().catch(() => undefined)
         return
       }
     }

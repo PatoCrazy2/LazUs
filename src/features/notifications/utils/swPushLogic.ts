@@ -1,6 +1,9 @@
 import {
+  LAZUS_NOTIFICATION_NAVIGATE_TYPE,
   LAZUS_PUSH_SIGNAL_TYPE,
   SafePushPayloadSchema,
+  TapIntentSchema,
+  type LazusNotificationNavigateMessage,
   type LazusPushSignalMessage,
   type SafePushPayload,
 } from '../../../../shared'
@@ -72,12 +75,89 @@ export function buildPushSignalMessage(payload: SafePushPayload): LazusPushSigna
   }
 }
 
+const SYNTHETIC_ORIGIN = 'https://lazus.local'
+const MONTH_KEY_REGEX = /^\d{4}-\d{2}$/
+
+/**
+ * Sanitiza y restringe una URL de notificación a rutas internas conocidas (`/`, `/moments`, `/us`)
+ * y parámetros de consulta explícitamente permitidos. Cualquier ruta externa, malformada o
+ * desconocida degrada de forma segura a `'/'`.
+ */
+export function sanitizeNotificationRelativeUrl(rawUrl: unknown): string {
+  if (
+    typeof rawUrl !== 'string' ||
+    !rawUrl.startsWith('/') ||
+    rawUrl.startsWith('//') ||
+    rawUrl.includes('\\')
+  ) {
+    return '/'
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl, SYNTHETIC_ORIGIN)
+  } catch {
+    return '/'
+  }
+
+  if (parsed.origin !== SYNTHETIC_ORIGIN) {
+    return '/'
+  }
+
+  const nextParams = new URLSearchParams()
+
+  if (parsed.pathname === '/') {
+    const focus = parsed.searchParams.get('focus')
+    if (focus === 'activity' || focus === 'reveal') {
+      nextParams.set('focus', focus)
+    }
+    if (parsed.searchParams.get('from') === 'affection') {
+      nextParams.set('from', 'affection')
+    }
+    const tapIntent = TapIntentSchema.safeParse(parsed.searchParams.get('tapIntent'))
+    if (tapIntent.success) {
+      nextParams.set('tapIntent', tapIntent.data)
+    }
+  } else if (parsed.pathname === '/moments') {
+    const tab = parsed.searchParams.get('tab')
+    if (tab === 'history' || tab === 'lazus') {
+      nextParams.set('tab', tab)
+    }
+    const month = parsed.searchParams.get('month')
+    if (month && MONTH_KEY_REGEX.test(month)) {
+      nextParams.set('month', month)
+    }
+  } else if (parsed.pathname === '/us') {
+    if (parsed.searchParams.get('focus') === 'anniversary') {
+      nextParams.set('focus', 'anniversary')
+    }
+    if (parsed.searchParams.get('open') === 'notifications') {
+      nextParams.set('open', 'notifications')
+    }
+  } else {
+    return '/'
+  }
+
+  const query = nextParams.toString()
+  return query ? `${parsed.pathname}?${query}` : parsed.pathname
+}
+
+/**
+ * Construye el mensaje Zero-Leak para que TanStack Router navegue internamente al pulsar
+ * una notificación cuando la PWA ya está abierta en segundo plano.
+ */
+export function buildNotificationNavigateMessage(
+  rawUrl: unknown
+): LazusNotificationNavigateMessage {
+  return {
+    type: LAZUS_NOTIFICATION_NAVIGATE_TYPE,
+    url: sanitizeNotificationRelativeUrl(rawUrl),
+  }
+}
+
 /**
  * Garantiza que el clic en la notificación solo navegue a rutas internas seguras del mismo origen.
  */
 export function resolveNotificationTargetUrl(rawUrl: unknown, origin: string): string {
-  if (typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
-    return new URL(rawUrl, origin).href
-  }
-  return new URL('/', origin).href
+  return new URL(sanitizeNotificationRelativeUrl(rawUrl), origin).href
 }
