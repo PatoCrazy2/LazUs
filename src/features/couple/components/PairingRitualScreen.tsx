@@ -66,7 +66,7 @@ export function PairingRitualScreen({
   onSuccess,
   onCancel,
 }: PairingRitualScreenProps) {
-  const { pair, isPairing, pairError } = useCouple()
+  const { pair, isPairing, pairError, currentCoupleQuery } = useCouple()
   const shouldReduceMotion = Boolean(useReducedMotion())
   const { tiltRef } = useViscousGyroscope(!shouldReduceMotion)
   const partnerFirstName = extractFirstName(partnerName)
@@ -92,6 +92,9 @@ export function PairingRitualScreen({
   )
   const bubbleSlotRef = useRef<HTMLDivElement | null>(null)
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null)
+  // Llave de idempotencia estable por identificador: si la red falla tras commit en servidor,
+  // el reintento devuelve 200 OK y dispara la celebración en lugar de 409 Conflict.
+  const mutationIdRef = useRef<{ identifier: string; id: string } | null>(null)
 
   const effectiveStage = shouldReduceMotion || skipIntro ? 'ready' : introStage
   const showRestingBubble = shouldReduceMotion || skipIntro || isBubbleDocked
@@ -210,7 +213,10 @@ export function PairingRitualScreen({
     setErrorMessage(null)
 
     try {
-      const clientMutationId = crypto.randomUUID()
+      if (!mutationIdRef.current || mutationIdRef.current.identifier !== identifier) {
+        mutationIdRef.current = { identifier, id: crypto.randomUUID() }
+      }
+      const clientMutationId = mutationIdRef.current.id
       await pair({ identifier, clientMutationId })
 
       const rect = confirmBtnRef.current?.getBoundingClientRect()
@@ -235,6 +241,8 @@ export function PairingRitualScreen({
     } catch (err: unknown) {
       const status = (err as { status?: number })?.status
       if (status === 409) {
+        // Reconciliar estado actual por si la cuenta ya quedó vinculada desde otro dispositivo/pestaña
+        void currentCoupleQuery.refetch()
         setErrorMessage(
           'No se pudo vincular: uno de los dos ya pertenece a una pareja activa en LazUs.'
         )

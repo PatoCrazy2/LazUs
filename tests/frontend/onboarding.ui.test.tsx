@@ -21,8 +21,12 @@ import {
 } from '../../src/features/couple/components'
 import { CouplePairedCelebrationOverlay } from '../../src/features/realtime/components/CouplePairedCelebrationOverlay'
 import {
+  applyPairedCoupleToCache,
   COUPLE_CURRENT_QUERY_KEY,
   coupleCurrentQueryKey,
+  hasPairingCelebrationBeenShown,
+  markPairingCelebrationShown,
+  resetPairingCelebrationTracker,
 } from '../../src/features/couple/hooks/useCouple'
 import {
   requestGyroscopePermissionFromGesture,
@@ -42,6 +46,7 @@ describe('Hito 8 Fase 2 - Post-Auth Welcome, Backdrop Continuity & Burst Handoff
     liquidSilkBackdropStore.reset()
     authTransitionStore.resetBurst()
     authTransitionStore.finish()
+    resetPairingCelebrationTracker()
     vi.useRealTimers()
   })
 
@@ -371,5 +376,50 @@ describe('Hito 8 Fase 4 - Direct Step 2 Radar, Liquid Chrome Heart Ritual & Phas
     expect(activeHtml).toContain('Ahora estás con')
     expect(activeHtml).toContain('Emilio')
     expect(activeHtml).toContain('Ir a nuestro espacio')
+  })
+
+  it('hydrates couple cache immediately from PairCoupleResponse while preserving my_tags and deduplicates pairing celebration per coupleId', () => {
+    const coupleId = 'couple-instant-001'
+    const previous = {
+      couple: null,
+      partner: null,
+      my_tags: [
+        {
+          id: 'tag-1',
+          tag_identifier: 'NFC-MY-TAG',
+          last_tapped_at: null,
+        },
+      ],
+      stats: {
+        revealed_activities_count: 0,
+        memories_with_media_count: 0,
+        affections_sent_count: 0,
+        affections_received_count: 0,
+      },
+    }
+
+    const hydrated = applyPairedCoupleToCache(previous, {
+      status: 'success',
+      couple_id: coupleId,
+      partner: {
+        id: 'user-partner-1',
+        display_name: 'Sofía Núñez',
+        avatar_url: null,
+      },
+    })
+
+    expect(hydrated.couple?.id).toBe(coupleId)
+    expect(hydrated.couple?.status).toBe('active')
+    expect(hydrated.partner).toEqual({
+      id: 'user-partner-1',
+      display_name: 'Sofía Núñez',
+      avatar_url: null,
+    })
+    expect(hydrated.my_tags).toEqual(previous.my_tags)
+
+    expect(hasPairingCelebrationBeenShown(coupleId)).toBe(false)
+    markPairingCelebrationShown(coupleId)
+    expect(hasPairingCelebrationBeenShown(coupleId)).toBe(true)
+    expect(hasPairingCelebrationBeenShown('couple-other-002')).toBe(false)
   })
 })

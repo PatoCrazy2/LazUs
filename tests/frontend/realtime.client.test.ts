@@ -9,6 +9,7 @@ import {
   AFFECTION_VIBRATION_PATTERN,
   handleRealtimeDomainEvent,
   PAIRING_VIBRATION_PATTERN,
+  shouldRecoverPairingCelebration,
 } from '../../src/features/realtime/realtime.context'
 
 class FakeBrowserWebSocket implements WebSocketLike {
@@ -326,5 +327,43 @@ describe('CoupleRealtimeClient & Domain Event Handlers - Fase 3', () => {
     )
 
     expect(invalidateMonthlyCollages).toHaveBeenCalledTimes(1)
+  })
+
+  it('7. shouldRecoverPairingCelebration dispara celebración solo en transición unpaired->paired no celebrada', () => {
+    // Invitador que salió a WhatsApp y al volver detecta la pareja recién formada -> SÍ celebra
+    expect(
+      shouldRecoverPairingCelebration({
+        hadResolvedUnpairedForUser: true,
+        coupleId: 'couple-abc',
+        hasAlreadyCelebrated: false,
+      })
+    ).toBe(true)
+
+    // Aceptador que ya celebró en PairingRitualScreen (o invitador que ya recibió WS) -> NO duplica
+    expect(
+      shouldRecoverPairingCelebration({
+        hadResolvedUnpairedForUser: true,
+        coupleId: 'couple-abc',
+        hasAlreadyCelebrated: true,
+      })
+    ).toBe(false)
+
+    // Usuario ya emparejado abriendo la app en frío -> NO dispara celebración falsa
+    expect(
+      shouldRecoverPairingCelebration({
+        hadResolvedUnpairedForUser: false,
+        coupleId: 'couple-abc',
+        hasAlreadyCelebrated: false,
+      })
+    ).toBe(false)
+
+    // Aún sin pareja -> NO celebra
+    expect(
+      shouldRecoverPairingCelebration({
+        hadResolvedUnpairedForUser: true,
+        coupleId: null,
+        hasAlreadyCelebrated: false,
+      })
+    ).toBe(false)
   })
 })

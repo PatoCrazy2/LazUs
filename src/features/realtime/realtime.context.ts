@@ -58,6 +58,18 @@ function triggerHaptics(pattern: number[], customVibrate?: (pattern: number[]) =
   }
 }
 
+export function shouldRecoverPairingCelebration(params: {
+  hadResolvedUnpairedForUser: boolean
+  coupleId: string | null
+  hasAlreadyCelebrated: boolean
+}): boolean {
+  return (
+    params.hadResolvedUnpairedForUser &&
+    Boolean(params.coupleId) &&
+    !params.hasAlreadyCelebrated
+  )
+}
+
 export function handleRealtimeDomainEvent(
   event: SafeRealtimeEvent,
   handlers: RealtimeDomainHandlers
