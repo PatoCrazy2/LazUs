@@ -12,6 +12,7 @@ import {
   VerifyEmailInputSchema,
 } from '../../../shared'
 import { getDb } from '../../db'
+import { getClientIp } from '../../lib/rate-limit'
 import { authMiddleware, SESSION_COOKIE_NAME, type AuthContextVariables } from './auth.middleware'
 import { AuthService, type AuthServiceEnv } from './auth.service'
 import { dispatchRealtimeTask } from '../realtime/realtime.publisher'
@@ -20,15 +21,6 @@ export const authRouter = new Hono<{
   Bindings: AuthServiceEnv & { DATABASE_URL?: string; ENVIRONMENT?: string }
   Variables: AuthContextVariables
 }>()
-
-function getClientIp(c: any): string {
-  return (
-    c.req.header('cf-connecting-ip') ||
-    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
-    c.req.header('x-real-ip') ||
-    '127.0.0.1'
-  )
-}
 
 function setSessionCookie(c: any, token: string, expiresAt: Date) {
   const isSecure =

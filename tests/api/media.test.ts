@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { app } from '../../server'
 import { getDb } from '../../server/db'
-import { dailyActivities } from '../../server/db/schema'
+import { dailyActivities, monthlyCollages } from '../../server/db/schema'
 import { computeLogicalDateParts } from '../../server/features/activities/activities.service'
+import { UPLOAD_URL_RATE_LIMIT_MAX_ATTEMPTS } from '../../server/features/media/media.service'
 import { localDevMediaStore } from '../../server/features/media/r2.signer'
-import { MAX_BATCH_VIEW_URLS, UPLOAD_URL_TTL_SECONDS, VIEW_URL_TTL_SECONDS } from '../../shared'
+import { consumeRateLimit } from '../../server/lib/rate-limit'
+import {
+  MAX_BATCH_VIEW_URLS,
+  MAX_COLLAGE_SIZE_BYTES,
+  UPLOAD_URL_TTL_SECONDS,
+  VIEW_URL_TTL_SECONDS,
+} from '../../shared'
 import { getTestEnv, truncateAuthTables } from '../helpers/db'
 
 const env = getTestEnv()
@@ -777,5 +784,366 @@ describe('Feature Media - Hito 6 (R2 Direct Upload, Zero-Leak View & Weekly Coll
       segEnv
     )
     expect(missingSegRes.status).toBe(404)
+  })
+
+  it('8. Blindaje Content-Length en /dev-object: rechaza tamaño distinto (400) y manipulación de cl (403)', async () => {
+    const { userA } = await createPairedCouple('dev-cl')
+
+    const declaredBytes = new TextEncoder().encode('exact-16-bytes!!')
+    expect(declaredBytes.byteLength).toBe(16)
+
+    const uploadUrlRes = await app.request(
+      '/api/media/upload-url',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          kind: 'photo',
+          content_type: 'image/webp',
+          size_bytes: declaredBytes.byteLength,
+        }),
+      },
+      env
+    )
+    expect(uploadUrlRes.status).toBe(200)
+    const uploadData = (await uploadUrlRes.json()) as {
+      media_key: string
+      upload_url: string
+      headers: Record<string, string>
+    }
+    expect('Content-Length' in uploadData.headers).toBe(false)
+
+    const parsed = new URL(uploadData.upload_url)
+    expect(parsed.searchParams.get('cl')).toBe('16')
+
+    // A) Subir payload más grande que lo declarado -> 400
+    const oversizedPut = await app.request(
+      `${parsed.pathname}${parsed.search}`,
+      {
+        method: 'PUT',
+        headers: uploadData.headers,
+        body: new TextEncoder().encode('this-payload-is-much-larger-than-16-bytes'),
+      },
+      env
+    )
+    expect(oversizedPut.status).toBe(400)
+    expect(localDevMediaStore.get(uploadData.media_key)).toBeUndefined()
+
+    // B) Subir payload más pequeño -> 400
+    const undersizedPut = await app.request(
+      `${parsed.pathname}${parsed.search}`,
+      {
+        method: 'PUT',
+        headers: uploadData.headers,
+        body: new TextEncoder().encode('short'),
+      },
+      env
+    )
+    expect(undersizedPut.status).toBe(400)
+
+    // C) Alterar o quitar el query param `cl` -> 403 (firma HMAC inválida)
+    const tamperedUrl = new URL(uploadData.upload_url)
+    tamperedUrl.searchParams.set('cl', '5')
+    const tamperedPut = await app.request(
+      `${tamperedUrl.pathname}${tamperedUrl.search}`,
+      {
+        method: 'PUT',
+        headers: uploadData.headers,
+        body: new TextEncoder().encode('short'),
+      },
+      env
+    )
+    expect(tamperedPut.status).toBe(403)
+
+    const strippedUrl = new URL(uploadData.upload_url)
+    strippedUrl.searchParams.delete('cl')
+    const strippedPut = await app.request(
+      `${strippedUrl.pathname}${strippedUrl.search}`,
+      {
+        method: 'PUT',
+        headers: uploadData.headers,
+        body: declaredBytes,
+      },
+      env
+    )
+    expect(strippedPut.status).toBe(403)
+
+    // D) Subir exactamente los 16 bytes declarados -> 200
+    const okPut = await app.request(
+      `${parsed.pathname}${parsed.search}`,
+      {
+        method: 'PUT',
+        headers: uploadData.headers,
+        body: declaredBytes,
+      },
+      env
+    )
+    expect(okPut.status).toBe(200)
+    expect(localDevMediaStore.get(uploadData.media_key)?.body.byteLength).toBe(16)
+  })
+
+  it('9. Rate limit en POST /api/media/upload-url (40/15min por pareja): devuelve 429 + Retry-After y aísla parejas', async () => {
+    const couple1 = await createPairedCouple('rl-c1')
+    const couple2 = await createPairedCouple('rl-c2')
+    const db = getDb(env.DATABASE_URL)
+
+    // Verificar ventana y reinicio del rate limiter compartido con fechas deterministas
+    const t0 = new Date('2026-12-01T12:00:00.000Z')
+    const r1 = await consumeRateLimit(db, {
+      identifier: 'test:rl:window',
+      maxAttempts: 2,
+      windowSeconds: 60,
+      lockoutSeconds: 120,
+      now: t0,
+    })
+    expect(r1).toEqual({ allowed: true, remaining: 1 })
+
+    const r2 = await consumeRateLimit(db, {
+      identifier: 'test:rl:window',
+      maxAttempts: 2,
+      windowSeconds: 60,
+      lockoutSeconds: 120,
+      now: new Date(t0.getTime() + 10_000),
+    })
+    expect(r2).toEqual({ allowed: true, remaining: 0 })
+
+    const r3 = await consumeRateLimit(db, {
+      identifier: 'test:rl:window',
+      maxAttempts: 2,
+      windowSeconds: 60,
+      lockoutSeconds: 120,
+      now: new Date(t0.getTime() + 20_000),
+    })
+    expect(r3.allowed).toBe(false)
+    expect(r3.retryAfterSeconds).toBe(110)
+
+    // Tras expirar el bloqueo (10s + 120s = 130s), vuelve a permitir
+    const r4 = await consumeRateLimit(db, {
+      identifier: 'test:rl:window',
+      maxAttempts: 2,
+      windowSeconds: 60,
+      lockoutSeconds: 120,
+      now: new Date(t0.getTime() + 131_000),
+    })
+    expect(r4).toEqual({ allowed: true, remaining: 1 })
+
+    // Endpoint real: consumir exactamente UPLOAD_URL_RATE_LIMIT_MAX_ATTEMPTS solicitudes entre A y B de couple1
+    for (let i = 0; i < UPLOAD_URL_RATE_LIMIT_MAX_ATTEMPTS; i++) {
+      const cookie = i % 2 === 0 ? couple1.userA.cookie : couple1.userB.cookie
+      const res = await app.request(
+        '/api/media/upload-url',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({
+            kind: 'photo',
+            content_type: 'image/webp',
+            size_bytes: 1024,
+          }),
+        },
+        env
+      )
+      expect(res.status).toBe(200)
+    }
+
+    // Solicitud #41 para couple1 -> 429 con Retry-After > 0
+    const blockedRes = await app.request(
+      '/api/media/upload-url',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple1.userA.cookie },
+        body: JSON.stringify({
+          kind: 'photo',
+          content_type: 'image/webp',
+          size_bytes: 1024,
+        }),
+      },
+      env
+    )
+    expect(blockedRes.status).toBe(429)
+    const retryAfter = Number(blockedRes.headers.get('retry-after'))
+    expect(Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter <= 900).toBe(true)
+
+    // Otra pareja (couple2) no resulta afectada -> 200
+    const otherCoupleRes = await app.request(
+      '/api/media/upload-url',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: couple2.userA.cookie },
+        body: JSON.stringify({
+          kind: 'photo',
+          content_type: 'image/webp',
+          size_bytes: 1024,
+        }),
+      },
+      env
+    )
+    expect(otherCoupleRes.status).toBe(200)
+  })
+
+  it('10. Verificación HEAD en R2 al sellar collages semanal y mensual: rechaza inexistente (404), MIME inválido o tamaño inválido (400)', async () => {
+    const { userA, userB, coupleId } = await createPairedCouple('collage-head')
+    const db = getDb(env.DATABASE_URL)
+    const { logicalDate } = computeLogicalDateParts('America/Mexico_City')
+
+    // Crear actividad revelada para generar collage semanal
+    const [act] = await db
+      .insert(dailyActivities)
+      .values({
+        coupleId,
+        logicalDate,
+        prompt: 'Momento semanal para validar HEAD',
+        category: 'memories',
+        tone: 'tender',
+        occasion: 'daily',
+        responseType: 'text_only',
+        status: 'pending',
+      })
+      .returning()
+
+    await app.request(
+      `/api/activities/${act!.id}/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          activity_id: act!.id,
+          content: 'Respuesta A',
+        }),
+      },
+      env
+    )
+    await app.request(
+      `/api/activities/${act!.id}/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userB.cookie },
+        body: JSON.stringify({
+          client_mutation_id: crypto.randomUUID(),
+          activity_id: act!.id,
+          content: 'Respuesta B',
+        }),
+      },
+      env
+    )
+
+    const listWeekly = await app.request(
+      '/api/media/collages',
+      { method: 'GET', headers: { Cookie: userA.cookie } },
+      env
+    )
+    const weeklyData = (await listWeekly.json()) as { items: Array<{ id: string }> }
+    const weeklyId = weeklyData.items[0]!.id
+
+    // Sembrar collage mensual desbloqueado (>= 2 fotos)
+    const [monthlyRow] = await db
+      .insert(monthlyCollages)
+      .values({
+        coupleId,
+        monthKey: '2026-11',
+        monthStartDate: '2026-11-01',
+        monthEndDate: '2026-11-30',
+        status: 'ready',
+        activitiesCount: 2,
+        photosCount: 2,
+      })
+      .returning()
+    const monthlyId = monthlyRow!.id
+
+    // 1) Clave inexistente en R2 -> 404 en ambos endpoints
+    const ghostCollageKey = `couples/${coupleId}/collage/ghost.png`
+    const missingWeeklyRes = await app.request(
+      `/api/media/collages/${weeklyId}/render`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ media_key: ghostCollageKey }),
+      },
+      env
+    )
+    expect(missingWeeklyRes.status).toBe(404)
+
+    const missingMonthlyRes = await app.request(
+      `/api/media/collages/monthly/${monthlyId}/render`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ media_key: ghostCollageKey }),
+      },
+      env
+    )
+    expect(missingMonthlyRes.status).toBe(404)
+
+    // 2) Fake R2Bucket para validar MIME inválido (400), tamaño > MAX_COLLAGE_SIZE_BYTES (400) y objeto válido (200)
+    const badMimeKey = `couples/${coupleId}/collage/bad-mime.png`
+    const hugeKey = `couples/${coupleId}/collage/too-big.png`
+    const validKey = `couples/${coupleId}/collage/valid.png`
+
+    const fakeBucket = {
+      async head(key: string) {
+        if (key === badMimeKey) {
+          return { size: 4096, httpMetadata: { contentType: 'text/html' } }
+        }
+        if (key === hugeKey) {
+          return {
+            size: MAX_COLLAGE_SIZE_BYTES + 1,
+            httpMetadata: { contentType: 'image/png' },
+          }
+        }
+        if (key === validKey) {
+          return { size: 65_536, httpMetadata: { contentType: 'image/png' } }
+        }
+        return null
+      },
+    }
+    const envWithBucket = {
+      ...env,
+      MEDIA_BUCKET: fakeBucket as unknown as R2Bucket,
+    }
+
+    const badMimeWeekly = await app.request(
+      `/api/media/collages/${weeklyId}/render`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ media_key: badMimeKey }),
+      },
+      envWithBucket
+    )
+    expect(badMimeWeekly.status).toBe(400)
+
+    const hugeMonthly = await app.request(
+      `/api/media/collages/monthly/${monthlyId}/render`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ media_key: hugeKey }),
+      },
+      envWithBucket
+    )
+    expect(hugeMonthly.status).toBe(400)
+
+    const validWeekly = await app.request(
+      `/api/media/collages/${weeklyId}/render`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ media_key: validKey }),
+      },
+      envWithBucket
+    )
+    expect(validWeekly.status).toBe(200)
+
+    const validMonthly = await app.request(
+      `/api/media/collages/monthly/${monthlyId}/render`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({ media_key: validKey }),
+      },
+      envWithBucket
+    )
+    expect(validMonthly.status).toBe(200)
   })
 })

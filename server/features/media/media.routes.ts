@@ -22,6 +22,7 @@ import {
 } from './media.errors'
 import { MediaService } from './media.service'
 import {
+  MAX_UPLOAD_SIZE_BYTES,
   createMediaObjectInspector,
   createMediaSigner,
   localDevMediaStore,
@@ -59,7 +60,11 @@ function mapMediaError(c: any, error: unknown) {
     return c.json({ error: error.message }, 404)
   }
   if (error instanceof MediaRateLimitError) {
-    return c.json({ error: error.message }, 429)
+    const headers: Record<string, string> = {}
+    if (error.retryAfterSeconds && error.retryAfterSeconds > 0) {
+      headers['Retry-After'] = String(error.retryAfterSeconds)
+    }
+    return c.json({ error: error.message }, 429, headers)
   }
   if (error instanceof MediaValidationError) {
     return c.json({ error: error.message }, 400)
@@ -239,7 +244,13 @@ mediaRouter.put('/dev-object', async (c) => {
   const op = c.req.query('op') || ''
   const exp = Number(c.req.query('exp') || '0')
   const ct = c.req.query('ct') || ''
+  const rawCl = c.req.query('cl')
+  const expectedSize = rawCl !== undefined ? Number(rawCl) : undefined
   const sig = c.req.query('sig') || ''
+
+  if (expectedSize !== undefined && (!Number.isInteger(expectedSize) || expectedSize < 1)) {
+    return c.json({ error: 'Firma de subida local inválida o expirada' }, 403)
+  }
 
   const valid =
     op === 'put' &&
@@ -249,6 +260,7 @@ mediaRouter.put('/dev-object', async (c) => {
       key,
       exp,
       ct,
+      cl: expectedSize,
       sig,
     }))
 
@@ -257,6 +269,16 @@ mediaRouter.put('/dev-object', async (c) => {
   }
 
   const buffer = await c.req.arrayBuffer()
+  if (buffer.byteLength > MAX_UPLOAD_SIZE_BYTES) {
+    return c.json({ error: 'El archivo supera el tamaño máximo permitido' }, 400)
+  }
+  if (expectedSize !== undefined && buffer.byteLength !== expectedSize) {
+    return c.json(
+      { error: 'El tamaño del archivo subido no coincide con el tamaño declarado' },
+      400
+    )
+  }
+
   const contentType = ct || c.req.header('content-type') || 'application/octet-stream'
 
   if (c.env?.MEDIA_BUCKET) {

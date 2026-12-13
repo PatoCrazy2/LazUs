@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   LocalDevMediaSigner,
+  MAX_UPLOAD_SIZE_BYTES,
   R2SigV4Signer,
   createMediaObjectInspector,
   createMediaSigner,
   resolveRequestOrigin,
   verifyLocalDevSignature,
 } from '../../server/features/media/r2.signer'
+import { getClientIp } from '../../server/lib/rate-limit'
 import {
   MAX_PHOTO_SIZE_BYTES,
   MAX_VOICE_SIZE_BYTES,
@@ -59,6 +61,56 @@ describe('Fase 1: R2 SigV4 Signer, Local Dev Fallback y Contratos Media', () => 
       now: fixedNow,
     })
     expect(second.url).toBe(result.url)
+  })
+
+  it('firma content-length en R2 SigV4 sin devolver Content-Length en headers del navegador', async () => {
+    const sized = await r2Signer.createUploadUrl({
+      key: 'couples/couple-1/photo/img-sized.webp',
+      contentType: 'image/webp',
+      contentLength: 123_456,
+      expiresInSeconds: 600,
+      now: fixedNow,
+    })
+
+    const parsed = new URL(sized.url)
+    expect(parsed.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host')
+    expect(parsed.searchParams.get('X-Amz-Signature')).toMatch(/^[a-f0-9]{64}$/)
+
+    // Fetch API: nunca devolver Content-Length en headers (forbidden header en browsers)
+    expect(sized.headers).toEqual({ 'Content-Type': 'image/webp' })
+    expect('Content-Length' in sized.headers).toBe(false)
+    expect('content-length' in sized.headers).toBe(false)
+
+    // Un tamaño distinto produce una firma distinta (bloquea abuso de tamaño en R2)
+    const differentSize = await r2Signer.createUploadUrl({
+      key: 'couples/couple-1/photo/img-sized.webp',
+      contentType: 'image/webp',
+      contentLength: 123_457,
+      expiresInSeconds: 600,
+      now: fixedNow,
+    })
+    expect(new URL(differentSize.url).searchParams.get('X-Amz-Signature')).not.toBe(
+      parsed.searchParams.get('X-Amz-Signature')
+    )
+
+    // Rechaza contentLength inválido (<= 0 o > MAX_UPLOAD_SIZE_BYTES)
+    await expect(
+      r2Signer.createUploadUrl({
+        key: 'couples/couple-1/photo/img-sized.webp',
+        contentType: 'image/webp',
+        contentLength: 0,
+        now: fixedNow,
+      })
+    ).rejects.toThrow(RangeError)
+
+    await expect(
+      r2Signer.createUploadUrl({
+        key: 'couples/couple-1/photo/img-sized.webp',
+        contentType: 'image/webp',
+        contentLength: MAX_UPLOAD_SIZE_BYTES + 1,
+        now: fixedNow,
+      })
+    ).rejects.toThrow(RangeError)
   })
 
   it('genera una URL firmada GET AWS SigV4 válida con TTL <= 15 min', async () => {
@@ -143,6 +195,83 @@ describe('Fase 1: R2 SigV4 Signer, Local Dev Fallback y Contratos Media', () => 
       now: new Date(fixedNow.getTime() + 400_000),
     })
     expect(expired).toBe(false)
+
+    // Con contentLength: incluye cl en query y firma HMAC (y nunca en headers)
+    const sizedUpload = await signer.createUploadUrl({
+      key: 'couples/c1/photo/sized.webp',
+      contentType: 'image/webp',
+      contentLength: 4096,
+      expiresInSeconds: 300,
+      now: fixedNow,
+    })
+    expect(sizedUpload.headers).toEqual({ 'Content-Type': 'image/webp' })
+    const parsedSized = new URL(sizedUpload.url)
+    expect(parsedSized.searchParams.get('cl')).toBe('4096')
+
+    const validWithCl = await verifyLocalDevSignature({
+      secret: 'dev-secret-123',
+      op: 'put',
+      key: parsedSized.searchParams.get('key')!,
+      exp: Number(parsedSized.searchParams.get('exp')),
+      ct: parsedSized.searchParams.get('ct')!,
+      cl: Number(parsedSized.searchParams.get('cl')),
+      sig: parsedSized.searchParams.get('sig')!,
+      now: new Date(fixedNow.getTime() + 60_000),
+    })
+    expect(validWithCl).toBe(true)
+
+    // Manipular o quitar cl invalida la firma HMAC
+    const tamperedCl = await verifyLocalDevSignature({
+      secret: 'dev-secret-123',
+      op: 'put',
+      key: parsedSized.searchParams.get('key')!,
+      exp: Number(parsedSized.searchParams.get('exp')),
+      ct: parsedSized.searchParams.get('ct')!,
+      cl: 8192,
+      sig: parsedSized.searchParams.get('sig')!,
+      now: new Date(fixedNow.getTime() + 60_000),
+    })
+    expect(tamperedCl).toBe(false)
+
+    const strippedCl = await verifyLocalDevSignature({
+      secret: 'dev-secret-123',
+      op: 'put',
+      key: parsedSized.searchParams.get('key')!,
+      exp: Number(parsedSized.searchParams.get('exp')),
+      ct: parsedSized.searchParams.get('ct')!,
+      sig: parsedSized.searchParams.get('sig')!,
+      now: new Date(fixedNow.getTime() + 60_000),
+    })
+    expect(strippedCl).toBe(false)
+  })
+
+  it('getClientIp prioriza cf-connecting-ip, luego x-forwarded-for, x-real-ip y fallback 127.0.0.1', () => {
+    const makeCtx = (headers: Record<string, string>) => ({
+      req: {
+        header: (name: string) => headers[name.toLowerCase()],
+      },
+    })
+
+    expect(
+      getClientIp(
+        makeCtx({
+          'cf-connecting-ip': '203.0.113.10',
+          'x-forwarded-for': '198.51.100.2, 198.51.100.3',
+        })
+      )
+    ).toBe('203.0.113.10')
+
+    expect(
+      getClientIp(
+        makeCtx({
+          'x-forwarded-for': ' 198.51.100.2 , 198.51.100.3 ',
+          'x-real-ip': '192.0.2.5',
+        })
+      )
+    ).toBe('198.51.100.2')
+
+    expect(getClientIp(makeCtx({ 'x-real-ip': '192.0.2.5' }))).toBe('192.0.2.5')
+    expect(getClientIp(makeCtx({}))).toBe('127.0.0.1')
   })
 
   it('prioriza requestOrigin sobre APP_BASE_URL en LocalDevMediaSigner y resuelve headers de túnel', async () => {
