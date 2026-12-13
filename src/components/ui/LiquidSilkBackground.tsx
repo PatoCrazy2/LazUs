@@ -239,10 +239,13 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
 
       const resize = () => {
         if (!canvas || isDisposed) return
-        // Match NFC visor 2.0x Retina DPR so fine specular silk ribbons stay razor-sharp
+        // Match NFC visor 2.0x Retina DPR and follow actual rendered box (100lvh in Safari iOS)
         const dpr = Math.min(window.devicePixelRatio || 1, 2)
-        const width = Math.max(1, Math.floor(window.innerWidth * dpr))
-        const height = Math.max(1, Math.floor(window.innerHeight * dpr))
+        const rect = canvas.getBoundingClientRect()
+        const cssWidth = rect.width > 0 ? rect.width : window.innerWidth
+        const cssHeight = rect.height > 0 ? rect.height : window.innerHeight
+        const width = Math.max(1, Math.floor(cssWidth * dpr))
+        const height = Math.max(1, Math.floor(cssHeight * dpr))
         if (canvas.width !== width || canvas.height !== height) {
           canvas.width = width
           canvas.height = height
@@ -332,8 +335,8 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
           background: activePalette.fallbackBackground,
         }}
         className={`${
-          standalone ? 'absolute' : 'fixed'
-        } inset-0 pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500`}
+          standalone ? 'absolute inset-0' : 'fixed inset-x-0 top-0 h-[100lvh] min-h-[100dvh]'
+        } pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500`}
       >
         {/* Real-time 100% procedural GPU liquid silk wave shader */}
         <canvas
