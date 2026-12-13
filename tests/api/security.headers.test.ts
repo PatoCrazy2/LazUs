@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest'
+import { app } from '../../server'
+import { getTestEnv } from '../helpers/db'
+
+const baseEnv = getTestEnv()
+
+describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Errores', () => {
+  const prodEnv = {
+    ...baseEnv,
+    ENVIRONMENT: 'production',
+    APP_BASE_URL: 'https://lazus.app',
+  }
+
+  it('1. CORS en producción permite únicamente APP_BASE_URL (incluye PATCH) y rechaza orígenes externos o localhost', async () => {
+    // Preflight desde https://lazus.app -> permitido con PATCH y credentials
+    const allowedPreflight = await app.request(
+      '/api/couple/anniversary',
+      {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://lazus.app',
+          'Access-Control-Request-Method': 'PATCH',
+          'Access-Control-Request-Headers': 'Content-Type',
+        },
+      },
+      prodEnv
+    )
+    expect(allowedPreflight.status).toBe(204)
+    expect(allowedPreflight.headers.get('access-control-allow-origin')).toBe('https://lazus.app')
+    expect(allowedPreflight.headers.get('access-control-allow-credentials')).toBe('true')
+    expect(allowedPreflight.headers.get('access-control-allow-methods')).toContain('PATCH')
+
+    // GET desde https://lazus.app -> permitido
+    const allowedGet = await app.request(
+      '/api/health',
+      {
+        method: 'GET',
+        headers: { Origin: 'https://lazus.app' },
+      },
+      prodEnv
+    )
+    expect(allowedGet.status).toBe(200)
+    expect(allowedGet.headers.get('access-control-allow-origin')).toBe('https://lazus.app')
+
+    // Origen externo malicioso -> rechazado (sin Access-Control-Allow-Origin)
+    const evilRes = await app.request(
+      '/api/health',
+      {
+        method: 'GET',
+        headers: { Origin: 'https://evil.example' },
+      },
+      prodEnv
+    )
+    expect(evilRes.headers.get('access-control-allow-origin')).toBeNull()
+
+    // Subdominio/prefijo engañoso -> rechazado
+    const spoofedRes = await app.request(
+      '/api/health',
+      {
+        method: 'GET',
+        headers: { Origin: 'https://lazus.app.evil.example' },
+      },
+      prodEnv
+    )
+    expect(spoofedRes.headers.get('access-control-allow-origin')).toBeNull()
+
+    // localhost en producción -> rechazado
+    const localhostInProd = await app.request(
+      '/api/health',
+      {
+        method: 'GET',
+        headers: { Origin: 'http://localhost:5173' },
+      },
+      prodEnv
+    )
+    expect(localhostInProd.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('2. CORS en development/test permite orígenes locales (localhost / 127.0.0.1) y rechaza orígenes externos', async () => {
+    const devEnv = {
+      ...baseEnv,
+      ENVIRONMENT: 'development',
+      APP_BASE_URL: 'http://localhost:5173',
+    }
+
+    const localhostRes = await app.request(
+      '/api/health',
+      { method: 'GET', headers: { Origin: 'http://localhost:5173' } },
+      devEnv
+    )
+    expect(localhostRes.headers.get('access-control-allow-origin')).toBe('http://localhost:5173')
+
+    const loopbackRes = await app.request(
+      '/api/health',
+      { method: 'GET', headers: { Origin: 'http://127.0.0.1:8787' } },
+      devEnv
+    )
+    expect(loopbackRes.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:8787')
+
+    const evilInDev = await app.request(
+      '/api/health',
+      { method: 'GET', headers: { Origin: 'https://evil.example' } },
+      devEnv
+    )
+    expect(evilInDev.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('3. Cabeceras HTTP de seguridad globales presentes y HSTS activo únicamente en producción', async () => {
+    const prodRes = await app.request('/api/health', { method: 'GET' }, prodEnv)
+    expect(prodRes.status).toBe(200)
+    expect(prodRes.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(prodRes.headers.get('x-frame-options')).toBe('DENY')
+    expect(prodRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
+    expect(prodRes.headers.get('permissions-policy')).toBe('geolocation=(), payment=(), usb=()')
+    expect(prodRes.headers.get('strict-transport-security')).toBe(
+      'max-age=31536000; includeSubDomains'
+    )
+
+    const testRes = await app.request('/api/health', { method: 'GET' }, baseEnv)
+    expect(testRes.status).toBe(200)
+    expect(testRes.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(testRes.headers.get('x-frame-options')).toBe('DENY')
+    expect(testRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
+    expect(testRes.headers.get('permissions-policy')).toBe('geolocation=(), payment=(), usb=()')
+    expect(testRes.headers.get('strict-transport-security')).toBeNull()
+  })
+
+  it('4. Sanitiza /api/health y errores 500 en producción sin filtrar detalles internos SQL/Neon', async () => {
+    const brokenDbUrl = 'postgresql://postgres:wrong@127.0.0.1:1/nonexistent_db'
+
+    // A) /api/health en producción ante fallo de BD
+    const prodHealthFail = await app.request(
+      '/api/health',
+      { method: 'GET' },
+      { ...prodEnv, DATABASE_URL: brokenDbUrl }
+    )
+    expect(prodHealthFail.status).toBe(500)
+    const prodHealthBody = (await prodHealthFail.json()) as Record<string, unknown>
+    expect(prodHealthBody.status).toBe('error')
+    expect(prodHealthBody.database).toBe('disconnected')
+    expect(typeof prodHealthBody.timestamp).toBe('string')
+    expect('error' in prodHealthBody).toBe(false)
+    expect('cause' in prodHealthBody).toBe(false)
+    expect('stack' in prodHealthBody).toBe(false)
+    expect(prodHealthFail.headers.get('x-content-type-options')).toBe('nosniff')
+
+    // B) /api/health en test conserva detalles de depuración
+    const testHealthFail = await app.request(
+      '/api/health',
+      { method: 'GET' },
+      { ...baseEnv, DATABASE_URL: brokenDbUrl }
+    )
+    expect(testHealthFail.status).toBe(500)
+    const testHealthBody = (await testHealthFail.json()) as Record<string, unknown>
+    expect(testHealthBody.status).toBe('error')
+    expect(testHealthBody.database).toBe('disconnected')
+    expect(typeof testHealthBody.error).toBe('string')
+
+    // C) Error 500 no controlado (app.onError) en producción: solo mensaje genérico sin stack/cause
+    const prodUnhandled500 = await app.request(
+      '/api/couple/resolve/LZ-TEST99',
+      { method: 'GET' },
+      { ...prodEnv, DATABASE_URL: brokenDbUrl }
+    )
+    expect(prodUnhandled500.status).toBe(500)
+    const prod500Body = (await prodUnhandled500.json()) as Record<string, unknown>
+    expect(prod500Body).toEqual({ error: 'Error interno del servidor' })
+    expect(prodUnhandled500.headers.get('x-frame-options')).toBe('DENY')
+    expect(prodUnhandled500.headers.get('strict-transport-security')).toBe(
+      'max-age=31536000; includeSubDomains'
+    )
+
+    // D) Error 500 no controlado en test conserva detalles para depuración
+    const testUnhandled500 = await app.request(
+      '/api/couple/resolve/LZ-TEST99',
+      { method: 'GET' },
+      { ...baseEnv, DATABASE_URL: brokenDbUrl }
+    )
+    expect(testUnhandled500.status).toBe(500)
+    const test500Body = (await testUnhandled500.json()) as Record<string, unknown>
+    expect(typeof test500Body.error).toBe('string')
+    expect(test500Body.error).not.toBe('Error interno del servidor')
+    expect(typeof test500Body.stack).toBe('string')
+  })
+})
