@@ -327,25 +327,49 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       }
     }, [])
 
+    const edgeFadeStyle = {
+      '--silk-edge-fade-color': activePalette.themeColor,
+    } as React.CSSProperties
+
     return (
-      <div
-        aria-hidden="true"
-        data-testid="liquid-silk-backdrop"
-        style={{
-          background: activePalette.fallbackBackground,
-        }}
-        className={`${
-          standalone ? 'absolute inset-0' : 'fixed inset-x-0 top-0 h-[100lvh] min-h-[100dvh]'
-        } pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500`}
-      >
-        {/* Real-time 100% procedural GPU liquid silk wave shader */}
-        <canvas
-          ref={canvasRef}
-          className={`absolute inset-0 w-full h-full block transition-opacity duration-300 ${
-            isWebGLReady ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-      </div>
+      <>
+        <div
+          aria-hidden="true"
+          data-testid="liquid-silk-backdrop"
+          style={{
+            background: activePalette.fallbackBackground,
+          }}
+          className={`${
+            standalone ? 'absolute inset-0' : 'fixed inset-x-0 top-0 h-[100lvh] min-h-[100dvh]'
+          } pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500`}
+        >
+          {/* Real-time 100% procedural GPU liquid silk wave shader */}
+          <canvas
+            ref={canvasRef}
+            className={`absolute inset-0 w-full h-full block transition-opacity duration-300 ${
+              isWebGLReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </div>
+
+        {/* Fundido suave solo en navegador (oculto en PWA standalone) alineado al viewport visible de Safari iOS */}
+        {!standalone && (
+          <>
+            <div
+              aria-hidden="true"
+              data-testid="liquid-silk-edge-fade-top"
+              style={edgeFadeStyle}
+              className="silk-browser-edge-fade-top fixed inset-x-0 top-0 h-12 pointer-events-none select-none z-0 transition-[background] duration-500"
+            />
+            <div
+              aria-hidden="true"
+              data-testid="liquid-silk-edge-fade-bottom"
+              style={edgeFadeStyle}
+              className="silk-browser-edge-fade-bottom fixed inset-x-0 bottom-0 h-12 pointer-events-none select-none z-0 transition-[background] duration-500"
+            />
+          </>
+        )}
+      </>
     )
   }
 )

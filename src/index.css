@@ -56,6 +56,32 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* Fundido suave en bordes superior/inferior solo en navegador (elimina el corte duro con barras de Safari iOS sin afectar la PWA instalada) */
+.silk-browser-edge-fade-top {
+  background: linear-gradient(
+    to bottom,
+    var(--silk-edge-fade-color, var(--silk-bg-base, #f45eb3)) 0%,
+    color-mix(in srgb, var(--silk-edge-fade-color, var(--silk-bg-base, #f45eb3)) 78%, transparent) 28%,
+    transparent 100%
+  );
+}
+
+.silk-browser-edge-fade-bottom {
+  background: linear-gradient(
+    to top,
+    var(--silk-edge-fade-color, var(--silk-bg-base, #f45eb3)) 0%,
+    color-mix(in srgb, var(--silk-edge-fade-color, var(--silk-bg-base, #f45eb3)) 78%, transparent) 28%,
+    transparent 100%
+  );
+}
+
+@media (display-mode: standalone) {
+  .silk-browser-edge-fade-top,
+  .silk-browser-edge-fade-bottom {
+    display: none;
+  }
+}
+
 /* Native-like scroll containers without visible scrollbar chrome */
 .no-scrollbar {
   -ms-overflow-style: none;
