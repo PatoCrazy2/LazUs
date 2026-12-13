@@ -174,7 +174,7 @@ export class NotificationsService
       body: '🔔 ¡Avisos activos en este dispositivo! Todo listo en LazUs.',
       tag: 'lazus-test',
       renotify: true,
-      url: '/',
+      url: '/us?open=notifications',
     }
 
     // Construimos la petición cifrada de inmediato antes de cualquier retardo
@@ -225,7 +225,7 @@ export class NotificationsService
       body: `❤️ ${senderFirstName} te envió un toque`,
       tag: 'lazus-affection',
       renotify: true,
-      url: '/',
+      url: '/?from=affection',
     }
 
     return this.dispatchToSubscriptions(target.subscriptions, payload, {
@@ -258,14 +258,14 @@ export class NotificationsService
             body: '🎉 ¡Ambos respondieron hoy! Toca para revelar',
             tag: 'lazus-daily-activity',
             renotify: true,
-            url: '/',
+            url: '/?focus=reveal',
           }
         : {
             title: 'LazUs',
             body: `✨ ${senderFirstName} ya respondió al reto de hoy. ¡Descubre qué dijo!`,
             tag: 'lazus-daily-activity',
             renotify: true,
-            url: '/',
+            url: '/?focus=activity',
           }
 
     return this.dispatchToSubscriptions(target.subscriptions, payload, {
@@ -330,7 +330,7 @@ export class NotificationsService
       body: `💕 ${senderFirstName} actualizó su fecha de aniversario`,
       tag: 'lazus-anniversary',
       renotify: true,
-      url: '/us',
+      url: '/us?focus=anniversary',
     }
 
     return this.dispatchToSubscriptions(target.subscriptions, payload, {

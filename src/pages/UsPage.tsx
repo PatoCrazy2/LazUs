@@ -1,4 +1,6 @@
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import clsx from 'clsx'
+import { useReducedMotion } from 'framer-motion'
 import {
   ChevronRight,
   Heart,
@@ -8,7 +10,7 @@ import {
   Settings,
   Sparkles,
 } from 'lucide-react'
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { TabCascadeContainer, TabCascadeItem } from '../components/layout/TabCascade'
 import { UsSettingsModal } from '../components/layout/UsSettingsModal'
@@ -36,6 +38,7 @@ import {
   silkThemeStore,
   type SilkThemeId,
 } from '../lib/silkThemeStore'
+import type { UsFocusTarget } from '../router'
 
 function extractFirstName(fullName?: string | null, fallback = 'Tú'): string {
   const trimmed = fullName?.trim()
@@ -158,8 +161,39 @@ export function UsPage() {
   } = useCouple()
   const { isPartnerOnline } = useCoupleRealtime()
   const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
-  const { openPushModal, openPairingModal } = useAppShell()
+  const { activeTab, openPushModal, openPairingModal } = useAppShell()
   const outbox = useOutboxStatus()
+  const navigate = useNavigate()
+  const shouldReduceMotion = Boolean(useReducedMotion())
+  const { focus: focusTarget } = useSearch({ strict: false }) as { focus?: UsFocusTarget }
+  const anniversarySectionRef = useRef<HTMLElement | null>(null)
+  const [isAnniversaryHighlighted, setIsAnniversaryHighlighted] = useState(false)
+
+  useEffect(() => {
+    if (activeTab !== 'us' || focusTarget !== 'anniversary') return
+
+    void navigate({
+      to: '/us',
+      search: {},
+      replace: true,
+    }).then(() => {
+      requestAnimationFrame(() => {
+        anniversarySectionRef.current?.scrollIntoView({
+          behavior: shouldReduceMotion ? 'auto' : 'smooth',
+          block: 'center',
+        })
+      })
+      if (!shouldReduceMotion) {
+        setIsAnniversaryHighlighted(true)
+      }
+    })
+  }, [activeTab, focusTarget, navigate, shouldReduceMotion])
+
+  useEffect(() => {
+    if (!isAnniversaryHighlighted) return
+    const timer = setTimeout(() => setIsAnniversaryHighlighted(false), 1400)
+    return () => clearTimeout(timer)
+  }, [isAnniversaryHighlighted])
 
   const activeThemeId = useSyncExternalStore(
     silkThemeStore.subscribe,
@@ -244,6 +278,7 @@ export function UsPage() {
           {/* Protagonista 1 (Nombres apilados en cromo) + Protagonista 2 (Sticker cromado de días juntos) */}
           <TabCascadeItem>
             <section
+              ref={anniversarySectionRef}
               aria-label="Nuestra historia"
               className="flex flex-col items-center text-center pt-1 pb-1 space-y-2.5"
             >
@@ -262,7 +297,13 @@ export function UsPage() {
             </div>
 
             {timeSummary ? (
-              <div className="flex flex-col items-center gap-2 pt-0.5">
+              <div
+                className={clsx(
+                  'flex flex-col items-center gap-2 pt-0.5 rounded-[28px] px-4 py-2 transition-shadow duration-500',
+                  isAnniversaryHighlighted &&
+                    'ring-2 ring-[var(--brand-magenta)]/45 shadow-[0_0_24px_rgba(var(--silk-magenta-rgb,216,80,122),0.24)]'
+                )}
+              >
                 <ChromeDaysSticker
                   size={96}
                   onClick={() => setIsAnniversaryOpen(true)}

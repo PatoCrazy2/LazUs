@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AppShellContext, type AppShellContextValue } from '../../src/components/layout/AppShellContext'
 import { UsSettingsModal } from '../../src/components/layout/UsSettingsModal'
 import { EditDisplayNameModal } from '../../src/features/auth/components'
@@ -8,6 +8,15 @@ import { AUTH_QUERY_KEY } from '../../src/features/auth/hooks/useAuth'
 import { AnniversaryModal, NfcTagsModal } from '../../src/features/couple/components'
 import { coupleCurrentQueryKey } from '../../src/features/couple/hooks/useCouple'
 import { UsPage } from '../../src/pages/UsPage'
+
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    useNavigate: () => vi.fn(),
+    useSearch: () => ({}),
+  }
+})
 
 const MOCK_APP_SHELL: AppShellContextValue = {
   activeTab: 'us',

@@ -387,7 +387,7 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
       body: '🔔 ¡Avisos activos en este dispositivo! Todo listo en LazUs.',
       tag: 'lazus-test',
       renotify: true,
-      url: '/',
+      url: '/us?open=notifications',
     })
   })
 
@@ -444,7 +444,7 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
       body: '❤️ Ana te envió un toque',
       tag: 'lazus-affection',
       renotify: true,
-      url: '/',
+      url: '/?from=affection',
     })
 
     // Verificar que el endpoint 410 Gone fue purgado automáticamente de PostgreSQL
@@ -554,7 +554,7 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
       body: '✨ Ana ya respondió al reto de hoy. ¡Descubre qué dijo!',
       tag: 'lazus-daily-activity',
       renotify: true,
-      url: '/',
+      url: '/?focus=activity',
     })
     expect(JSON.stringify(payloadToB)).not.toContain(secretAnswerA)
 
@@ -600,7 +600,7 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
       body: '🎉 ¡Ambos respondieron hoy! Toca para revelar',
       tag: 'lazus-daily-activity',
       renotify: true,
-      url: '/',
+      url: '/?focus=reveal',
     })
     expect(JSON.stringify(payloadToA)).not.toContain(secretAnswerB)
   })
@@ -664,7 +664,7 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
       body: '❤️ Ana te envió un toque',
       tag: 'lazus-affection',
       renotify: true,
-      url: '/',
+      url: '/?from=affection',
     })
   })
 
@@ -711,7 +711,7 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
       body: '💕 Ana actualizó su fecha de aniversario',
       tag: 'lazus-anniversary',
       renotify: true,
-      url: '/us',
+      url: '/us?focus=anniversary',
     })
 
     // Limpiar la fecha (null) -> no envía notificación innecesaria

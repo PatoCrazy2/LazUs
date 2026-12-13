@@ -1,6 +1,8 @@
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import clsx from 'clsx'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Smartphone, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { TabCascadeContainer, TabCascadeItem } from '../components/layout/TabCascade'
 import { ChromeButton, CrystalIconButton, GlassPanel } from '../components/ui'
@@ -20,6 +22,7 @@ import {
   shouldShowPostSealPushModal,
   usePushNotifications,
 } from '../features/notifications'
+import type { TodayFocusTarget } from '../router'
 
 const NFC_TIP_STORAGE_KEY_PREFIX = 'lazus_nfc_bracelet_tip_dismissed'
 
@@ -55,7 +58,38 @@ export function TodayPage() {
   } = useAppShell()
   const { uiState: pushUiState } = usePushNotifications()
   const shouldReduceMotion = Boolean(useReducedMotion())
+  const navigate = useNavigate()
+  const { focus: focusTarget } = useSearch({ strict: false }) as { focus?: TodayFocusTarget }
+  const activityCardRef = useRef<HTMLDivElement | null>(null)
+  const [isActivityHighlighted, setIsActivityHighlighted] = useState(false)
   const [isSealing, setIsSealing] = useState(false)
+
+  useEffect(() => {
+    if (activeTab !== 'today' || !focusTarget) return
+    if (focusTarget !== 'activity' && focusTarget !== 'reveal') return
+
+    void navigate({
+      to: '/',
+      search: {},
+      replace: true,
+    }).then(() => {
+      requestAnimationFrame(() => {
+        activityCardRef.current?.scrollIntoView({
+          behavior: shouldReduceMotion ? 'auto' : 'smooth',
+          block: 'center',
+        })
+      })
+      if (!shouldReduceMotion) {
+        setIsActivityHighlighted(true)
+      }
+    })
+  }, [activeTab, focusTarget, navigate, shouldReduceMotion])
+
+  useEffect(() => {
+    if (!isActivityHighlighted) return
+    const timer = setTimeout(() => setIsActivityHighlighted(false), 1400)
+    return () => clearTimeout(timer)
+  }, [isActivityHighlighted])
 
   const handleActivitySealed = () => {
     setIsSealing(false)
@@ -127,15 +161,24 @@ export function TodayPage() {
       </TabCascadeItem>
 
       <TabCascadeItem>
-        <TodayActivityCard
-          autoReveal={autoRevealLatched}
-          paused={activeTab !== 'today'}
-          onSealed={handleActivitySealed}
-          onSealingChange={setIsSealing}
-          waitingFooterSlot={
-            <ContextualPushPrompt partnerName={partner.display_name} variant="post_submission" />
-          }
-        />
+        <div
+          ref={activityCardRef}
+          className={clsx(
+            'rounded-[30px] transition-shadow duration-500',
+            isActivityHighlighted &&
+              'ring-2 ring-[var(--brand-magenta)]/45 shadow-[0_0_28px_rgba(var(--silk-magenta-rgb,216,80,122),0.26)]'
+          )}
+        >
+          <TodayActivityCard
+            autoReveal={autoRevealLatched}
+            paused={activeTab !== 'today'}
+            onSealed={handleActivitySealed}
+            onSealingChange={setIsSealing}
+            waitingFooterSlot={
+              <ContextualPushPrompt partnerName={partner.display_name} variant="post_submission" />
+            }
+          />
+        </div>
       </TabCascadeItem>
 
       {!isSealing && (

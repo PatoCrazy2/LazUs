@@ -176,3 +176,23 @@ export const LazusPushSignalMessageSchema = z
   .strict()
 
 export type LazusPushSignalMessage = z.infer<typeof LazusPushSignalMessageSchema>
+
+export const LAZUS_NOTIFICATION_NAVIGATE_TYPE = 'LAZUS_NOTIFICATION_NAVIGATE' as const
+
+export const LazusNotificationNavigateMessageSchema = z
+  .object({
+    type: z.literal(LAZUS_NOTIFICATION_NAVIGATE_TYPE),
+    url: z
+      .string()
+      .min(1)
+      .max(256)
+      .refine(
+        (u) => u.startsWith('/') && !u.startsWith('//'),
+        'La URL de navegación debe ser una ruta interna relativa'
+      ),
+  })
+  .strict()
+
+export type LazusNotificationNavigateMessage = z.infer<
+  typeof LazusNotificationNavigateMessageSchema
+>
