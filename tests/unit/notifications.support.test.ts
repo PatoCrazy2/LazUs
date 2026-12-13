@@ -245,6 +245,23 @@ describe('Push Support, iOS Standalone Guard & Service Worker Logic - Fase 3', (
         })
       )
       expect(leaked).toBeNull()
+      expect(
+        parseIncomingPushPayload(
+          JSON.stringify({
+            title: 'LazUs',
+            body: '💕 Ana actualizó su fecha de aniversario',
+            tag: 'lazus-anniversary',
+            renotify: true,
+            url: '/us',
+          })
+        )
+      ).toEqual({
+        title: 'LazUs',
+        body: '💕 Ana actualizó su fecha de aniversario',
+        tag: 'lazus-anniversary',
+        renotify: true,
+        url: '/us',
+      })
     })
 
     it('suprime el banner del sistema si hay ventana enfocada, salvo en avisos de prueba lazus-test', () => {

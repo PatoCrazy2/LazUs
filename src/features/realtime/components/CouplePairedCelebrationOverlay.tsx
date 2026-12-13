@@ -59,7 +59,7 @@ export function CouplePairedCelebrationOverlay({
           partnerFirstName={partnerFirstName}
           burstMode="center_check_synced"
           burstAnchor={centerAnchor}
-          standaloneBackdrop={true}
+          elevateBackdrop={true}
           skipBurst={skipBurst}
           onContinue={handleDismiss}
         />

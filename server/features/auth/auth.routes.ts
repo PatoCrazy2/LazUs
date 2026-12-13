@@ -12,22 +12,15 @@ import {
   VerifyEmailInputSchema,
 } from '../../../shared'
 import { getDb } from '../../db'
+import { getClientIp } from '../../lib/rate-limit'
 import { authMiddleware, SESSION_COOKIE_NAME, type AuthContextVariables } from './auth.middleware'
 import { AuthService, type AuthServiceEnv } from './auth.service'
+import { dispatchRealtimeTask } from '../realtime/realtime.publisher'
 
 export const authRouter = new Hono<{
   Bindings: AuthServiceEnv & { DATABASE_URL?: string; ENVIRONMENT?: string }
   Variables: AuthContextVariables
 }>()
-
-function getClientIp(c: any): string {
-  return (
-    c.req.header('cf-connecting-ip') ||
-    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
-    c.req.header('x-real-ip') ||
-    '127.0.0.1'
-  )
-}
 
 function setSessionCookie(c: any, token: string, expiresAt: Date) {
   const isSecure =
@@ -47,7 +40,7 @@ function setSessionCookie(c: any, token: string, expiresAt: Date) {
 
 function getAuthService(c: any): AuthService {
   const db = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
-  return new AuthService(db)
+  return new AuthService(db, (task) => dispatchRealtimeTask(c, task))
 }
 
 function getAuthEnv(c: any): AuthServiceEnv {
@@ -59,6 +52,7 @@ function getAuthEnv(c: any): AuthServiceEnv {
     RESEND_FROM_EMAIL: c.env?.RESEND_FROM_EMAIL || process.env.RESEND_FROM_EMAIL,
     APP_BASE_URL: c.env?.APP_BASE_URL || process.env.APP_BASE_URL,
     ENVIRONMENT: c.env?.ENVIRONMENT || process.env.ENVIRONMENT,
+    TURNSTILE_SECRET_KEY: c.env?.TURNSTILE_SECRET_KEY || process.env.TURNSTILE_SECRET_KEY,
   }
 }
 
@@ -99,7 +93,11 @@ authRouter.post('/register', zValidator('json', RegisterInputSchema), async (c) 
     return c.json({ user: result.user }, 201)
   } catch (error: any) {
     const status = error.status || 500
-    return c.json({ error: error.message }, status)
+    const headers: Record<string, string> = {}
+    if (error.retryAfter) {
+      headers['Retry-After'] = String(error.retryAfter)
+    }
+    return c.json({ error: error.message }, status, headers)
   }
 })
 
@@ -183,23 +181,31 @@ authRouter.post('/resend-verification', zValidator('json', ResendVerificationInp
     return c.json(result, 200)
   } catch (error: any) {
     const status = error.status || 400
-    return c.json({ error: error.message }, status)
+    const headers: Record<string, string> = {}
+    if (error.retryAfter) {
+      headers['Retry-After'] = String(error.retryAfter)
+    }
+    return c.json({ error: error.message }, status, headers)
   }
 })
 
 // 7. POST /api/auth/forgot-password
 authRouter.post('/forgot-password', zValidator('json', ForgotPasswordInputSchema), async (c) => {
-  const { email } = c.req.valid('json')
+  const { email, turnstileToken } = c.req.valid('json')
   const ip = getClientIp(c)
   const service = getAuthService(c)
   const env = getAuthEnv(c)
 
   try {
-    const result = await service.forgotPassword(email, ip, env)
+    const result = await service.forgotPassword(email, ip, env, turnstileToken)
     return c.json(result, 200)
   } catch (error: any) {
     const status = error.status || 400
-    return c.json({ error: error.message }, status)
+    const headers: Record<string, string> = {}
+    if (error.retryAfter) {
+      headers['Retry-After'] = String(error.retryAfter)
+    }
+    return c.json({ error: error.message }, status, headers)
   }
 })
 

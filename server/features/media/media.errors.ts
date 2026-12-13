@@ -20,8 +20,14 @@ export class MediaValidationError extends Error {
 }
 
 export class MediaRateLimitError extends Error {
-  constructor(message = 'Alcanzaron el límite diario de fotos espontáneas') {
+  readonly retryAfterSeconds?: number
+
+  constructor(
+    message = 'Alcanzaron el límite diario de fotos espontáneas',
+    retryAfterSeconds?: number
+  ) {
     super(message)
     this.name = 'MediaRateLimitError'
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }

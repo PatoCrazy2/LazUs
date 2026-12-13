@@ -15,8 +15,10 @@ export interface PairingSuccessSceneProps {
   /** `'button_morph'` for the confirming user, or `'center_check'` / `'center_check_synced'` for the realtime partner. */
   burstMode: 'button_morph' | 'center_check' | 'center_check_synced'
   burstAnchor: LiquidChromeAnchor
-  /** Renders an inline silk backdrop at this z-index so opaque pages (like PairedDashboard) never bleed through. */
+  /** Renders an inline silk backdrop at this z-index (prefer `elevateBackdrop` when mounted inside LiquidSilkBackdropHost). */
   standaloneBackdrop?: boolean
+  /** Elevates the single persistent root WebGL silk backdrop above app chrome (z-[45]) without creating a second WebGL context. */
+  elevateBackdrop?: boolean
   /** Skips the WebGL burst & hero hold (useful for tests or reduced motion). */
   skipBurst?: boolean
   onContinue: () => void
@@ -36,6 +38,7 @@ export const PairingSuccessScene = memo(function PairingSuccessScene({
   burstMode,
   burstAnchor,
   standaloneBackdrop = false,
+  elevateBackdrop = false,
   skipBurst = false,
   onContinue,
 }: PairingSuccessSceneProps) {
@@ -72,7 +75,11 @@ export const PairingSuccessScene = memo(function PairingSuccessScene({
       data-stage={effectiveStage}
       className="fixed inset-0 z-50 min-h-[100dvh] w-full flex flex-col justify-between overflow-x-hidden bg-transparent text-[#1F0F1E] select-none pt-safe pb-safe"
     >
-      <LiquidSilkBackground pulseActive={true} standalone={standaloneBackdrop} />
+      <LiquidSilkBackground
+        pulseActive={true}
+        standalone={standaloneBackdrop}
+        elevated={elevateBackdrop}
+      />
 
       {/* 3D sculpted liquid-chrome checkmark burst (button_morph or center_check) */}
       {burstMounted && !shouldReduceMotion && (
@@ -90,19 +97,13 @@ export const PairingSuccessScene = memo(function PairingSuccessScene({
         {effectiveStage === 'hero' && (
           <motion.div
             key="pairing-success-hero"
-            initial={
-              shouldReduceMotion ? false : { opacity: 0, scale: 0.9, filter: 'blur(10px)' }
-            }
-            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-            exit={
-              shouldReduceMotion
-                ? { opacity: 0 }
-                : { opacity: 0, y: -14, scale: 0.96, filter: 'blur(6px)' }
-            }
+            initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -14, scale: 0.97 }}
             transition={
-              shouldReduceMotion ? { duration: 0 } : { duration: 0.44, ease: EASE_SILK }
+              shouldReduceMotion ? { duration: 0 } : { duration: 0.42, ease: EASE_SILK }
             }
-            className="fixed inset-0 z-20 flex flex-col items-center justify-center px-6 text-center pointer-events-none"
+            className="fixed inset-0 z-20 flex flex-col items-center justify-center px-6 text-center pointer-events-none will-change-transform"
           >
             <div
               style={{

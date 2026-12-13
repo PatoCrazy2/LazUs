@@ -1,4 +1,16 @@
-import { UPLOAD_URL_TTL_SECONDS, VIEW_URL_TTL_SECONDS } from '../../../shared'
+import {
+  MAX_COLLAGE_SIZE_BYTES,
+  MAX_PHOTO_SIZE_BYTES,
+  MAX_VOICE_SIZE_BYTES,
+  UPLOAD_URL_TTL_SECONDS,
+  VIEW_URL_TTL_SECONDS,
+} from '../../../shared'
+
+export const MAX_UPLOAD_SIZE_BYTES = Math.max(
+  MAX_PHOTO_SIZE_BYTES,
+  MAX_VOICE_SIZE_BYTES,
+  MAX_COLLAGE_SIZE_BYTES
+)
 
 export interface SignedUrlResult {
   url: string
@@ -14,6 +26,7 @@ export interface MediaStorageSigner {
   createUploadUrl(params: {
     key: string
     contentType: string
+    contentLength?: number
     expiresInSeconds?: number
     now?: Date
   }): Promise<SignedUrlResult>
@@ -116,6 +129,18 @@ function assertViewTtl(seconds: number): void {
   }
 }
 
+function assertValidContentLength(contentLength: number): void {
+  if (
+    !Number.isInteger(contentLength) ||
+    contentLength < 1 ||
+    contentLength > MAX_UPLOAD_SIZE_BYTES
+  ) {
+    throw new RangeError(
+      `El tamaño de subida debe estar entre 1 y ${MAX_UPLOAD_SIZE_BYTES} bytes`
+    )
+  }
+}
+
 /**
  * Firmador AWS Signature V4 puro usando Web Crypto API para Cloudflare R2.
  * Cero dependencias externas, compatible con Cloudflare Workers ($0 tier).
@@ -131,26 +156,37 @@ export class R2SigV4Signer implements MediaStorageSigner {
   async createUploadUrl(params: {
     key: string
     contentType: string
+    contentLength?: number
     expiresInSeconds?: number
     now?: Date
   }): Promise<SignedUrlResult> {
     assertValidKey(params.key)
     const expiresIn = params.expiresInSeconds ?? UPLOAD_URL_TTL_SECONDS
     assertUploadTtl(expiresIn)
+    if (params.contentLength !== undefined) {
+      assertValidContentLength(params.contentLength)
+    }
 
     const now = params.now ?? new Date()
     const normalizedContentType = params.contentType.split(';')[0]?.trim().toLowerCase() || params.contentType
+    const signedHeaders: Record<string, string> = {
+      'content-type': normalizedContentType,
+      host: this.host,
+    }
+    if (params.contentLength !== undefined) {
+      signedHeaders['content-length'] = String(params.contentLength)
+    }
+
     const url = await this.signPresignedUrl({
       method: 'PUT',
       key: params.key,
       expiresIn,
       now,
-      signedHeaders: {
-        'content-type': normalizedContentType,
-        host: this.host,
-      },
+      signedHeaders,
     })
 
+    // Nota Fetch API: no devolvemos Content-Length en `headers` (forbidden header en navegadores);
+    // el browser lo calcula automáticamente de blob.size y R2 lo verifica contra la firma SigV4.
     return {
       url,
       method: 'PUT',
@@ -301,9 +337,12 @@ export const localDevMediaStore = {
 
 async function signLocalDevToken(
   secret: string,
-  payload: { op: 'put' | 'get'; key: string; exp: number; ct?: string }
+  payload: { op: 'put' | 'get'; key: string; exp: number; ct?: string; cl?: number }
 ): Promise<string> {
-  const canonical = `${payload.op}|${payload.key}|${payload.exp}|${payload.ct ?? ''}`
+  const canonical =
+    payload.cl !== undefined
+      ? `${payload.op}|${payload.key}|${payload.exp}|${payload.ct ?? ''}|${payload.cl}`
+      : `${payload.op}|${payload.key}|${payload.exp}|${payload.ct ?? ''}`
   const sigBytes = await hmacSha256(secret, canonical)
   return toHex(sigBytes)
 }
@@ -314,6 +353,7 @@ export async function verifyLocalDevSignature(params: {
   key: string
   exp: number
   ct?: string
+  cl?: number
   sig: string
   now?: Date
 }): Promise<boolean> {
@@ -321,11 +361,18 @@ export async function verifyLocalDevSignature(params: {
   if (!Number.isFinite(params.exp) || params.exp < nowSec) {
     return false
   }
+  if (
+    params.cl !== undefined &&
+    (!Number.isInteger(params.cl) || params.cl < 1 || params.cl > MAX_UPLOAD_SIZE_BYTES)
+  ) {
+    return false
+  }
   const expected = await signLocalDevToken(params.secret, {
     op: params.op,
     key: params.key,
     exp: params.exp,
     ct: params.ct,
+    cl: params.cl,
   })
   if (expected.length !== params.sig.length) return false
   let diff = 0
@@ -349,12 +396,16 @@ export class LocalDevMediaSigner implements MediaStorageSigner {
   async createUploadUrl(params: {
     key: string
     contentType: string
+    contentLength?: number
     expiresInSeconds?: number
     now?: Date
   }): Promise<SignedUrlResult> {
     assertValidKey(params.key)
     const expiresIn = params.expiresInSeconds ?? UPLOAD_URL_TTL_SECONDS
     assertUploadTtl(expiresIn)
+    if (params.contentLength !== undefined) {
+      assertValidContentLength(params.contentLength)
+    }
 
     const now = params.now ?? new Date()
     const exp = Math.floor(now.getTime() / 1000) + expiresIn
@@ -364,6 +415,7 @@ export class LocalDevMediaSigner implements MediaStorageSigner {
       key: params.key,
       exp,
       ct: normalizedContentType,
+      cl: params.contentLength,
     })
 
     const url = new URL(`${this.baseUrl}/api/media/dev-object`)
@@ -371,6 +423,9 @@ export class LocalDevMediaSigner implements MediaStorageSigner {
     url.searchParams.set('op', 'put')
     url.searchParams.set('exp', String(exp))
     url.searchParams.set('ct', normalizedContentType)
+    if (params.contentLength !== undefined) {
+      url.searchParams.set('cl', String(params.contentLength))
+    }
     url.searchParams.set('sig', sig)
 
     return {

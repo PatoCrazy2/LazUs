@@ -84,6 +84,7 @@ export function PairingRitualScreen({
   )
   const [burstMounted, setBurstMounted] = useState(false)
   const [isBubbleDocked, setIsBubbleDocked] = useState(skipIntro)
+  const [visorUnmounted, setVisorUnmounted] = useState(skipIntro)
 
   const boxRectRef = useRef<VisorBoxRect | null>(
     typeof window !== 'undefined'
@@ -256,6 +257,19 @@ export function PairingRitualScreen({
   }
 
   const showFullscreenSilk = effectiveStage === 'ready' || isCelebrated
+
+  // Desmontar el contexto WebGL de ViscousGlitterCrown tras su fade-out (o al instante al celebrar)
+  // para no mantener un contexto WebGL fullscreen invisible corriendo a 60 fps.
+  useEffect(() => {
+    if (!showFullscreenSilk || visorUnmounted || typeof window === 'undefined') return
+    const timer = window.setTimeout(() => {
+      setVisorUnmounted(true)
+    }, isCelebrated ? 0 : 520)
+    return () => window.clearTimeout(timer)
+  }, [showFullscreenSilk, visorUnmounted, isCelebrated])
+
+  const shouldRenderVisor = !skipIntro && !shouldReduceMotion && !visorUnmounted && !isCelebrated
+
   const resolvedError =
     errorMessage || (pairError instanceof Error ? pairError.message : null)
 
@@ -281,8 +295,8 @@ export function PairingRitualScreen({
         }`}
       />
 
-      {/* Expanding NFC crystal visor (same GPU uniforms as Paso 1 AutoClaimSuccess) */}
-      {!skipIntro && !shouldReduceMotion && (
+      {/* Expanding NFC crystal visor (unmounted once faded out or celebrating to free GPU/WebGL) */}
+      {shouldRenderVisor && (
         <div
           data-testid="pairing-ritual-expanding-visor"
           className={`fixed inset-0 z-10 pointer-events-none transition-opacity duration-500 ${
@@ -351,7 +365,11 @@ export function PairingRitualScreen({
             </header>
 
             <section className="flex-1 flex flex-col justify-center py-6">
-              <LiquidCrystalCard radius={34} className="my-auto px-6 py-8 text-center">
+              <LiquidCrystalCard
+                radius={34}
+                paused={isCelebrated}
+                className="my-auto px-6 py-8 text-center"
+              >
                 <div className="space-y-5">
                   <div
                     ref={bubbleSlotRef}

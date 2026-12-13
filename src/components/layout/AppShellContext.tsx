@@ -10,6 +10,7 @@ export interface AppShellContextValue {
   openPairingModal: () => void
   sendQuickAffection: (options?: { skipFloatingBurst?: boolean }) => void
   isSendingAffection: boolean
+  affectionCooldownSeconds?: number
   autoRevealLatched: boolean
   setBottomNavHidden: (hidden: boolean) => void
 }

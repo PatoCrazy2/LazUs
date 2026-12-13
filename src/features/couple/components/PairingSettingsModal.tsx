@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ArrowRight, Check, Clock, Copy, Loader2, Mail, Share2, X } from 'lucide-react'
+import { ArrowRight, Check, Clock, Copy, Link2, Loader2, Share2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { CrystalIconButton, LiquidCrystalCard } from '../../../components/ui'
@@ -27,7 +27,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
   const { createInviteCode, isCreatingInviteCode } = useCouple()
 
   const [generatedCode, setGeneratedCode] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copiedTarget, setCopiedTarget] = useState<'link' | 'code' | null>(null)
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
   const [inputCode, setInputCode] = useState('')
@@ -53,29 +53,44 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
     }
   }
 
-  const handleCopy = async () => {
-    if (!generatedCode) return
-    const shareUrl = `${window.location.origin}/link/${generatedCode}`
-    const shareText = `¡Únete a mi espacio íntimo en LazUs! Usa este código de invitación: ${generatedCode} o entra en: ${shareUrl}`
-    await navigator.clipboard.writeText(shareText)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+  const markCopied = (target: 'link' | 'code') => {
+    setCopiedTarget(target)
+    setTimeout(() => {
+      setCopiedTarget((current) => (current === target ? null : current))
+    }, 2000)
   }
 
-  const handleNativeShare = async () => {
-    if (!generatedCode || !canNativeShare) return
+  const handleCopyCode = async () => {
+    if (!generatedCode) return
+    await navigator.clipboard.writeText(generatedCode)
+    markCopied('code')
+  }
+
+  const handleCopyLink = async () => {
+    if (!generatedCode) return
     const shareUrl = `${window.location.origin}/link/${generatedCode}`
+    await navigator.clipboard.writeText(shareUrl)
+    markCopied('link')
+  }
+
+  const handleShareLink = async () => {
+    if (!generatedCode) return
+    const shareUrl = `${window.location.origin}/link/${generatedCode}`
+    if (!canNativeShare) {
+      await handleCopyLink()
+      return
+    }
     try {
       await navigator.share({
-        title: 'LazUs — Invitación a nuestro espacio',
-        text: `¡Únete a mi espacio íntimo en LazUs! Usa este código: ${generatedCode}`,
+        title: 'LazUs — Únete a nuestro espacio',
+        text: 'Toca este enlace para vincularte conmigo en LazUs:',
         url: shareUrl,
       })
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         return
       }
-      await handleCopy()
+      await handleCopyLink()
     }
   }
 
@@ -146,64 +161,70 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
 
                   {generatedCode ? (
                     <div className="rounded-[22px] bg-white/32 backdrop-blur-md border border-white/75 p-4 text-center space-y-3 shadow-[inset_0_1px_2px_rgba(255,255,255,0.8)]">
-                      <p className="text-[24px] font-mono font-bold tracking-[0.08em] text-[#1D0E1B]">
-                        {generatedCode}
-                      </p>
+                      {/* Acción principal: Enlace directo para unirse */}
+                      <button
+                        type="button"
+                        onClick={() => void handleShareLink()}
+                        className="relative w-full h-[48px] rounded-full overflow-hidden text-white text-[14.5px] font-semibold tracking-tight flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-transform drop-shadow-[0_10px_22px_rgba(24,24,27,0.22)]"
+                      >
+                        <img
+                          src={lazusChromeButton}
+                          alt=""
+                          aria-hidden="true"
+                          decoding="async"
+                          className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                        />
+                        <span className="relative z-10 flex items-center gap-2">
+                          {copiedTarget === 'link' ? (
+                            <>
+                              <Check className="w-4 h-4 text-emerald-300" strokeWidth={2.4} />
+                              <span>¡Enlace copiado!</span>
+                            </>
+                          ) : canNativeShare ? (
+                            <>
+                              <Share2 className="w-4 h-4 text-white" strokeWidth={2.1} />
+                              <span>Compartir enlace para unirse</span>
+                            </>
+                          ) : (
+                            <>
+                              <Link2 className="w-4 h-4 text-white" strokeWidth={2.1} />
+                              <span>Copiar enlace para unirse</span>
+                            </>
+                          )}
+                        </span>
+                      </button>
 
-                      <div className="flex items-center justify-center gap-1.5 text-[12px] font-medium text-[#4E2340]/85">
-                        <Clock className="w-3.5 h-3.5 text-[#D81B7A]" />
-                        <span>Válido 24 h</span>
-                      </div>
-
-                      {canNativeShare ? (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleNativeShare()}
-                            className="liquid-crystal-pill flex-1 h-[44px] rounded-full text-[13.5px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Share2 className="w-3.5 h-3.5 text-[#4B2340]" strokeWidth={2.1} />
-                            <span>Compartir invitación</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy()}
-                            aria-label="Copiar invitación"
-                            className="liquid-crystal-pill h-[44px] px-3.5 rounded-full text-[13px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                          >
-                            {copied ? (
-                              <>
-                                <Check className="w-4 h-4 text-emerald-700" strokeWidth={2.3} />
-                                <span className="text-emerald-800">¡Copiado!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5 text-[#4B2340]" strokeWidth={2.1} />
-                                <span>Copiar</span>
-                              </>
-                            )}
-                          </button>
+                      {/* Respaldo compacto: solo el código LZ-XXXXXX */}
+                      <div className="pt-1 flex items-center justify-between gap-2 rounded-2xl bg-white/40 border border-white/75 px-3.5 py-2.5">
+                        <div className="text-left min-w-0">
+                          <p className="text-[18px] font-mono font-bold tracking-[0.08em] text-[#1D0E1B] leading-tight">
+                            {generatedCode}
+                          </p>
+                          <div className="flex items-center gap-1 text-[11px] font-medium text-[#4E2340]/80 mt-0.5">
+                            <Clock className="w-3 h-3 text-[#D81B7A]" />
+                            <span>Válido 24 h</span>
+                          </div>
                         </div>
-                      ) : (
+
                         <button
                           type="button"
-                          onClick={() => void handleCopy()}
-                          className="liquid-crystal-pill w-full h-[44px] rounded-full text-[13.5px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer"
+                          onClick={() => void handleCopyCode()}
+                          aria-label="Copiar código"
+                          className="liquid-crystal-pill h-[36px] px-3 rounded-full text-[12.5px] font-semibold text-[#1D0E1B] flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                         >
-                          {copied ? (
+                          {copiedTarget === 'code' ? (
                             <>
-                              <Check className="w-4 h-4 text-emerald-700" strokeWidth={2.3} />
-                              <span className="text-emerald-800">¡Copiado!</span>
+                              <Check className="w-3.5 h-3.5 text-emerald-700" strokeWidth={2.3} />
+                              <span className="text-emerald-800">¡Código copiado!</span>
                             </>
                           ) : (
                             <>
                               <Copy className="w-3.5 h-3.5 text-[#4B2340]" strokeWidth={2.1} />
-                              <span>Copiar invitación</span>
+                              <span>Copiar código</span>
                             </>
                           )}
                         </button>
-                      )}
+                      </div>
                     </div>
                   ) : (
                     <button
@@ -227,8 +248,8 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                           </>
                         ) : (
                           <>
-                            <Mail className="w-4 h-4 text-white" strokeWidth={2.1} />
-                            <span>Generar código</span>
+                            <Link2 className="w-4 h-4 text-white" strokeWidth={2.1} />
+                            <span>Crear enlace o código</span>
                           </>
                         )}
                       </span>
@@ -248,7 +269,7 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                 {/* Sección 2: Canjear Código */}
                 <div className="space-y-2.5">
                   <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5C294A]">
-                    ¿Tienes un código?
+                    ¿Te pasaron un código?
                   </p>
 
                   <form onSubmit={handleRedeemCode} className="space-y-2.5">

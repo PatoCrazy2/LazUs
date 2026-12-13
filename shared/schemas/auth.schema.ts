@@ -24,6 +24,7 @@ export const RegisterInputSchema = z
       .min(2, 'El nombre debe tener al menos 2 caracteres')
       .max(120, 'El nombre no puede exceder 120 caracteres'),
     password: passwordValidation,
+    turnstileToken: z.string().trim().min(1).max(2048).optional(),
   })
   .strict()
 
@@ -83,6 +84,7 @@ export const ForgotPasswordInputSchema = z
       .toLowerCase()
       .email('El correo electrónico no es válido')
       .max(255, 'El correo no puede exceder 255 caracteres'),
+    turnstileToken: z.string().trim().min(1).max(2048).optional(),
   })
   .strict()
 

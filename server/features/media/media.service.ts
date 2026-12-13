@@ -1,6 +1,8 @@
 import {
+  ALLOWED_COLLAGE_MIME_TYPES,
   ALLOWED_PHOTO_MIME_TYPES,
   MAX_BATCH_VIEW_URLS,
+  MAX_COLLAGE_SIZE_BYTES,
   MAX_DAILY_MURAL_PHOTOS_PER_COUPLE,
   MAX_PHOTO_SIZE_BYTES,
   UPLOAD_URL_TTL_SECONDS,
@@ -27,10 +29,16 @@ import {
 } from '../../../shared'
 import type { DbClient } from '../../db'
 import type { monthlyCollages, weeklyCollages } from '../../db/schema'
+import { consumeRateLimit } from '../../lib/rate-limit'
 import { computeLogicalDateParts } from '../activities/activities.service'
 import type { MuralPushNotifier } from '../notifications/notifications.service'
 import type { CoupleEventPublisher } from '../realtime/realtime.publisher'
-import { MediaForbiddenError, MediaNotFoundError, MediaValidationError } from './media.errors'
+import {
+  MediaForbiddenError,
+  MediaNotFoundError,
+  MediaRateLimitError,
+  MediaValidationError,
+} from './media.errors'
 import { MediaRepository, type RevealedWeekActivityRow } from './media.repository'
 import {
   createMediaObjectInspector,
@@ -54,6 +62,9 @@ interface StoredHighlightEntry {
 }
 
 export const MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE = 2
+export const UPLOAD_URL_RATE_LIMIT_MAX_ATTEMPTS = 40
+export const UPLOAD_URL_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+export const UPLOAD_URL_RATE_LIMIT_LOCKOUT_SECONDS = 15 * 60
 
 export function isMonthlyCollageUnlocked(photosCount: number): boolean {
   return photosCount >= MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE
@@ -183,7 +194,7 @@ export class MediaService {
   private readonly maxDailyMuralPhotos: number
 
   constructor(
-    db: DbClient,
+    private readonly db: DbClient,
     private readonly signer: MediaStorageSigner,
     private readonly nowProvider: () => Date = () => new Date(),
     private readonly publisher?: CoupleEventPublisher,
@@ -200,6 +211,33 @@ export class MediaService {
       Number.isInteger(maxDailyMuralPhotos) && maxDailyMuralPhotos > 0
         ? maxDailyMuralPhotos
         : MAX_DAILY_MURAL_PHOTOS_PER_COUPLE
+  }
+
+  private async verifyStoredMediaObject(params: {
+    mediaKey: string
+    maxSizeBytes: number
+    allowedMimeTypes: readonly string[]
+    missingMessage: string
+  }): Promise<void> {
+    const storedHead = await this.objectInspector.head(params.mediaKey)
+    if (!storedHead) {
+      throw new MediaNotFoundError(params.missingMessage)
+    }
+    if (
+      !Number.isFinite(storedHead.size) ||
+      storedHead.size <= 0 ||
+      storedHead.size > params.maxSizeBytes
+    ) {
+      throw new MediaValidationError(
+        `El tamaño del archivo en almacenamiento es inválido o supera el máximo (${Math.round(params.maxSizeBytes / (1024 * 1024))} MB)`
+      )
+    }
+    const baseContentType = storedHead.contentType?.split(';')[0]?.trim().toLowerCase() ?? ''
+    if (!params.allowedMimeTypes.includes(baseContentType)) {
+      throw new MediaValidationError(
+        `Tipo MIME inválido en almacenamiento (${baseContentType || 'desconocido'}). Permitidos: ${params.allowedMimeTypes.join(', ')}`
+      )
+    }
   }
 
   private async requireCoupleContext(userId: string) {
@@ -227,14 +265,31 @@ export class MediaService {
     input: RequestUploadUrlInput
   ): Promise<RequestUploadUrlResponse> {
     const coupleCtx = await this.requireCoupleContext(userId)
+    const now = this.nowProvider()
+
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `media:upload:${coupleCtx.coupleId}`,
+      maxAttempts: UPLOAD_URL_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: UPLOAD_URL_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: UPLOAD_URL_RATE_LIMIT_LOCKOUT_SECONDS,
+      now,
+    })
+    if (!rateLimit.allowed) {
+      throw new MediaRateLimitError(
+        'Alcanzaron el límite temporal de subidas multimedia. Intenta de nuevo en unos minutos.',
+        rateLimit.retryAfterSeconds
+      )
+    }
+
     const ext = getExtensionForMimeType(input.content_type)
     const mediaKey = `couples/${coupleCtx.coupleId}/${input.kind}/${crypto.randomUUID()}.${ext}`
 
     const signed = await this.signer.createUploadUrl({
       key: mediaKey,
       contentType: input.content_type,
+      contentLength: input.size_bytes,
       expiresInSeconds: UPLOAD_URL_TTL_SECONDS,
-      now: this.nowProvider(),
+      now,
     })
 
     return {
@@ -505,6 +560,15 @@ export class MediaService {
       throw new MediaForbiddenError('No tienes permiso para actualizar este collage')
     }
 
+    // Validación servidor HEAD en R2 antes de sellar el collage en BD
+    await this.verifyStoredMediaObject({
+      mediaKey: input.media_key,
+      maxSizeBytes: MAX_COLLAGE_SIZE_BYTES,
+      allowedMimeTypes: ALLOWED_COLLAGE_MIME_TYPES,
+      missingMessage:
+        'El archivo del collage no existe en el almacenamiento. Sube el collage antes de guardarlo.',
+    })
+
     const updated = await this.repo.markCollageRendered({
       collageId: existing.id,
       coupleId: coupleCtx.coupleId,
@@ -540,27 +604,13 @@ export class MediaService {
     }
 
     // Validación servidor (4A.4): comprobar existencia, tamaño y Content-Type real en R2 vía HEAD antes de insertar
-    const storedHead = await this.objectInspector.head(input.media_key)
-    if (!storedHead) {
-      throw new MediaNotFoundError(
-        'El archivo no existe en el almacenamiento. Sube la foto antes de registrarla en el mural.'
-      )
-    }
-    if (
-      !Number.isFinite(storedHead.size) ||
-      storedHead.size <= 0 ||
-      storedHead.size > MAX_PHOTO_SIZE_BYTES
-    ) {
-      throw new MediaValidationError(
-        `El tamaño del archivo en almacenamiento es inválido o supera el máximo (${Math.round(MAX_PHOTO_SIZE_BYTES / (1024 * 1024))} MB)`
-      )
-    }
-    const baseContentType = storedHead.contentType?.split(';')[0]?.trim().toLowerCase() ?? ''
-    if (!(ALLOWED_PHOTO_MIME_TYPES as readonly string[]).includes(baseContentType)) {
-      throw new MediaValidationError(
-        `Tipo MIME inválido en almacenamiento (${baseContentType || 'desconocido'}). Permitidos: ${ALLOWED_PHOTO_MIME_TYPES.join(', ')}`
-      )
-    }
+    await this.verifyStoredMediaObject({
+      mediaKey: input.media_key,
+      maxSizeBytes: MAX_PHOTO_SIZE_BYTES,
+      allowedMimeTypes: ALLOWED_PHOTO_MIME_TYPES,
+      missingMessage:
+        'El archivo no existe en el almacenamiento. Sube la foto antes de registrarla en el mural.',
+    })
 
     const now = this.nowProvider()
     const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
@@ -805,6 +855,15 @@ export class MediaService {
         `Necesitan al menos ${MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE} fotos en el mural del mes para exportar el collage`
       )
     }
+
+    // Validación servidor HEAD en R2 antes de sellar el collage mensual en BD
+    await this.verifyStoredMediaObject({
+      mediaKey: input.media_key,
+      maxSizeBytes: MAX_COLLAGE_SIZE_BYTES,
+      allowedMimeTypes: ALLOWED_COLLAGE_MIME_TYPES,
+      missingMessage:
+        'El archivo del collage mensual no existe en el almacenamiento. Sube el collage antes de guardarlo.',
+    })
 
     const updated = await this.repo.markMonthlyCollageRendered({
       collageId: existing.id,

@@ -36,13 +36,88 @@ export type Bindings = {
   VAPID_PUBLIC_KEY?: string
   VAPID_PRIVATE_KEY?: string
   VAPID_SUBJECT?: string
+  TURNSTILE_SECRET_KEY?: string
 }
 
 type AppVariables = {
   db: DbClient
+  registerBackgroundTask?: (task: Promise<unknown>) => void
 }
 
 const app = new Hono<{ Bindings: Bindings; Variables: AppVariables }>()
+
+function isProductionEnv(env?: Pick<Bindings, 'ENVIRONMENT'>): boolean {
+  const value = (
+    env?.ENVIRONMENT ||
+    process.env.ENVIRONMENT ||
+    process.env.NODE_ENV ||
+    'development'
+  )
+    .toLowerCase()
+    .trim()
+  return value === 'production'
+}
+
+function parseOrigin(raw?: string): string | null {
+  if (!raw) return null
+  try {
+    return new URL(raw).origin
+  } catch {
+    return null
+  }
+}
+
+function isLocalDevOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
+  } catch {
+    return false
+  }
+}
+
+function resolveAllowedCorsOrigin(
+  requestOrigin: string,
+  env?: Pick<Bindings, 'ENVIRONMENT' | 'APP_BASE_URL'>
+): string | null {
+  if (!requestOrigin) return null
+
+  const configuredOrigin = parseOrigin(env?.APP_BASE_URL || process.env.APP_BASE_URL)
+  if (configuredOrigin && requestOrigin === configuredOrigin) {
+    return requestOrigin
+  }
+
+  if (isProductionEnv(env)) {
+    return null
+  }
+
+  if (isLocalDevOrigin(requestOrigin)) {
+    return requestOrigin
+  }
+
+  return null
+}
+
+// Middleware global de cabeceras HTTP de seguridad (respeta WebSockets 101 y assets)
+app.use('*', async (c, next) => {
+  await next()
+  if (c.res.status === 101) {
+    return
+  }
+  const setIfMissing = (name: string, value: string) => {
+    if (!c.res.headers.has(name)) {
+      c.header(name, value)
+    }
+  }
+  setIfMissing('X-Content-Type-Options', 'nosniff')
+  setIfMissing('X-Frame-Options', 'DENY')
+  setIfMissing('Referrer-Policy', 'strict-origin-when-cross-origin')
+  setIfMissing('Permissions-Policy', 'geolocation=(), payment=(), usb=()')
+  if (isProductionEnv(c.env)) {
+    setIfMissing('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
+})
 
 // Middleware de logs técnico sin PII (nunca registra query strings, tokens, captions ni media_key)
 app.use('*', async (c, next) => {
@@ -57,30 +132,41 @@ app.use('/api/*', async (c, next) => {
     c.env?.DATABASE_URL ||
     process.env.DATABASE_URL
   const { db, close } = createRequestDb(dbUrl)
+  const backgroundTasks: Promise<unknown>[] = []
   c.set('db', db)
+  c.set('registerBackgroundTask', (task: Promise<unknown>) => {
+    backgroundTasks.push(task)
+  })
   try {
     await next()
   } finally {
+    const closeAfterBackground = async () => {
+      if (backgroundTasks.length > 0) {
+        await Promise.allSettled(backgroundTasks)
+      }
+      await close()
+    }
+
     let scheduledInCtx = false
     try {
       const executionCtx = c.executionCtx
       if (executionCtx?.waitUntil) {
-        executionCtx.waitUntil(close())
+        executionCtx.waitUntil(closeAfterBackground())
         scheduledInCtx = true
       }
     } catch {
       // En entornos sin ExecutionContext (ej. Vitest app.request) se cierra inline
     }
     if (!scheduledInCtx) {
-      await close()
+      await closeAfterBackground()
     }
   }
 })
 app.use(
   '/api/*',
   cors({
-    origin: (origin) => origin || '*',
-    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    origin: (origin, c) => resolveAllowedCorsOrigin(origin, c.env),
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
   })
@@ -93,14 +179,26 @@ app.use('/api/*', async (c, next) => {
   }
 })
 app.onError((err, c) => {
-  console.error('[Hono Error]', err)
+  const isProd = isProductionEnv(c.env)
+  const pgCode = (err as { cause?: { code?: string }; code?: string }).cause?.code ??
+    (err as { code?: string }).code
+  console.error('[Hono Error]', {
+    name: err.name,
+    path: c.req.path,
+    method: c.req.method,
+    code: pgCode,
+    ...(isProd ? {} : { message: err.message }),
+  })
+  if (isProd) {
+    return c.json({ error: 'Error interno del servidor' }, 500)
+  }
   const cause = (err as any).cause
   return c.json(
     {
       error: err.message,
       name: err.name,
       cause: cause ? (cause.message || String(cause)) : undefined,
-      stack: process.env.NODE_ENV !== 'production' ? err.stack : undefined,
+      stack: err.stack,
     },
     500
   )
@@ -124,6 +222,20 @@ app.get('/api/health', async (c) => {
       environment: c.env?.ENVIRONMENT || 'development',
     })
   } catch (error) {
+    console.error('[Health Error]', {
+      name: error instanceof Error ? error.name : 'UnknownError',
+      message: error instanceof Error ? error.message : String(error),
+    })
+    if (isProductionEnv(c.env)) {
+      return c.json(
+        {
+          status: 'error',
+          database: 'disconnected',
+          timestamp: new Date().toISOString(),
+        },
+        500
+      )
+    }
     return c.json(
       {
         status: 'error',

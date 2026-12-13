@@ -61,6 +61,7 @@ Sigue [`docs/r2-production-setup.md`](./r2-production-setup.md):
 | `GOOGLE_CLIENT_SECRET` | OAuth 2.0 Google |
 | `RESEND_API_KEY` | Envío de correos de verificación / recuperación |
 | `RESEND_FROM_EMAIL` | Remitente verificado (ej. `LazUs <hola@tu-dominio.com>`) |
+| `TURNSTILE_SECRET_KEY` | *(Recomendado)* Clave secreta de Cloudflare Turnstile (fail-closed en `/api/auth/register` y `/api/auth/forgot-password` cuando está configurada) |
 
 Comandos:
 ```powershell
@@ -75,7 +76,12 @@ pnpm exec wrangler secret put GOOGLE_CLIENT_ID
 pnpm exec wrangler secret put GOOGLE_CLIENT_SECRET
 pnpm exec wrangler secret put RESEND_API_KEY
 pnpm exec wrangler secret put RESEND_FROM_EMAIL
+pnpm exec wrangler secret put TURNSTILE_SECRET_KEY
 ```
+
+### Variables de build del frontend (Cloudflare Workers Builds / CI)
+
+- `VITE_TURNSTILE_SITE_KEY`: Site Key público de Cloudflare Turnstile (modo Managed / `interaction-only`). Se inyecta en tiempo de build de Vite (`pnpm run build`). Si no está definida (p. ej. en desarrollo local), el widget no se renderiza.
 
 ### Variables no secretas (`wrangler.jsonc` → `vars` para producción)
 

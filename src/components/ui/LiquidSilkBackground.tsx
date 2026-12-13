@@ -24,6 +24,8 @@ export interface LiquidSilkBackgroundProps {
   pulseActive?: boolean
   /** Renders its own WebGL silk layer inside the current stacking context (e.g. z-50 fullscreen overlay over opaque pages). */
   standalone?: boolean
+  /** Temporarily elevates the single root WebGL backdrop above app chrome (z-[45]) without spawning a duplicate WebGL context. */
+  elevated?: boolean
 }
 
 const OBSIDIAN_SILK_PALETTE: SilkThemePalette = {
@@ -126,6 +128,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
   isMounted: false,
   pulseActive: false,
+  elevated: false,
   obsidianActive: false,
   obsidianOrigin: null,
   obsidianInstant: false,
@@ -137,7 +140,7 @@ const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
  * for `pulseActive` so toggling pulse intensity never tears down the WebGL context.
  */
 const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkCanvasLayer({ pulseActive = false, standalone = false }) {
+  function LiquidSilkCanvasLayer({ pulseActive = false, standalone = false, elevated = false }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
     const pulseRef = useRef(pulseActive)
     const [isWebGLReady, setIsWebGLReady] = useState(false)
@@ -327,25 +330,50 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
       }
     }, [])
 
+    const edgeFadeStyle = {
+      '--silk-edge-fade-color': activePalette.themeColor,
+    } as React.CSSProperties
+    const layerZClass = !standalone && elevated ? 'z-[45]' : 'z-0'
+
     return (
-      <div
-        aria-hidden="true"
-        data-testid="liquid-silk-backdrop"
-        style={{
-          background: activePalette.fallbackBackground,
-        }}
-        className={`${
-          standalone ? 'absolute inset-0' : 'fixed inset-x-0 top-0 h-[100lvh] min-h-[100dvh]'
-        } pointer-events-none select-none z-0 overflow-hidden transition-[background] duration-500`}
-      >
-        {/* Real-time 100% procedural GPU liquid silk wave shader */}
-        <canvas
-          ref={canvasRef}
-          className={`absolute inset-0 w-full h-full block transition-opacity duration-300 ${
-            isWebGLReady ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-      </div>
+      <>
+        <div
+          aria-hidden="true"
+          data-testid="liquid-silk-backdrop"
+          style={{
+            background: activePalette.fallbackBackground,
+          }}
+          className={`${
+            standalone ? 'absolute inset-0' : 'fixed inset-x-0 top-0 h-[100lvh] min-h-[100dvh]'
+          } pointer-events-none select-none ${layerZClass} overflow-hidden transition-[background] duration-500`}
+        >
+          {/* Real-time 100% procedural GPU liquid silk wave shader */}
+          <canvas
+            ref={canvasRef}
+            className={`absolute inset-0 w-full h-full block transition-opacity duration-300 ${
+              isWebGLReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </div>
+
+        {/* Fundido suave solo en navegador (oculto en PWA standalone) alineado al viewport visible de Safari iOS */}
+        {!standalone && (
+          <>
+            <div
+              aria-hidden="true"
+              data-testid="liquid-silk-edge-fade-top"
+              style={edgeFadeStyle}
+              className={`silk-browser-edge-fade-top fixed inset-x-0 top-0 h-12 pointer-events-none select-none ${layerZClass} transition-[background] duration-500`}
+            />
+            <div
+              aria-hidden="true"
+              data-testid="liquid-silk-edge-fade-bottom"
+              style={edgeFadeStyle}
+              className={`silk-browser-edge-fade-bottom fixed inset-x-0 bottom-0 h-12 pointer-events-none select-none ${layerZClass} transition-[background] duration-500`}
+            />
+          </>
+        )}
+      </>
     )
   }
 )
@@ -357,7 +385,7 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
  */
 export const LiquidSilkBackdropHost: React.FC<LiquidSilkBackdropHostProps> = memo(
   function LiquidSilkBackdropHost({ children }) {
-    const { isMounted, pulseActive } = useSyncExternalStore(
+    const { isMounted, pulseActive, elevated } = useSyncExternalStore(
       liquidSilkBackdropStore.subscribe,
       liquidSilkBackdropStore.getSnapshot,
       () => SERVER_SNAPSHOT
@@ -365,7 +393,7 @@ export const LiquidSilkBackdropHost: React.FC<LiquidSilkBackdropHostProps> = mem
 
     return (
       <LiquidSilkHostContext.Provider value={true}>
-        {isMounted && <LiquidSilkCanvasLayer pulseActive={pulseActive} />}
+        {isMounted && <LiquidSilkCanvasLayer pulseActive={pulseActive} elevated={elevated} />}
         {children}
       </LiquidSilkHostContext.Provider>
     )
@@ -378,13 +406,13 @@ export const LiquidSilkBackdropHost: React.FC<LiquidSilkBackdropHostProps> = mem
  * persistent root WebGL canvas so route transitions have zero wave jumps or flashes.
  */
 export const LiquidSilkBackground: React.FC<LiquidSilkBackgroundProps> = memo(
-  function LiquidSilkBackground({ pulseActive = false, standalone = false }) {
+  function LiquidSilkBackground({ pulseActive = false, standalone = false, elevated = false }) {
     const hasRootHost = useContext(LiquidSilkHostContext)
 
     useEffect(() => {
       if (!hasRootHost || standalone) return
-      return liquidSilkBackdropStore.acquire(pulseActive)
-    }, [hasRootHost, pulseActive, standalone])
+      return liquidSilkBackdropStore.acquire(pulseActive, elevated)
+    }, [hasRootHost, pulseActive, standalone, elevated])
 
     if (hasRootHost && !standalone) {
       return null

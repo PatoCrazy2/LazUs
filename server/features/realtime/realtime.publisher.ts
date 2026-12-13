@@ -84,10 +84,31 @@ export function createRealtimePublisher(namespace?: DurableObjectNamespace): Cou
 }
 
 export async function dispatchRealtimeTask(
-  context: { readonly executionCtx?: { waitUntil?: (promise: Promise<unknown>) => void } },
+  context: {
+    readonly executionCtx?: { waitUntil?: (promise: Promise<unknown>) => void }
+    get?: (key: any) => unknown
+  },
   task: Promise<unknown>
 ): Promise<void> {
-  const safeTask = task.catch(() => undefined)
+  const safeTask = task.catch((err) => {
+    // Log estrictamente técnico sin PII: nunca silenciar fallos en tareas de fondo
+    console.error('[BackgroundTask] Error en tarea asíncrona', {
+      error_name: err instanceof Error ? err.name : 'UnknownError',
+      error_message: err instanceof Error ? err.message : 'unknown',
+    })
+  })
+
+  try {
+    const registerBackgroundTask = context.get?.('registerBackgroundTask') as
+      | ((promise: Promise<unknown>) => void)
+      | undefined
+    if (typeof registerBackgroundTask === 'function') {
+      registerBackgroundTask(safeTask)
+    }
+  } catch {
+    // Contexto sintético sin almacenamiento de variables
+  }
+
   let scheduledInCtx = false
   try {
     const executionCtx = context.executionCtx
