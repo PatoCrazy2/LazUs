@@ -9,6 +9,8 @@ import { useAuth } from '../hooks/useAuth'
 import { useRetryAfterCountdown } from '../hooks/useRetryAfterCountdown'
 import { AUTH_MIN_SPLASH_MS, AuthSubmitMorph, type AuthSubmitPhase } from './AuthSubmitMorph'
 import { GoogleAuthButton } from './GoogleAuthButton'
+import { TurnstileField } from './TurnstileField'
+import { isTurnstileEnabled } from '../lib/turnstile'
 
 export function RegisterForm() {
   const { register, isRegistering, beginAuthTransition, finishAuthTransition } = useAuth()
@@ -29,6 +31,9 @@ export function RegisterForm() {
     password?: string
   }>({})
   const [serverError, setServerError] = useState<string | null>(null)
+  const turnstileEnabled = isTurnstileEnabled()
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [turnstileResetSeq, setTurnstileResetSeq] = useState(0)
   const isMountedRef = useRef(true)
 
   const { isRateLimited, formattedTime, startCountdown } = useRetryAfterCountdown()
@@ -62,7 +67,12 @@ export function RegisterForm() {
     setServerError(null)
     setFieldErrors({})
 
-    const validation = RegisterInputSchema.safeParse({ displayName, email, password })
+    const validation = RegisterInputSchema.safeParse({
+      displayName,
+      email,
+      password,
+      ...(turnstileToken ? { turnstileToken } : {}),
+    })
     if (!validation.success) {
       const issues = validation.error.flatten().fieldErrors
       setFieldErrors({
@@ -70,6 +80,11 @@ export function RegisterForm() {
         email: issues.email?.[0],
         password: issues.password?.[0],
       })
+      return
+    }
+
+    if (turnstileEnabled && !turnstileToken) {
+      setServerError('Completa la verificación de seguridad e intenta de nuevo.')
       return
     }
 
@@ -94,6 +109,10 @@ export function RegisterForm() {
       finishAuthTransition()
       if (isMountedRef.current) {
         setSubmitPhase('idle')
+        if (turnstileEnabled) {
+          setTurnstileToken(null)
+          setTurnstileResetSeq((seq) => seq + 1)
+        }
       }
       if (err instanceof AuthApiError) {
         if (err.status === 429 && err.retryAfter) {
@@ -330,6 +349,9 @@ export function RegisterForm() {
                 </div>
               </div>
             </motion.div>
+
+            {/* Invisible-by-default anti-bot verification (renders only if VITE_TURNSTILE_SITE_KEY is set) */}
+            <TurnstileField onToken={setTurnstileToken} resetSeq={turnstileResetSeq} />
 
             {/* Submit Button (Liquid Chrome 3D Capsule -> Rising Checkmark Bubble -> Burst) */}
             <div className="pt-1.5">

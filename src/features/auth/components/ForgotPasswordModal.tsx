@@ -5,6 +5,8 @@ import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { ForgotPasswordInputSchema } from '../../../../shared'
 import { AuthApiError, authApi } from '../api/auth.api'
 import { useRetryAfterCountdown } from '../hooks/useRetryAfterCountdown'
+import { TurnstileField } from './TurnstileField'
+import { isTurnstileEnabled } from '../lib/turnstile'
 
 export function ForgotPasswordModal() {
   const [email, setEmail] = useState('')
@@ -12,6 +14,9 @@ export function ForgotPasswordModal() {
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
+  const turnstileEnabled = isTurnstileEnabled()
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [turnstileResetSeq, setTurnstileResetSeq] = useState(0)
 
   const { isRateLimited, formattedTime, startCountdown } = useRetryAfterCountdown()
 
@@ -22,9 +27,17 @@ export function ForgotPasswordModal() {
     setFieldError(null)
     setServerError(null)
 
-    const validation = ForgotPasswordInputSchema.safeParse({ email })
+    const validation = ForgotPasswordInputSchema.safeParse({
+      email,
+      ...(turnstileToken ? { turnstileToken } : {}),
+    })
     if (!validation.success) {
       setFieldError(validation.error.flatten().fieldErrors.email?.[0] || 'Correo no válido')
+      return
+    }
+
+    if (turnstileEnabled && !turnstileToken) {
+      setServerError('Completa la verificación de seguridad e intenta de nuevo.')
       return
     }
 
@@ -34,6 +47,10 @@ export function ForgotPasswordModal() {
       // Canonical Zero-Leak policy: Always present positive feedback regardless of user existence
       setIsSubmitted(true)
     } catch (err: unknown) {
+      if (turnstileEnabled) {
+        setTurnstileToken(null)
+        setTurnstileResetSeq((seq) => seq + 1)
+      }
       if (err instanceof AuthApiError) {
         if (err.status === 429 && err.retryAfter) {
           startCountdown(err.retryAfter)
@@ -152,6 +169,9 @@ export function ForgotPasswordModal() {
                   <p className="text-rose-600 text-xs mt-1 pl-1 font-medium">{fieldError}</p>
                 )}
               </div>
+
+              {/* Invisible-by-default anti-bot verification (renders only if VITE_TURNSTILE_SITE_KEY is set) */}
+              <TurnstileField onToken={setTurnstileToken} resetSeq={turnstileResetSeq} />
 
               <div className="pt-1.5">
                 <button
