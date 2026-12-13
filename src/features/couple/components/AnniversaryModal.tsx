@@ -1,12 +1,11 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { CalendarHeart, Heart, Trash2, X } from 'lucide-react'
+import { Calendar, CalendarHeart, Heart, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   ChromeButton,
   CrystalIconButton,
   CrystalPillButton,
   CrystalTile,
-  GlassInput,
   LiquidCrystalCard,
 } from '../../../components/ui'
 import { useLockBodyScroll } from '../../../hooks/useLockBodyScroll'
@@ -33,6 +32,27 @@ function normalizeDateInput(value?: string | null): string {
   if (!value) return ''
   const match = value.match(/^(\d{4}-\d{2}-\d{2})/)
   return match ? match[1] : ''
+}
+
+function formatDisplayAnniversaryDate(isoDate: string): string | null {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(year, month - 1, day)
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null
+  }
+  return date.toLocaleDateString('es-MX', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
 }
 
 function computeDaysFromIso(isoDate: string): number | null {
@@ -91,6 +111,7 @@ function AnniversaryModalBody({
   }, [isSaving, onClose])
 
   const previewDays = dateValue ? computeDaysFromIso(dateValue) : null
+  const formattedDate = dateValue ? formatDisplayAnniversaryDate(dateValue) : null
   const displayPartner = partnerName || 'tu pareja'
 
   const handleSubmit = async (e: FormEvent) => {
@@ -192,17 +213,46 @@ function AnniversaryModalBody({
               >
                 Fecha de aniversario
               </label>
-              <GlassInput
-                id="anniversary-date-input"
-                type="date"
-                max={todayIso}
-                value={dateValue}
-                onChange={(e) => {
-                  setDateValue(e.target.value)
-                  setLocalError(null)
-                }}
-                disabled={isSaving}
-              />
+              <div
+                className={`glass-input relative h-12 w-full rounded-2xl px-3.5 flex items-center justify-between gap-2.5 transition-all focus-within:ring-2 focus-within:ring-[var(--brand-magenta)]/35 ${
+                  isSaving ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`text-sm font-ui-soft truncate ${
+                    formattedDate
+                      ? 'font-semibold text-[var(--brand-text)]'
+                      : 'font-medium text-[var(--brand-text-muted)]/65'
+                  }`}
+                >
+                  {formattedDate ?? 'Toca para elegir la fecha'}
+                </span>
+                <Calendar
+                  aria-hidden="true"
+                  className="w-4 h-4 shrink-0 text-[var(--brand-magenta)]/85 pointer-events-none"
+                />
+                <input
+                  id="anniversary-date-input"
+                  type="date"
+                  max={todayIso}
+                  value={dateValue}
+                  aria-label="Fecha de aniversario"
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.()
+                    } catch {
+                      // En Safari iOS el selector nativo se abre directamente con el toque
+                    }
+                  }}
+                  onChange={(e) => {
+                    setDateValue(e.target.value)
+                    setLocalError(null)
+                  }}
+                  disabled={isSaving}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+                />
+              </div>
             </div>
 
             {previewDays !== null && (
