@@ -465,7 +465,8 @@ describe('Hito 8 Fase 4 - Direct Step 2 Radar, Liquid Chrome Heart Ritual & Phas
     )
 
     expect(html).toContain('Código digital')
-    expect(html).toContain('Generar código')
+    expect(html).toContain('Crear enlace o código')
+    expect(html).toContain('¿Te pasaron un código?')
     expect(html).toContain('Unirme')
     expect(html).toContain('Nosotros → Ajustes')
   })
