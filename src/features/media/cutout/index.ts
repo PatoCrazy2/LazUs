@@ -1,4 +1,16 @@
 export {
+  createCutoutSessionBudget,
+  detectLowEndCutoutHardware,
+  isSlowCutoutDeviceDetected,
+  prioritizeMuralCutoutKeys,
+  resetSlowCutoutDeviceDetection,
+  SLOW_DEVICE_INFERENCE_MS,
+  SLOW_DEVICE_MAX_AUTO_SILHOUETTES,
+  type CutoutSessionBudget,
+  type CutoutSessionBudgetOptions,
+  type HardwareProfileLike,
+} from './cutout-budget'
+export {
   clearSubjectCutoutCache,
   DEFAULT_PREWARM_DELAY_MS,
   fetchPrivatePhotoBlob,

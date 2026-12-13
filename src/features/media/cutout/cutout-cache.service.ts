@@ -20,6 +20,7 @@ const DEFAULT_EDGE_TOUCH: CutoutEdgeTouch = {
   bottom: false,
   left: false,
 }
+import { isSlowCutoutDeviceDetected } from './cutout-budget'
 import {
   supportsDedicatedCutoutWorker,
   WebSubjectCutoutProvider,
@@ -137,6 +138,10 @@ export interface GetOrCreateSubjectCutoutParams {
   queue?: SequentialCutoutQueue
   forceRecompute?: boolean
   maxCachedEntries?: number
+  /** Si retorna true, omite la inferencia ONNX y devuelve la foto completa sin escribir en Dexie. */
+  shouldDeferInference?: () => boolean
+  /** Notifica la duración real de la inferencia recién ejecutada para el presupuesto adaptativo. */
+  onInferenceCompleted?: (durationMs: number | undefined) => void
 }
 
 /**
@@ -181,6 +186,8 @@ export async function getOrCreateSubjectCutout(
     queue = cutoutQueue,
     forceRecompute = false,
     maxCachedEntries = MAX_CACHED_CUTOUTS,
+    shouldDeferInference,
+    onInferenceCompleted,
   } = params
 
   if (!forceRecompute) {
@@ -215,6 +222,23 @@ export async function getOrCreateSubjectCutout(
         const cachedWhileWaiting = await getCachedSubjectCutout(mediaKey)
         if (cachedWhileWaiting) {
           return cachedWhileWaiting
+        }
+      }
+
+      // Presupuesto adaptativo: si el dispositivo lento agotó su cupo automático, devolver foto
+      // completa sin correr ONNX ni marcarla como paisaje permanente en Dexie.
+      if (shouldDeferInference?.()) {
+        return {
+          mediaKey,
+          blob: compactFull.blob,
+          fullBlob: compactFull.blob,
+          mode: 'organic_fallback',
+          width: compactFull.width,
+          height: compactFull.height,
+          coverage: 1,
+          touchesEdges: { ...DEFAULT_EDGE_TOUCH },
+          fromCache: false,
+          deferred: true,
         }
       }
 
@@ -273,6 +297,8 @@ export async function getOrCreateSubjectCutout(
         coverage = 1
       }
 
+      onInferenceCompleted?.(inferenceDurationMs)
+
       try {
         await db.subject_cutouts.put({
           mediaKey,
@@ -327,6 +353,9 @@ export interface PrewarmSubjectCutoutOptions {
 
 function defaultCanPrewarmCutout(): boolean {
   if (!supportsDedicatedCutoutWorker()) {
+    return false
+  }
+  if (isSlowCutoutDeviceDetected()) {
     return false
   }
   if (typeof navigator !== 'undefined') {

@@ -44,6 +44,8 @@ export interface SubjectCutoutResult {
   touchesEdges: CutoutEdgeTouch
   fromCache: boolean
   inferenceDurationMs?: number
+  /** True cuando el recorte IA se difirió por presupuesto en dispositivo lento (no se persiste en Dexie). */
+  deferred?: boolean
 }
 
 export interface CompactImageBlob {

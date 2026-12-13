@@ -17,9 +17,11 @@ import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } f
 import type { ActivityCategory, MonthlyCollageLockInfo } from '../../../../shared'
 import { mediaApi } from '../api/media.api'
 import {
+  createCutoutSessionBudget,
   fetchPrivatePhotoBlob,
   getCachedSubjectCutout,
   getOrCreateSubjectCutout,
+  prioritizeMuralCutoutKeys,
   runWithBoundedConcurrency,
   type CutoutEdgeTouch,
   type CutoutMode,
@@ -286,6 +288,7 @@ interface ResolvedPhotoAsset {
   fullUrl: string
   mode: CutoutMode
   hasSilhouette: boolean
+  deferred?: boolean
   coverage?: number
   touchesEdges: CutoutEdgeTouch
 }
@@ -334,6 +337,7 @@ function useMonthlyWallAssets(
   const [retryingKeys, setRetryingKeys] = useState<Record<string, boolean>>({})
   const urlsByKeyRef = useRef<Map<string, string[]>>(new Map())
   const readyKeysRef = useRef<Set<string>>(new Set())
+  const sessionBudgetRef = useRef(createCutoutSessionBudget())
   const mountedRef = useRef(true)
 
   const revokeUrlsForKey = useCallback((mediaKey: string) => {
@@ -367,8 +371,9 @@ function useMonthlyWallAssets(
     async (
       mediaKey: string,
       forceRecompute = false,
-      knownSignedUrl?: string | null
-    ): Promise<boolean> => {
+      knownSignedUrl?: string | null,
+      bypassBudget = false
+    ): Promise<{ ok: boolean; hasSilhouette: boolean }> => {
       try {
         const result = await getOrCreateSubjectCutout({
           mediaKey,
@@ -407,8 +412,16 @@ function useMonthlyWallAssets(
             })
           },
           forceRecompute,
+          shouldDeferInference: bypassBudget
+            ? undefined
+            : () => sessionBudgetRef.current.shouldDeferAutoCutout(),
+          onInferenceCompleted: bypassBudget
+            ? undefined
+            : (durationMs) => {
+                sessionBudgetRef.current.recordInference(durationMs)
+              },
         })
-        if (!mountedRef.current) return false
+        if (!mountedRef.current) return { ok: false, hasSilhouette: false }
 
         const cutoutUrl = URL.createObjectURL(result.blob)
         const nextUrls = [cutoutUrl]
@@ -428,6 +441,7 @@ function useMonthlyWallAssets(
           }
         }
 
+        const hasSilhouette = result.mode === 'silhouette'
         setAssets((prev) => ({
           ...prev,
           [mediaKey]: {
@@ -435,7 +449,8 @@ function useMonthlyWallAssets(
             cutoutUrl,
             fullUrl,
             mode: result.mode,
-            hasSilhouette: result.mode === 'silhouette',
+            hasSilhouette,
+            deferred: Boolean(result.deferred),
             coverage: result.coverage,
             touchesEdges: result.touchesEdges,
           },
@@ -446,11 +461,11 @@ function useMonthlyWallAssets(
           delete next[mediaKey]
           return next
         })
-        return true
+        return { ok: true, hasSilhouette }
       } catch {
-        if (!mountedRef.current) return false
+        if (!mountedRef.current) return { ok: false, hasSilhouette: false }
         setFailedKeys((prev) => ({ ...prev, [mediaKey]: true }))
-        return false
+        return { ok: false, hasSilhouette: false }
       }
     },
     []
@@ -472,8 +487,12 @@ function useMonthlyWallAssets(
     const uniqueKeys = Array.from(activeKeys)
 
     const run = async () => {
-      const pendingKeys = uniqueKeys.filter((k) => !readyKeysRef.current.has(k))
+      const pendingKeys = prioritizeMuralCutoutKeys(
+        uniqueKeys.filter((k) => !readyKeysRef.current.has(k))
+      )
       if (pendingKeys.length === 0) return
+
+      sessionBudgetRef.current = createCutoutSessionBudget()
 
       // Pre-firmar en un solo lote (POST /api/media/view-urls) todas las claves no cacheadas en Dexie
       const uncachedKeys: string[] = []
@@ -550,7 +569,21 @@ function useMonthlyWallAssets(
     [revokeUrlsForKey]
   )
 
-  return { assets, failedKeys, retryingKeys, retryMediaKey, markMediaKeyFailed }
+  const requestCutoutOnDemand = useCallback(
+    (mediaKey: string) => {
+      return loadSingleAsset(mediaKey, true, undefined, true)
+    },
+    [loadSingleAsset]
+  )
+
+  return {
+    assets,
+    failedKeys,
+    retryingKeys,
+    retryMediaKey,
+    markMediaKeyFailed,
+    requestCutoutOnDemand,
+  }
 }
 
 const LONG_PRESS_DRAG_MS = 110
@@ -808,8 +841,18 @@ export function MonthlyYopeWall({
     }
   }, [isMonthMenuOpen, isProgressOpen])
 
-  const { assets, failedKeys, retryingKeys, retryMediaKey, markMediaKeyFailed } =
-    useMonthlyWallAssets(visiblePhotos, initialFailedMediaKeys, initialPreviewMediaKeys)
+  const {
+    assets,
+    failedKeys,
+    retryingKeys,
+    retryMediaKey,
+    markMediaKeyFailed,
+    requestCutoutOnDemand,
+  } = useMonthlyWallAssets(
+    visiblePhotos,
+    initialFailedMediaKeys,
+    initialPreviewMediaKeys
+  )
 
   const placements = useMemo(() => {
     const metaInputs = visiblePhotos.map((photo) => {
@@ -836,6 +879,17 @@ export function MonthlyYopeWall({
 
   const handleTogglePhotoMode = (mediaKey: string, currentMode: 'silhouette' | 'full') => {
     const asset = assets[mediaKey]
+    if (asset?.deferred && currentMode === 'full') {
+      void requestCutoutOnDemand(mediaKey).then((res) => {
+        if (res.ok && res.hasSilhouette) {
+          setModeOverrides((prev) => ({
+            ...prev,
+            [mediaKey]: 'silhouette',
+          }))
+        }
+      })
+      return
+    }
     if (!asset?.hasSilhouette) return
     const nextMode: 'silhouette' | 'full' = currentMode === 'silhouette' ? 'full' : 'silhouette'
     setModeOverrides((prev) => ({
@@ -1235,7 +1289,9 @@ export function MonthlyYopeWall({
                 const failed = Boolean(failedKeys[placement.mediaKey])
                 const isRetrying = Boolean(retryingKeys[placement.mediaKey])
                 const isBackdrop = placement.renderMode === 'full'
-                const canToggle = Boolean(asset?.phase === 'ready' && asset.hasSilhouette)
+                const canToggle = Boolean(
+                  asset?.phase === 'ready' && (asset.hasSilhouette || asset.deferred)
+                )
                 const isPreview = asset?.phase === 'preview'
                 const tilePhase = failed ? 'error' : asset ? asset.phase : 'loading'
                 const isTileVisible = Boolean(shouldReduceMotion) || effectiveRevealReady
