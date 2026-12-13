@@ -64,6 +64,8 @@ export function SealedEnvelopeCard({
   }, [shouldReduceMotion, shakeControls])
 
   const showLockedHint = Boolean(lockedHintVisible || internalHintVisible)
+  const isReadySealActive = isReadyToOpen && isSealVisible
+  const shouldVibrateReady = isReadySealActive && !shouldReduceMotion
 
   const sealStyle = {
     width: `${ENVELOPE_SEAL_SIZE_PX}px`,
@@ -173,11 +175,30 @@ export function SealedEnvelopeCard({
         <motion.div style={sealStyle} animate={shakeControls}>
           <motion.button
             type="button"
+            data-seal-ready={isReadySealActive ? 'true' : 'false'}
             onClick={isReadyToOpen ? onOpen : handleLockedTap}
             aria-label={
               isReadyToOpen
                 ? 'Tocar el sello para abrir el sobre y revelar respuestas'
                 : `El sobre se abrirá cuando ${partnerName} conteste`
+            }
+            animate={
+              shouldVibrateReady
+                ? {
+                    rotate: [0, -6, 6, -4.5, 3, -1.5, 0],
+                    scale: [1, 1.05, 1.03, 1.04, 1.01, 1, 1],
+                  }
+                : { rotate: 0, scale: 1 }
+            }
+            transition={
+              shouldVibrateReady
+                ? {
+                    duration: 0.68,
+                    repeat: Infinity,
+                    repeatDelay: 2.1,
+                    ease: 'easeInOut',
+                  }
+                : { duration: 0.18 }
             }
             whileHover={shouldReduceMotion ? undefined : { scale: 1.05 }}
             whileTap={shouldReduceMotion ? undefined : { scale: 0.94 }}
