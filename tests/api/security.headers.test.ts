@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../../server'
 import { MUSIC_SEARCH_RATE_LIMIT_MAX_ATTEMPTS } from '../../server/features/activities/activities.routes'
@@ -140,6 +142,9 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     expect(prodRes.headers.get('x-frame-options')).toBe('DENY')
     expect(prodRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
     expect(prodRes.headers.get('permissions-policy')).toBe('geolocation=(), payment=(), usb=()')
+    expect(prodRes.headers.get('content-security-policy')).toBe(
+      "default-src 'none'; frame-ancestors 'none'"
+    )
     expect(prodRes.headers.get('strict-transport-security')).toBe(
       'max-age=31536000; includeSubDomains'
     )
@@ -366,5 +371,62 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     expect(extraKeyRes.status).toBe(400)
     const extraKeyBody = (await extraKeyRes.json()) as Record<string, unknown>
     expect(extraKeyBody).toEqual({ error: 'Datos de entrada inválidos' })
+  })
+
+  it('9. public/_headers define HSTS, Referrer-Policy y CSP calibrada para páginas HTML en Cloudflare Static Assets', () => {
+    const raw = readFileSync(resolve(process.cwd(), 'public/_headers'), 'utf8')
+    const lines = raw
+      .split(/\r?\n/)
+      .map((line) => line.trimEnd())
+      .filter((line) => line.trim().length > 0 && !line.trimStart().startsWith('#'))
+
+    expect(lines[0]).toBe('/*')
+
+    const headers = new Map<string, string>()
+    for (const line of lines.slice(1)) {
+      expect(line.length).toBeLessThan(2000)
+      const match = /^\s+([^:]+):\s*(.+)$/.exec(line)
+      expect(match).not.toBeNull()
+      headers.set(match![1].toLowerCase(), match![2])
+    }
+
+    expect(headers.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains')
+    expect(headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
+    expect(headers.get('x-content-type-options')).toBe('nosniff')
+    expect(headers.get('x-frame-options')).toBe('DENY')
+    expect(headers.get('permissions-policy')).toBe('geolocation=(), payment=(), usb=()')
+
+    const csp = headers.get('content-security-policy') || ''
+    const directives = new Map<string, string>(
+      csp
+        .split(';')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const [name, ...rest] = part.split(/\s+/)
+          return [name, rest.join(' ')]
+        })
+    )
+
+    const scriptSrc = directives.get('script-src') || ''
+    expect(scriptSrc).not.toContain("'unsafe-inline'")
+    expect(scriptSrc).not.toContain("'unsafe-eval'")
+    expect(scriptSrc).toContain("'self'")
+    expect(scriptSrc).toContain("'wasm-unsafe-eval'")
+    expect(scriptSrc).toContain('https://challenges.cloudflare.com')
+
+    expect(directives.get('frame-src')).toContain('https://challenges.cloudflare.com')
+    expect(directives.get('worker-src')).toContain("'self'")
+    expect(directives.get('worker-src')).toContain('blob:')
+    expect(directives.get('connect-src')).toContain('wss://lazus.app')
+    expect(directives.get('connect-src')).toContain('https://*.r2.cloudflarestorage.com')
+    expect(directives.get('img-src')).toContain('https://*.r2.cloudflarestorage.com')
+    expect(directives.get('img-src')).toContain('https://*.mzstatic.com')
+    expect(directives.get('img-src')).toContain('https://*.googleusercontent.com')
+    expect(directives.get('media-src')).toContain('https://*.itunes.apple.com')
+    expect(directives.get('style-src')).toContain('https://fonts.googleapis.com')
+    expect(directives.get('font-src')).toContain('https://fonts.gstatic.com')
+    expect(directives.get('object-src')).toBe("'none'")
+    expect(directives.get('frame-ancestors')).toBe("'none'")
   })
 })

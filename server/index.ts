@@ -115,6 +115,7 @@ app.use('*', async (c, next) => {
   setIfMissing('X-Frame-Options', 'DENY')
   setIfMissing('Referrer-Policy', 'strict-origin-when-cross-origin')
   setIfMissing('Permissions-Policy', 'geolocation=(), payment=(), usb=()')
+  setIfMissing('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
   if (isProductionEnv(c.env)) {
     setIfMissing('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   }
