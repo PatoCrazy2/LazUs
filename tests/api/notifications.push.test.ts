@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { app } from '../../server'
+import { app, scheduledHandler } from '../../server'
 import { getDb } from '../../server/db'
 import { affectionEvents, couples, dailyActivities, submissions } from '../../server/db/schema'
 import { seedActivityPrompts } from '../../server/db/seeds/prompts'
@@ -1073,5 +1073,52 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
     expect(nextDaySummary.couplesNotified).toBe(1)
     expect(nextDaySummary.sent).toBe(2)
     expect(mockFetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('12. scheduledHandler enruta el cron horario "0 * * * *" hacia notifyDailyActivityAvailable', async () => {
+    const { userA, userB } = await createPairedCouple(vapidEnv)
+    const deviceA = await createMockDevice('https://web.push.apple.com/cron-ready-a')
+    const deviceB = await createMockDevice('https://fcm.googleapis.com/fcm/send/cron-ready-b')
+
+    for (const [u, dev] of [
+      [userA, deviceA],
+      [userB, deviceB],
+    ] as const) {
+      await app.request(
+        '/api/notifications/subscribe',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: u.cookie },
+          body: JSON.stringify({
+            endpoint: dev.endpoint,
+            keys: { p256dh: dev.p256dh, auth: dev.auth },
+          }),
+        },
+        vapidEnv
+      )
+    }
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(null, { status: 201 }))
+
+    // 2026-12-14T15:00:00.000Z = 09:00 AM America/Mexico_City
+    const scheduledTime = new Date('2026-12-14T15:00:00.000Z').getTime()
+    const summary = await scheduledHandler(
+      { cron: '0 * * * *', scheduledTime },
+      vapidEnv as any
+    )
+
+    expect(summary).toEqual({
+      couplesEvaluated: 1,
+      couplesMatched: 1,
+      couplesNotified: 1,
+      couplesSkippedDuplicate: 0,
+      sent: 2,
+      pruned: 0,
+      failed: 0,
+      skipped: false,
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
 })

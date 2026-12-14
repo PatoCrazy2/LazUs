@@ -12,6 +12,7 @@ import { segmentationAssetsRouter } from './features/media/segmentation-assets.r
 import { MediaService } from './features/media/media.service'
 import { createMediaSigner } from './features/media/r2.signer'
 import { notificationsRouter } from './features/notifications/notifications.routes'
+import { createNotificationsService } from './features/notifications/notifications.service'
 import { realtimeRouter } from './features/realtime/realtime.routes'
 import { AuthService } from './features/auth/auth.service'
 
@@ -269,10 +270,19 @@ app.route('/api/media', mediaRouter)
 app.route('/api/assets/segmentation', segmentationAssetsRouter)
 app.route('/api/notifications', notificationsRouter)
 
-// Handler de Cloudflare Cron Trigger (§2.6) para limpieza de datos caducados y collages semanales
-export const scheduledHandler = async (_event: any, env: Bindings, _ctx?: any) => {
+// Handler de Cloudflare Cron Trigger (§2.6) para limpieza nocturna (0 4 * * *) y aviso diario de actividad (0 * * * *)
+export const scheduledHandler = async (event: any, env: Bindings, _ctx?: any) => {
   const dbUrl = env?.HYPERDRIVE?.connectionString || env?.DATABASE_URL || process.env.DATABASE_URL
   const db = getDb(dbUrl)
+
+  if (event?.cron === '0 * * * *') {
+    const scheduledNow = event?.scheduledTime ? new Date(event.scheduledTime) : new Date()
+    const notificationsService = createNotificationsService(db, env)
+    const dailySummary = await notificationsService.notifyDailyActivityAvailable(scheduledNow)
+    console.info('[Scheduled] Aviso diario de actividad ejecutado:', dailySummary)
+    return dailySummary
+  }
+
   const authService = new AuthService(db)
   const result = await authService.cleanupExpiredAuthData()
   console.info('[Scheduled] Limpieza periódica de auth ejecutada:', result)
