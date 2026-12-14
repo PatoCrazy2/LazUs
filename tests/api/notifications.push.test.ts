@@ -1,8 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { app } from '../../server'
+import { app, scheduledHandler } from '../../server'
 import { getDb } from '../../server/db'
-import { affectionEvents, dailyActivities } from '../../server/db/schema'
+import { affectionEvents, couples, dailyActivities, submissions } from '../../server/db/schema'
 import { seedActivityPrompts } from '../../server/db/seeds/prompts'
+import {
+  createNotificationsService,
+  getLocalHourAndLogicalDate,
+} from '../../server/features/notifications/notifications.service'
 import {
   encodeBase64Url,
   generateVapidKeyPair,
@@ -955,5 +959,166 @@ describe('Feature Notifications - Hito 7 (Web Push API, 410 Cleanup & Zero-Leak 
       vapidEnv
     )
     expect(otherUserRes.status).toBe(200)
+  })
+
+  it('11. Aviso diario de nueva actividad (09:00 local): respeta zona horaria, excluye a quien ya respondió y es idempotente', async () => {
+    const { userA, userB } = await createPairedCouple(vapidEnv)
+    const deviceA = await createMockDevice('https://web.push.apple.com/daily-ready-a')
+    const deviceB = await createMockDevice('https://fcm.googleapis.com/fcm/send/daily-ready-b')
+
+    for (const [u, dev] of [
+      [userA, deviceA],
+      [userB, deviceB],
+    ] as const) {
+      const subRes = await app.request(
+        '/api/notifications/subscribe',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: u.cookie },
+          body: JSON.stringify({
+            endpoint: dev.endpoint,
+            keys: { p256dh: dev.p256dh, auth: dev.auth },
+          }),
+        },
+        vapidEnv
+      )
+      expect(subRes.status).toBe(200)
+    }
+
+    const db = getDb(baseEnv.DATABASE_URL)
+    const [couple] = await db.select().from(couples).limit(1)
+    expect(couple).toBeDefined()
+    expect(couple.timezone).toBe('America/Mexico_City')
+
+    // 2026-12-14T14:00:00Z = 08:00 en America/Mexico_City (UTC-6) -> NO debe enviar
+    const eightAmCdmx = new Date('2026-12-14T14:00:00.000Z')
+    expect(getLocalHourAndLogicalDate('America/Mexico_City', eightAmCdmx)).toEqual({
+      logicalDate: '2026-12-14',
+      localHour: 8,
+    })
+
+    const sentPayloads: Array<{ url: string; body: Uint8Array }> = []
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      sentPayloads.push({
+        url: String(input),
+        body: new Uint8Array(init?.body as ArrayBufferView['buffer'] | Uint8Array),
+      })
+      return new Response(null, { status: 201 })
+    })
+
+    const service = createNotificationsService(db, vapidEnv as any, mockFetch as unknown as typeof fetch)
+
+    const offHourSummary = await service.notifyDailyActivityAvailable(eightAmCdmx)
+    expect(offHourSummary.couplesEvaluated).toBe(1)
+    expect(offHourSummary.couplesMatched).toBe(0)
+    expect(offHourSummary.sent).toBe(0)
+    expect(mockFetch).not.toHaveBeenCalled()
+
+    // Simular que Ana (userA) ya respondió el reto del 2026-12-14 antes de las 09:00 AM
+    const [dailyActivity] = await db
+      .insert(dailyActivities)
+      .values({
+        coupleId: couple.id,
+        logicalDate: '2026-12-14',
+        prompt: 'Pregunta secreta del día',
+        status: 'pending',
+      })
+      .returning()
+
+    await db.insert(submissions).values({
+      activityId: dailyActivity.id,
+      userId: userA.userId,
+      content: 'Mi respuesta madrugadora',
+    })
+
+    // 2026-12-14T15:00:00Z = 09:00 en America/Mexico_City -> solo debe notificar a Emilio (userB)
+    const nineAmCdmx = new Date('2026-12-14T15:00:00.000Z')
+    const firstSummary = await service.notifyDailyActivityAvailable(nineAmCdmx)
+
+    expect(firstSummary).toEqual({
+      couplesEvaluated: 1,
+      couplesMatched: 1,
+      couplesNotified: 1,
+      couplesSkippedDuplicate: 0,
+      sent: 1,
+      pruned: 0,
+      failed: 0,
+      skipped: false,
+    })
+    expect(sentPayloads).toHaveLength(1)
+    expect(sentPayloads[0].url).toBe(deviceB.endpoint)
+
+    const decrypted = await decryptPushBody(sentPayloads[0].body, deviceB)
+    expect(decrypted).toEqual({
+      title: 'LazUs',
+      body: '☀️ ¡Ya está listo el reto de hoy! Toca para verlo',
+      tag: 'lazus-daily-activity',
+      renotify: true,
+      url: '/?focus=activity',
+    })
+    expect(JSON.stringify(decrypted)).not.toContain('Pregunta secreta')
+
+    // Re-ejecución en la misma hora/día -> idempotente (0 envíos duplicados)
+    const duplicateSummary = await service.notifyDailyActivityAvailable(
+      new Date('2026-12-14T15:05:00.000Z')
+    )
+    expect(duplicateSummary.couplesMatched).toBe(1)
+    expect(duplicateSummary.couplesSkippedDuplicate).toBe(1)
+    expect(duplicateSummary.sent).toBe(0)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+
+    // Día siguiente a las 09:00 local (sin submissions) -> notifica a ambos miembros
+    const nextDayNineAm = new Date('2026-12-15T15:00:00.000Z')
+    const nextDaySummary = await service.notifyDailyActivityAvailable(nextDayNineAm)
+    expect(nextDaySummary.couplesNotified).toBe(1)
+    expect(nextDaySummary.sent).toBe(2)
+    expect(mockFetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('12. scheduledHandler enruta el cron horario "0 * * * *" hacia notifyDailyActivityAvailable', async () => {
+    const { userA, userB } = await createPairedCouple(vapidEnv)
+    const deviceA = await createMockDevice('https://web.push.apple.com/cron-ready-a')
+    const deviceB = await createMockDevice('https://fcm.googleapis.com/fcm/send/cron-ready-b')
+
+    for (const [u, dev] of [
+      [userA, deviceA],
+      [userB, deviceB],
+    ] as const) {
+      await app.request(
+        '/api/notifications/subscribe',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: u.cookie },
+          body: JSON.stringify({
+            endpoint: dev.endpoint,
+            keys: { p256dh: dev.p256dh, auth: dev.auth },
+          }),
+        },
+        vapidEnv
+      )
+    }
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(null, { status: 201 }))
+
+    // 2026-12-14T15:00:00.000Z = 09:00 AM America/Mexico_City
+    const scheduledTime = new Date('2026-12-14T15:00:00.000Z').getTime()
+    const summary = await scheduledHandler(
+      { cron: '0 * * * *', scheduledTime },
+      vapidEnv as any
+    )
+
+    expect(summary).toEqual({
+      couplesEvaluated: 1,
+      couplesMatched: 1,
+      couplesNotified: 1,
+      couplesSkippedDuplicate: 0,
+      sent: 2,
+      pruned: 0,
+      failed: 0,
+      skipped: false,
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
 })

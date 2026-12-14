@@ -1,4 +1,3 @@
-import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
 import {
   CreateMuralPhotoInputSchema,
@@ -8,6 +7,7 @@ import {
   SaveRenderedCollageInputSchema,
 } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
+import { jsonValidator } from '../../lib/validation'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
 import {
   createNotificationsService,
@@ -96,7 +96,7 @@ export const mediaRouter = new Hono<{
 mediaRouter.post(
   '/upload-url',
   authMiddleware,
-  zValidator('json', RequestUploadUrlInputSchema),
+  jsonValidator(RequestUploadUrlInputSchema),
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')
@@ -115,7 +115,7 @@ mediaRouter.post(
 mediaRouter.post(
   '/view-url',
   authMiddleware,
-  zValidator('json', RequestViewUrlInputSchema),
+  jsonValidator(RequestViewUrlInputSchema),
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')
@@ -134,7 +134,7 @@ mediaRouter.post(
 mediaRouter.post(
   '/view-urls',
   authMiddleware,
-  zValidator('json', RequestBatchViewUrlsInputSchema),
+  jsonValidator(RequestBatchViewUrlsInputSchema),
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')
@@ -166,7 +166,7 @@ mediaRouter.get('/collages', authMiddleware, async (c) => {
 mediaRouter.post(
   '/collages/:id/render',
   authMiddleware,
-  zValidator('json', SaveRenderedCollageInputSchema),
+  jsonValidator(SaveRenderedCollageInputSchema),
   async (c) => {
     const user = c.get('user')
     const collageId = c.req.param('id') || ''
@@ -199,7 +199,7 @@ mediaRouter.get('/collages/monthly', authMiddleware, async (c) => {
 mediaRouter.post(
   '/collages/monthly/:id/render',
   authMiddleware,
-  zValidator('json', SaveRenderedCollageInputSchema),
+  jsonValidator(SaveRenderedCollageInputSchema),
   async (c) => {
     const user = c.get('user')
     const collageId = c.req.param('id') || ''
@@ -219,7 +219,7 @@ mediaRouter.post(
 mediaRouter.post(
   '/mural-photos',
   authMiddleware,
-  zValidator('json', CreateMuralPhotoInputSchema),
+  jsonValidator(CreateMuralPhotoInputSchema),
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')

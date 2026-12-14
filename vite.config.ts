@@ -35,6 +35,10 @@ export default defineConfig({
         globIgnores: ['**/ort*', '**/cutout.worker*'],
       },
       manifest: {
+        id: '/',
+        start_url: '/',
+        scope: '/',
+        lang: 'es',
         name: 'LazUs — Para Parejas',
         short_name: 'LazUs',
         description: 'Espacio íntimo y privado para dos. Conexión diaria para parejas.',

@@ -1,11 +1,12 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { motion, useReducedMotion } from 'framer-motion'
-import { Smartphone, X } from 'lucide-react'
+import { Download, Smartphone, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { TabCascadeContainer, TabCascadeItem } from '../components/layout/TabCascade'
-import { ChromeButton, CrystalIconButton, GlassPanel } from '../components/ui'
+import { ChromeButton, CrystalIconButton, CrystalPillButton, GlassPanel } from '../components/ui'
+import { usePwaInstall } from '../lib/pwaInstallStore'
 import { TodayActivityCard } from '../features/activities/components'
 import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
 import {
@@ -25,6 +26,7 @@ import {
 import type { TodayFocusTarget } from '../router'
 
 const NFC_TIP_STORAGE_KEY_PREFIX = 'lazus_nfc_bracelet_tip_dismissed'
+const ANDROID_INSTALL_TIP_STORAGE_KEY_PREFIX = 'lazus_android_install_tip_dismissed'
 
 function getTimeOfDayGreeting(now: Date = new Date()): string {
   const hour = now.getHours()
@@ -33,13 +35,24 @@ function getTimeOfDayGreeting(now: Date = new Date()): string {
   return 'Buenas noches'
 }
 
-function readTipDismissed(userId?: string): boolean {
+function readDismissedKey(prefix: string, userId?: string): boolean {
   try {
     if (typeof localStorage === 'undefined') return false
-    const key = userId ? `${NFC_TIP_STORAGE_KEY_PREFIX}:${userId}` : NFC_TIP_STORAGE_KEY_PREFIX
+    const key = userId ? `${prefix}:${userId}` : prefix
     return localStorage.getItem(key) === '1'
   } catch {
     return false
+  }
+}
+
+function writeDismissedKey(prefix: string, userId?: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const key = userId ? `${prefix}:${userId}` : prefix
+      localStorage.setItem(key, '1')
+    }
+  } catch {
+    // Ignorar si localStorage está restringido
   }
 }
 
@@ -57,6 +70,7 @@ export function TodayPage() {
     autoRevealLatched,
   } = useAppShell()
   const { uiState: pushUiState } = usePushNotifications()
+  const { canInstall: canInstallApp, isPrompting: isInstallingApp, promptInstall } = usePwaInstall()
   const shouldReduceMotion = Boolean(useReducedMotion())
   const navigate = useNavigate()
   const { focus: focusTarget } = useSearch({ strict: false }) as { focus?: TodayFocusTarget }
@@ -100,21 +114,20 @@ export function TodayPage() {
   }
 
   const [isNfcTipDismissed, setIsNfcTipDismissed] = useState<boolean>(() =>
-    readTipDismissed(user?.id)
+    readDismissedKey(NFC_TIP_STORAGE_KEY_PREFIX, user?.id)
+  )
+  const [isInstallTipDismissed, setIsInstallTipDismissed] = useState<boolean>(() =>
+    readDismissedKey(ANDROID_INSTALL_TIP_STORAGE_KEY_PREFIX, user?.id)
   )
 
   const handleDismissNfcTip = () => {
     setIsNfcTipDismissed(true)
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const key = user?.id
-          ? `${NFC_TIP_STORAGE_KEY_PREFIX}:${user.id}`
-          : NFC_TIP_STORAGE_KEY_PREFIX
-        localStorage.setItem(key, '1')
-      }
-    } catch {
-      // Ignorar si localStorage está restringido
-    }
+    writeDismissedKey(NFC_TIP_STORAGE_KEY_PREFIX, user?.id)
+  }
+
+  const handleDismissInstallTip = () => {
+    setIsInstallTipDismissed(true)
+    writeDismissedKey(ANDROID_INSTALL_TIP_STORAGE_KEY_PREFIX, user?.id)
   }
 
   const firstName = (user?.displayName || 'Amor').trim().split(/\s+/)[0] || 'Amor'
@@ -199,6 +212,45 @@ export function TodayPage() {
             )}
 
             <CaptureMomentButton variant="card" />
+
+            {hasAnsweredToday && canInstallApp && !isInstallTipDismissed && (
+              <div className="relative w-full">
+                <div className="absolute -top-2.5 -right-2.5 z-20">
+                  <CrystalIconButton
+                    size="sm"
+                    onClick={handleDismissInstallTip}
+                    aria-label="Cerrar sugerencia de instalación"
+                    className="w-7 h-7 rounded-full shadow-sm"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </CrystalIconButton>
+                </div>
+
+                <GlassPanel
+                  variant="subtle"
+                  radius={18}
+                  padding="sm"
+                  className="flex items-center justify-between gap-2.5 text-left"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Download className="w-4 h-4 text-[var(--brand-magenta)] shrink-0 mt-0.5" />
+                    <p className="text-[11.5px] font-ui-soft leading-relaxed text-[var(--brand-text-muted)]">
+                      <strong className="text-[var(--brand-text)]">Instala LazUs</strong> en tu
+                      pantalla de inicio para abrirla al instante.
+                    </p>
+                  </div>
+                  <CrystalPillButton
+                    variant="compact"
+                    loading={isInstallingApp}
+                    disabled={isInstallingApp}
+                    onClick={() => void promptInstall()}
+                    className="shrink-0"
+                  >
+                    Instalar
+                  </CrystalPillButton>
+                </GlassPanel>
+              </div>
+            )}
 
             {hasAnsweredToday && !isNfcTipDismissed && (
               <div className="relative w-full">

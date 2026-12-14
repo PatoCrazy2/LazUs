@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   generatePkcePair,
   generateRandomToken,
@@ -53,10 +53,17 @@ describe('Web Crypto Utilities (auth.crypto)', () => {
     })
 
     it('debe tolerar password_hash = NULL / undefined de forma segura sin arrojar 500', async () => {
-      expect(await verifyPassword('Password123!', null)).toBe(false)
-      expect(await verifyPassword('Password123!', undefined)).toBe(false)
-      expect(await verifyPassword('Password123!', '')).toBe(false)
-      expect(await verifyPassword('Password123!', 'invalid-format-hash')).toBe(false)
+      const deriveSpy = vi.spyOn(crypto.subtle, 'deriveBits')
+      try {
+        expect(await verifyPassword('Password123!', null)).toBe(false)
+        expect(await verifyPassword('Password123!', undefined)).toBe(false)
+        expect(await verifyPassword('Password123!', '')).toBe(false)
+        expect(await verifyPassword('Password123!', 'invalid-format-hash')).toBe(false)
+        // Verifica trabajo PBKDF2 dummy constante (anti-enumeración por timing)
+        expect(deriveSpy).toHaveBeenCalledTimes(4)
+      } finally {
+        deriveSpy.mockRestore()
+      }
     })
   })
 

@@ -8,6 +8,7 @@ import type {
   VapidPublicKeyResponse,
 } from '../../../shared'
 import type { DbClient } from '../../db'
+import { consumeRateLimit } from '../../lib/rate-limit'
 import { NotificationsRepository, type StoredPushSubscription } from './notifications.repository'
 import {
   buildWebPushRequest,
@@ -33,6 +34,50 @@ export interface PushDispatchSummary {
   pruned: number
   failed: number
   skipped: boolean
+}
+
+export interface DailyActivityReadySummary {
+  couplesEvaluated: number
+  couplesMatched: number
+  couplesNotified: number
+  couplesSkippedDuplicate: number
+  sent: number
+  pruned: number
+  failed: number
+  skipped: boolean
+}
+
+const DEFAULT_COUPLE_TIMEZONE = 'America/Mexico_City'
+export const DAILY_ACTIVITY_NOTIFY_LOCAL_HOUR = 9
+
+export function getLocalHourAndLogicalDate(
+  timezone: string,
+  referenceDate: Date = new Date()
+): { logicalDate: string; localHour: number } {
+  let tz = timezone || DEFAULT_COUPLE_TIMEZONE
+  try {
+    Intl.DateTimeFormat('en-CA', { timeZone: tz })
+  } catch {
+    tz = DEFAULT_COUPLE_TIMEZONE
+  }
+
+  const logicalDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(referenceDate)
+
+  const hourStr = new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz,
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).format(referenceDate)
+
+  const parsedHour = Number.parseInt(hourStr, 10)
+  const localHour = Number.isNaN(parsedHour) ? 0 : parsedHour % 24
+
+  return { logicalDate, localHour }
 }
 
 export interface ActivityPushNotifier {
@@ -87,7 +132,7 @@ export class NotificationsService
   private readonly repo: NotificationsRepository
 
   constructor(
-    db: DbClient,
+    private readonly db: DbClient,
     private readonly vapidConfig: VapidConfig | null,
     private readonly fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
     private readonly sleepImpl: (ms: number) => Promise<void> = defaultSleep
@@ -339,6 +384,105 @@ export class NotificationsService
       urgency: 'normal',
       ttlSeconds: 43200,
     })
+  }
+
+  /**
+   * Envía el aviso diario "Nuevo reto disponible" a parejas activas cuya hora local
+   * coincide con `targetLocalHour` (por defecto 09:00 según `couples.timezone`).
+   * - Excluye a miembros que ya respondieron la actividad del `logicalDate` actual.
+   * - Garantiza idempotencia diaria vía `consumeRateLimit` (0 migraciones SQL).
+   */
+  async notifyDailyActivityAvailable(
+    now: Date = new Date(),
+    targetLocalHour: number = DAILY_ACTIVITY_NOTIFY_LOCAL_HOUR
+  ): Promise<DailyActivityReadySummary> {
+    if (!this.vapidConfig) {
+      return {
+        couplesEvaluated: 0,
+        couplesMatched: 0,
+        couplesNotified: 0,
+        couplesSkippedDuplicate: 0,
+        sent: 0,
+        pruned: 0,
+        failed: 0,
+        skipped: true,
+      }
+    }
+
+    const coupleGroups = await this.repo.findActiveCouplesWithPushSubscriptions()
+    let couplesMatched = 0
+    let couplesNotified = 0
+    let couplesSkippedDuplicate = 0
+    let sent = 0
+    let pruned = 0
+    let failed = 0
+
+    const payload: SafePushPayload = {
+      title: 'LazUs',
+      body: '☀️ ¡Ya está listo el reto de hoy! Toca para verlo',
+      tag: 'lazus-daily-activity',
+      renotify: true,
+      url: '/?focus=activity',
+    }
+
+    for (const group of coupleGroups) {
+      const { logicalDate, localHour } = getLocalHourAndLogicalDate(group.timezone, now)
+      if (localHour !== targetLocalHour) {
+        continue
+      }
+
+      couplesMatched++
+
+      const submittedUserIds = await this.repo.findSubmittedUserIdsForDate(
+        group.coupleId,
+        logicalDate
+      )
+      const pendingSubscriptions = group.subscriptions.filter(
+        (sub) => !submittedUserIds.has(sub.userId)
+      )
+
+      if (pendingSubscriptions.length === 0) {
+        continue
+      }
+
+      const claim = await consumeRateLimit(this.db, {
+        identifier: `push:daily_ready:${group.coupleId}:${logicalDate}`,
+        maxAttempts: 1,
+        windowSeconds: 24 * 60 * 60,
+        lockoutSeconds: 24 * 60 * 60,
+        now,
+      })
+
+      if (!claim.allowed) {
+        couplesSkippedDuplicate++
+        continue
+      }
+
+      const dispatch = await this.dispatchToSubscriptions(pendingSubscriptions, payload, {
+        coupleId: group.coupleId,
+        eventType: 'daily_activity_ready',
+        urgency: 'normal',
+        ttlSeconds: 43200,
+      })
+
+      sent += dispatch.sent
+      pruned += dispatch.pruned
+      failed += dispatch.failed
+      if (dispatch.sent > 0) {
+        couplesNotified++
+      }
+    }
+
+    return {
+      couplesEvaluated: coupleGroups.length,
+      couplesMatched,
+      couplesNotified,
+      couplesSkippedDuplicate,
+      sent,
+      pruned,
+      failed,
+      skipped: false,
+    }
   }
 
   private async dispatchToSubscriptions(

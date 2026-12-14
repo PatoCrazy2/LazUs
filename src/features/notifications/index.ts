@@ -3,8 +3,10 @@ export { ContextualPushPrompt } from './components/ContextualPushPrompt'
 export { IosStandaloneInstallGuide } from './components/IosStandaloneInstallGuide'
 export { PushSettingsModal } from './components/PushSettingsModal'
 export {
+  createNotificationNavigationDispatcher,
   parseNotificationNavigateEvent,
   useNotificationNavigation,
+  type NotificationDispatcherOptions,
 } from './hooks/useNotificationNavigation'
 export {
   deriveDevicePushUiState,
@@ -25,6 +27,12 @@ export {
   type PushEnvironmentCapability,
   type PushEnvironmentSnapshot,
 } from './utils/pushSupport'
+export {
+  PENDING_NAV_TTL_MS,
+  consumePendingNotificationNav,
+  writePendingNotificationNav,
+  type PendingNavCacheOptions,
+} from './utils/pendingNavigationMailbox'
 export {
   buildNotificationNavigateMessage,
   buildPushSignalMessage,

@@ -134,6 +134,23 @@ const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
   obsidianInstant: false,
 }
 
+interface SilkWebGLPipeline {
+  gl: WebGLRenderingContext
+  program: WebGLProgram
+  vertexShader: WebGLShader
+  fragmentShader: WebGLShader
+  positionBuffer: WebGLBuffer | null
+  uTime: WebGLUniformLocation | null
+  uResolution: WebGLUniformLocation | null
+  uIntensity: WebGLUniformLocation | null
+  uObsidianOrigin: WebGLUniformLocation | null
+  uObsidianProgress: WebGLUniformLocation | null
+  uSilkC0: WebGLUniformLocation | null
+  uSilkC1: WebGLUniformLocation | null
+  uSilkC2: WebGLUniformLocation | null
+  uSilkC3: WebGLUniformLocation | null
+}
+
 /**
  * Internal 100% procedural WebGL canvas renderer for the pearl-pink liquid satin backdrop.
  * Zero raster textures — boots on frame 0 synchronized with `SILK_EPOCH_MS`, and uses a ref
@@ -141,6 +158,7 @@ const SERVER_SNAPSHOT: LiquidSilkBackdropSnapshot = {
  */
 const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
   function LiquidSilkCanvasLayer({ pulseActive = false, standalone = false, elevated = false }) {
+    const containerRef = useRef<HTMLDivElement | null>(null)
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
     const pulseRef = useRef(pulseActive)
     const [isWebGLReady, setIsWebGLReady] = useState(false)
@@ -165,6 +183,7 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
 
     useEffect(() => {
       const canvas = canvasRef.current
+      const container = containerRef.current
       if (!canvas || typeof window === 'undefined') return
 
       const prefersReducedMotion =
@@ -173,80 +192,49 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
 
       if (prefersReducedMotion) return
 
-      const gl = canvas.getContext('webgl', {
-        alpha: false,
-        antialias: false,
-        depth: false,
-        stencil: false,
-        powerPreference: 'low-power',
-        preserveDrawingBuffer: false,
-      })
-
-      if (!gl) return
-
-      const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SOURCE)
-      const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SOURCE)
-      if (!vertexShader || !fragmentShader) return
-
-      const program = gl.createProgram()
-      if (!program) {
-        gl.deleteShader(vertexShader)
-        gl.deleteShader(fragmentShader)
-        return
-      }
-
-      gl.attachShader(program, vertexShader)
-      gl.attachShader(program, fragmentShader)
-      gl.linkProgram(program)
-
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        gl.deleteProgram(program)
-        gl.deleteShader(vertexShader)
-        gl.deleteShader(fragmentShader)
-        return
-      }
-
-      gl.useProgram(program)
-
-      const positionBuffer = gl.createBuffer()
-      gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer)
-      gl.bufferData(
-        gl.ARRAY_BUFFER,
-        new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
-        gl.STATIC_DRAW
-      )
-
-      const positionLocation = gl.getAttribLocation(program, 'a_position')
-      gl.enableVertexAttribArray(positionLocation)
-      gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0)
-
-      const uTime = gl.getUniformLocation(program, 'u_time')
-      const uResolution = gl.getUniformLocation(program, 'u_resolution')
-      const uIntensity = gl.getUniformLocation(program, 'u_intensity')
-      const uObsidianOrigin = gl.getUniformLocation(program, 'u_obsidian_origin')
-      const uObsidianProgress = gl.getUniformLocation(program, 'u_obsidian_progress')
-      const uSilkC0 = gl.getUniformLocation(program, 'u_silk_c0')
-      const uSilkC1 = gl.getUniformLocation(program, 'u_silk_c1')
-      const uSilkC2 = gl.getUniformLocation(program, 'u_silk_c2')
-      const uSilkC3 = gl.getUniformLocation(program, 'u_silk_c3')
-
       const silkColors = createMutableSilkColors(silkThemeStore.getPalette())
-
       const initialSnap = liquidSilkBackdropStore.getSnapshot()
       let obsidianLinear = initialSnap.obsidianActive ? 1.0 : 0.0
       let prevNow = performance.now()
 
+      let pipeline: SilkWebGLPipeline | null = null
       let rafId = 0
+      let postResumeRafId = 0
+      let postResumeTimerId: ReturnType<typeof setTimeout> | null = null
       let isDisposed = false
       let isPaused = document.hidden
 
+      const disposePipeline = () => {
+        if (!pipeline) return
+        const { gl, positionBuffer, program, vertexShader, fragmentShader } = pipeline
+        pipeline = null
+        if (!gl.isContextLost()) {
+          if (positionBuffer) gl.deleteBuffer(positionBuffer)
+          gl.deleteProgram(program)
+          gl.deleteShader(vertexShader)
+          gl.deleteShader(fragmentShader)
+        }
+      }
+
       const resize = () => {
-        if (!canvas || isDisposed) return
-        // Match NFC visor 2.0x Retina DPR and follow actual rendered box (100lvh in Safari iOS)
+        if (!canvas || isDisposed || !pipeline) return
+        const { gl, uResolution } = pipeline
+        if (gl.isContextLost()) return
+
+        // Match NFC visor 2.0x Retina DPR and follow actual rendered box (full cover in iOS PWA)
         const dpr = Math.min(window.devicePixelRatio || 1, 2)
-        const rect = canvas.getBoundingClientRect()
-        const cssWidth = rect.width > 0 ? rect.width : window.innerWidth
-        const cssHeight = rect.height > 0 ? rect.height : window.innerHeight
+        const rect = (container ?? canvas).getBoundingClientRect()
+        const cssWidth = standalone
+          ? rect.width > 0
+            ? rect.width
+            : window.innerWidth
+          : Math.max(rect.width, window.innerWidth)
+        const cssHeight = standalone
+          ? rect.height > 0
+            ? rect.height
+            : window.innerHeight
+          : Math.max(rect.height, window.innerHeight)
+
         const width = Math.max(1, Math.floor(cssWidth * dpr))
         const height = Math.max(1, Math.floor(cssHeight * dpr))
         if (canvas.width !== width || canvas.height !== height) {
@@ -257,8 +245,130 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         gl.uniform2f(uResolution, width, height)
       }
 
+      const initPipeline = (): boolean => {
+        disposePipeline()
+
+        const gl = canvas.getContext('webgl', {
+          alpha: false,
+          antialias: false,
+          depth: false,
+          stencil: false,
+          powerPreference: 'low-power',
+          preserveDrawingBuffer: false,
+        })
+
+        if (!gl || gl.isContextLost()) {
+          setIsWebGLReady(false)
+          return false
+        }
+
+        const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SOURCE)
+        const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SOURCE)
+        if (!vertexShader || !fragmentShader) {
+          if (vertexShader) gl.deleteShader(vertexShader)
+          if (fragmentShader) gl.deleteShader(fragmentShader)
+          setIsWebGLReady(false)
+          return false
+        }
+
+        const program = gl.createProgram()
+        if (!program) {
+          gl.deleteShader(vertexShader)
+          gl.deleteShader(fragmentShader)
+          setIsWebGLReady(false)
+          return false
+        }
+
+        gl.attachShader(program, vertexShader)
+        gl.attachShader(program, fragmentShader)
+        gl.linkProgram(program)
+
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          gl.deleteProgram(program)
+          gl.deleteShader(vertexShader)
+          gl.deleteShader(fragmentShader)
+          setIsWebGLReady(false)
+          return false
+        }
+
+        gl.useProgram(program)
+
+        const positionBuffer = gl.createBuffer()
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer)
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        )
+
+        const positionLocation = gl.getAttribLocation(program, 'a_position')
+        gl.enableVertexAttribArray(positionLocation)
+        gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0)
+
+        pipeline = {
+          gl,
+          program,
+          vertexShader,
+          fragmentShader,
+          positionBuffer,
+          uTime: gl.getUniformLocation(program, 'u_time'),
+          uResolution: gl.getUniformLocation(program, 'u_resolution'),
+          uIntensity: gl.getUniformLocation(program, 'u_intensity'),
+          uObsidianOrigin: gl.getUniformLocation(program, 'u_obsidian_origin'),
+          uObsidianProgress: gl.getUniformLocation(program, 'u_obsidian_progress'),
+          uSilkC0: gl.getUniformLocation(program, 'u_silk_c0'),
+          uSilkC1: gl.getUniformLocation(program, 'u_silk_c1'),
+          uSilkC2: gl.getUniformLocation(program, 'u_silk_c2'),
+          uSilkC3: gl.getUniformLocation(program, 'u_silk_c3'),
+        }
+
+        resize()
+        setIsWebGLReady(true)
+        return true
+      }
+
+      const stopLoop = () => {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId)
+          rafId = 0
+        }
+      }
+
+      const schedulePostResumeResize = () => {
+        resize()
+        if (postResumeRafId) {
+          window.cancelAnimationFrame(postResumeRafId)
+        }
+        postResumeRafId = window.requestAnimationFrame(() => {
+          postResumeRafId = 0
+          resize()
+        })
+        if (postResumeTimerId !== null) {
+          clearTimeout(postResumeTimerId)
+        }
+        postResumeTimerId = setTimeout(() => {
+          postResumeTimerId = null
+          resize()
+        }, 200)
+      }
+
       const renderFrame = (now: number) => {
+        rafId = 0
         if (isDisposed || isPaused) return
+        if (!pipeline || pipeline.gl.isContextLost()) return
+
+        const {
+          gl,
+          uTime,
+          uIntensity,
+          uObsidianOrigin,
+          uObsidianProgress,
+          uSilkC0,
+          uSilkC1,
+          uSilkC2,
+          uSilkC3,
+        } = pipeline
+
         const dtSec = Math.min(Math.max((now - prevNow) * 0.001, 0), 0.05)
         prevNow = now
         const elapsed = (now - SILK_EPOCH_MS) * 0.001
@@ -299,36 +409,78 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         rafId = window.requestAnimationFrame(renderFrame)
       }
 
-      resize()
-      setIsWebGLReady(true)
-      if (!isPaused) {
+      const startLoopIfReady = () => {
+        if (isDisposed || isPaused || rafId !== 0) return
+        if (!pipeline || pipeline.gl.isContextLost()) return
+        prevNow = performance.now()
         rafId = window.requestAnimationFrame(renderFrame)
       }
 
-      const handleVisibilityChange = () => {
+      const resumeAndSync = () => {
+        if (isDisposed) return
         isPaused = document.hidden
-        if (!isPaused && !isDisposed) {
-          rafId = window.requestAnimationFrame(renderFrame)
-        } else if (rafId) {
-          window.cancelAnimationFrame(rafId)
-          rafId = 0
+        if (isPaused) {
+          stopLoop()
+          return
+        }
+
+        if (!pipeline || pipeline.gl.isContextLost()) {
+          initPipeline()
+        }
+        schedulePostResumeResize()
+        startLoopIfReady()
+      }
+
+      const handleContextLost = (event: Event) => {
+        event.preventDefault()
+        stopLoop()
+        pipeline = null
+        setIsWebGLReady(false)
+      }
+
+      const handleContextRestored = () => {
+        if (isDisposed) return
+        if (initPipeline()) {
+          schedulePostResumeResize()
+          startLoopIfReady()
         }
       }
 
+      if (initPipeline()) {
+        startLoopIfReady()
+      }
+
+      const visualViewport = window.visualViewport
+      let resizeObserver: ResizeObserver | null = null
+      if (typeof ResizeObserver !== 'undefined' && container) {
+        resizeObserver = new ResizeObserver(() => {
+          resize()
+        })
+        resizeObserver.observe(container)
+      }
+
+      canvas.addEventListener('webglcontextlost', handleContextLost)
+      canvas.addEventListener('webglcontextrestored', handleContextRestored)
       window.addEventListener('resize', resize, { passive: true })
-      document.addEventListener('visibilitychange', handleVisibilityChange)
+      window.addEventListener('pageshow', resumeAndSync)
+      visualViewport?.addEventListener('resize', resize)
+      document.addEventListener('visibilitychange', resumeAndSync)
 
       return () => {
         isDisposed = true
-        if (rafId) window.cancelAnimationFrame(rafId)
+        stopLoop()
+        if (postResumeRafId) window.cancelAnimationFrame(postResumeRafId)
+        if (postResumeTimerId !== null) clearTimeout(postResumeTimerId)
+        resizeObserver?.disconnect()
+        canvas.removeEventListener('webglcontextlost', handleContextLost)
+        canvas.removeEventListener('webglcontextrestored', handleContextRestored)
         window.removeEventListener('resize', resize)
-        document.removeEventListener('visibilitychange', handleVisibilityChange)
-        gl.deleteBuffer(positionBuffer)
-        gl.deleteProgram(program)
-        gl.deleteShader(vertexShader)
-        gl.deleteShader(fragmentShader)
+        window.removeEventListener('pageshow', resumeAndSync)
+        visualViewport?.removeEventListener('resize', resize)
+        document.removeEventListener('visibilitychange', resumeAndSync)
+        disposePipeline()
       }
-    }, [])
+    }, [standalone])
 
     const edgeFadeStyle = {
       '--silk-edge-fade-color': activePalette.themeColor,
@@ -338,13 +490,16 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
     return (
       <>
         <div
+          ref={containerRef}
           aria-hidden="true"
           data-testid="liquid-silk-backdrop"
           style={{
             background: activePalette.fallbackBackground,
           }}
           className={`${
-            standalone ? 'absolute inset-0' : 'fixed inset-x-0 top-0 h-[100lvh] min-h-[100dvh]'
+            standalone
+              ? 'absolute inset-0'
+              : 'silk-root-backdrop fixed inset-0 min-h-[100lvh]'
           } pointer-events-none select-none ${layerZClass} overflow-hidden transition-[background] duration-500`}
         >
           {/* Real-time 100% procedural GPU liquid silk wave shader */}

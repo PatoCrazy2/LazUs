@@ -4,8 +4,10 @@ import {
   generateVapidKeyPair,
 } from '../../server/features/notifications/webpush.crypto'
 import {
+  PENDING_NAV_TTL_MS,
   buildNotificationNavigateMessage,
   buildPushSignalMessage,
+  consumePendingNotificationNav,
   deriveDevicePushUiState,
   detectIosDevice,
   detectStandaloneMode,
@@ -16,6 +18,7 @@ import {
   serializeBrowserSubscription,
   shouldSuppressForegroundPush,
   urlBase64ToUint8Array,
+  writePendingNotificationNav,
 } from '../../src/features/notifications'
 
 describe('Push Support, iOS Standalone Guard & Service Worker Logic - Fase 3', () => {
@@ -360,6 +363,58 @@ describe('Push Support, iOS Standalone Guard & Service Worker Logic - Fase 3', (
         type: 'LAZUS_NOTIFICATION_NAVIGATE',
         url: '/',
       })
+    })
+
+    it('persiste y consume atómicamente la navegación pendiente en Cache Storage respetando TTL y Zero-Leak', async () => {
+      const store = new Map<string, Response>()
+      const mockCache = {
+        put: async (key: RequestInfo | URL, value: Response) => {
+          store.set(String(key), value)
+        },
+        match: async (key: RequestInfo | URL) => store.get(String(key))?.clone(),
+        delete: async (key: RequestInfo | URL) => store.delete(String(key)),
+      } as unknown as Cache
+      const mockCacheStorage = {
+        open: async () => mockCache,
+      } as unknown as CacheStorage
+
+      let fakeNow = 10_000
+      const written = await writePendingNotificationNav('/moments?tab=lazus&month=2026-12&bad=1', {
+        cacheStorage: mockCacheStorage,
+        now: () => fakeNow,
+      })
+      expect(written).toBe('/moments?tab=lazus&month=2026-12')
+
+      // Primera lectura consume y borra la entrada
+      const firstRead = await consumePendingNotificationNav({
+        cacheStorage: mockCacheStorage,
+        now: () => fakeNow + 2_000,
+      })
+      expect(firstRead).toBe('/moments?tab=lazus&month=2026-12')
+
+      // Segunda lectura inmediata devuelve null (atómico)
+      const secondRead = await consumePendingNotificationNav({
+        cacheStorage: mockCacheStorage,
+        now: () => fakeNow + 2_500,
+      })
+      expect(secondRead).toBeNull()
+
+      // Entrada expirada (> PENDING_NAV_TTL_MS) se descarta
+      await writePendingNotificationNav('/us?open=notifications', {
+        cacheStorage: mockCacheStorage,
+        now: () => fakeNow,
+      })
+      const expired = await consumePendingNotificationNav({
+        cacheStorage: mockCacheStorage,
+        now: () => fakeNow + PENDING_NAV_TTL_MS + 1,
+      })
+      expect(expired).toBeNull()
+
+      // Entorno sin Cache Storage degrada sin lanzar errores
+      expect(
+        await writePendingNotificationNav('https://evil.example/phish', { cacheStorage: null })
+      ).toBe('/')
+      expect(await consumePendingNotificationNav({ cacheStorage: null })).toBeNull()
     })
   })
 })

@@ -8,6 +8,7 @@ import {
   resolveNotificationTargetUrl,
   shouldSuppressForegroundPush,
 } from './features/notifications/utils/swPushLogic'
+import { writePendingNotificationNav } from './features/notifications/utils/pendingNavigationMailbox'
 
 declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<PrecacheEntry | string>
@@ -111,6 +112,9 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
     const navigateMessage = buildNotificationNavigateMessage(rawUrl)
     const targetHref = resolveNotificationTargetUrl(navigateMessage.url, self.location.origin)
 
+    // Guardar en Cache Storage antes de enfocar/abrir para garantizar entrega en iOS cuando la PWA despierta
+    await writePendingNotificationNav(navigateMessage.url)
+
     const windowClients = await self.clients.matchAll({
       type: 'window',
       includeUncontrolled: true,
@@ -119,12 +123,12 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
     for (const client of windowClients) {
       if (client.url.startsWith(self.location.origin) && 'focus' in client) {
         try {
-          client.postMessage(navigateMessage)
+          const focusedClient = await client.focus()
+          ;(focusedClient ?? client).postMessage(navigateMessage)
+          return
         } catch {
-          // Ignorar si el cliente está cerrándose; fallback a openWindow si aplica
+          // Si client.focus() falla en iOS (cliente suspendido/evicted), intentar siguiente cliente o openWindow
         }
-        await client.focus().catch(() => undefined)
-        return
       }
     }
 

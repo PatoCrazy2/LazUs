@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../../server'
 import { MUSIC_SEARCH_RATE_LIMIT_MAX_ATTEMPTS } from '../../server/features/activities/activities.routes'
@@ -140,6 +142,9 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     expect(prodRes.headers.get('x-frame-options')).toBe('DENY')
     expect(prodRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
     expect(prodRes.headers.get('permissions-policy')).toBe('geolocation=(), payment=(), usb=()')
+    expect(prodRes.headers.get('content-security-policy')).toBe(
+      "default-src 'none'; frame-ancestors 'none'"
+    )
     expect(prodRes.headers.get('strict-transport-security')).toBe(
       'max-age=31536000; includeSubDomains'
     )
@@ -312,5 +317,116 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
       baseEnv
     )
     expect(otherUserRes.status).toBe(200)
+  })
+
+  it('7. JSON mal formado devuelve 400 (nunca 500) en login, registro y recuperar contraseña', async () => {
+    const endpoints = ['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password']
+
+    for (const endpoint of endpoints) {
+      const res = await app.request(
+        endpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{"email": "broken-json',
+        },
+        prodEnv
+      )
+
+      expect(res.status).toBe(400)
+      const body = (await res.json()) as Record<string, unknown>
+      expect(body).toEqual({ error: 'Cuerpo JSON mal formado' })
+    }
+  })
+
+  it('8. Errores de validación Zod devuelven contrato sanitizado { error: string } sin ZodError ni issues', async () => {
+    // 1. Campo con mensaje personalizado (correo inválido)
+    const invalidEmailRes = await app.request(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'no-es-correo', password: 'Password123' }),
+      },
+      prodEnv
+    )
+    expect(invalidEmailRes.status).toBe(400)
+    const invalidEmailBody = (await invalidEmailRes.json()) as Record<string, unknown>
+    expect(Object.keys(invalidEmailBody)).toEqual(['error'])
+    expect(typeof invalidEmailBody.error).toBe('string')
+    expect(invalidEmailBody.error).toBe('El correo electrónico no es válido')
+    expect('issues' in invalidEmailBody).toBe(false)
+    expect('success' in invalidEmailBody).toBe(false)
+
+    // 2. Campo extra no permitido (.strict()) -> mensaje genérico sin exponer nombres internos
+    const extraKeyRes = await app.request(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'ana@example.com', isAdmin: true }),
+      },
+      prodEnv
+    )
+    expect(extraKeyRes.status).toBe(400)
+    const extraKeyBody = (await extraKeyRes.json()) as Record<string, unknown>
+    expect(extraKeyBody).toEqual({ error: 'Datos de entrada inválidos' })
+  })
+
+  it('9. public/_headers define HSTS, Referrer-Policy y CSP calibrada para páginas HTML en Cloudflare Static Assets', () => {
+    const raw = readFileSync(resolve(process.cwd(), 'public/_headers'), 'utf8')
+    const lines = raw
+      .split(/\r?\n/)
+      .map((line) => line.trimEnd())
+      .filter((line) => line.trim().length > 0 && !line.trimStart().startsWith('#'))
+
+    expect(lines[0]).toBe('/*')
+
+    const headers = new Map<string, string>()
+    for (const line of lines.slice(1)) {
+      expect(line.length).toBeLessThan(2000)
+      const match = /^\s+([^:]+):\s*(.+)$/.exec(line)
+      expect(match).not.toBeNull()
+      headers.set(match![1].toLowerCase(), match![2])
+    }
+
+    expect(headers.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains')
+    expect(headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
+    expect(headers.get('x-content-type-options')).toBe('nosniff')
+    expect(headers.get('x-frame-options')).toBe('DENY')
+    expect(headers.get('permissions-policy')).toBe('geolocation=(), payment=(), usb=()')
+
+    const csp = headers.get('content-security-policy') || ''
+    const directives = new Map<string, string>(
+      csp
+        .split(';')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const [name, ...rest] = part.split(/\s+/)
+          return [name, rest.join(' ')]
+        })
+    )
+
+    const scriptSrc = directives.get('script-src') || ''
+    expect(scriptSrc).not.toContain("'unsafe-inline'")
+    expect(scriptSrc).not.toContain("'unsafe-eval'")
+    expect(scriptSrc).toContain("'self'")
+    expect(scriptSrc).toContain("'wasm-unsafe-eval'")
+    expect(scriptSrc).toContain('https://challenges.cloudflare.com')
+
+    expect(directives.get('frame-src')).toContain('https://challenges.cloudflare.com')
+    expect(directives.get('worker-src')).toContain("'self'")
+    expect(directives.get('worker-src')).toContain('blob:')
+    expect(directives.get('connect-src')).toContain('wss://lazus.app')
+    expect(directives.get('connect-src')).toContain('https://*.r2.cloudflarestorage.com')
+    expect(directives.get('img-src')).toContain('https://*.r2.cloudflarestorage.com')
+    expect(directives.get('img-src')).toContain('https://*.mzstatic.com')
+    expect(directives.get('img-src')).toContain('https://*.googleusercontent.com')
+    expect(directives.get('media-src')).toContain('https://*.itunes.apple.com')
+    expect(directives.get('style-src')).toContain('https://fonts.googleapis.com')
+    expect(directives.get('font-src')).toContain('https://fonts.gstatic.com')
+    expect(directives.get('object-src')).toBe("'none'")
+    expect(directives.get('frame-ancestors')).toBe("'none'")
   })
 })

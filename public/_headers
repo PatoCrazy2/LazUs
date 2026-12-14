@@ -1,0 +1,8 @@
+# Cabeceras HTTP de seguridad para Cloudflare Workers Static Assets (páginas HTML y assets de la PWA)
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' blob: data: https://*.r2.cloudflarestorage.com https://*.mzstatic.com https://*.googleusercontent.com; media-src 'self' blob: data: https://*.r2.cloudflarestorage.com https://*.mzstatic.com https://*.itunes.apple.com; connect-src 'self' blob: data: wss://lazus.app https://challenges.cloudflare.com https://*.r2.cloudflarestorage.com https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; frame-src https://challenges.cloudflare.com; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'

@@ -4,6 +4,7 @@ import {
   LoginInputSchema,
   RegisterInputSchema,
   ResetPasswordInputSchema,
+  sanitizeInternalRedirect,
   VerifyEmailInputSchema,
 } from '../../shared'
 import {
@@ -218,6 +219,17 @@ describe('Auth UI Feature Contract and Schema Guard Tests', () => {
         authTransitionStore.finish()
         vi.useRealTimers()
       }
+    })
+
+    it('sanitizeInternalRedirect allows safe relative paths and blocks open redirects', () => {
+      expect(sanitizeInternalRedirect('/moments?tab=lazus')).toBe('/moments?tab=lazus')
+      expect(sanitizeInternalRedirect('/link/LZ-ABCD')).toBe('/link/LZ-ABCD')
+      expect(sanitizeInternalRedirect('//evil.com/phish')).toBeUndefined()
+      expect(sanitizeInternalRedirect('/\\evil.com/phish')).toBeUndefined()
+      expect(sanitizeInternalRedirect('https://evil.com')).toBeUndefined()
+      expect(sanitizeInternalRedirect('/safe\r\nLocation: https://evil.com')).toBeUndefined()
+      expect(sanitizeInternalRedirect(undefined)).toBeUndefined()
+      expect(sanitizeInternalRedirect('')).toBeUndefined()
     })
   })
 })

@@ -169,12 +169,24 @@ export class AuthService {
     }
   }
 
-  // --- Login con Rate Limiting Dual ---
+  // --- Login con Rate Limiting Triple (IP global + IP/Email + Email global) ---
   async login(input: LoginInput, ip: string) {
+    const ipGlobalKey = `ip:login_global:${ip}`
     const ipKey = `ip:login:${ip}:${input.email}`
     const emailKey = `email:login:${input.email}`
 
-    // 1. Verificar Rate Limit Local (IP+Email: 5 intentos / 15 min) y Global (Email: 20 intentos / 1h)
+    // 1. Verificar Rate Limit: IP Global (25/15m anti-spraying), Local IP+Email (5/15m) y Global Email (20/1h)
+    const ipGlobalCheck = await this.repository.checkRateLimit(ipGlobalKey)
+    if (!ipGlobalCheck.allowed) {
+      const err = new Error('Demasiados intentos fallidos desde esta IP. Intenta más tarde.') as Error & {
+        status?: number
+        retryAfter?: number
+      }
+      err.status = 429
+      err.retryAfter = ipGlobalCheck.retryAfterSeconds
+      throw err
+    }
+
     const ipCheck = await this.repository.checkRateLimit(ipKey)
     if (!ipCheck.allowed) {
       const err = new Error('Demasiados intentos fallidos desde esta IP. Intenta más tarde.') as Error & {
@@ -200,22 +212,27 @@ export class AuthService {
     // 2. Buscar usuario
     const user = await this.repository.findUserByEmail(input.email)
 
-    // 3. Verificar contraseña con tolerancia a passwordHash null (§2.9)
+    // 3. Verificar contraseña con tolerancia a passwordHash null y trabajo PBKDF2 constante (§2.9)
     const isValid = await verifyPassword(input.password, user?.passwordHash)
 
     if (!user || !isValid) {
-      // Registrar intento fallido en ambos contadores
-      await this.repository.recordFailedAttempt(ipKey, 5, 900, 900)
-      await this.repository.recordFailedAttempt(emailKey, 20, 3600, 3600)
+      // Registrar intento fallido de forma atómica en los tres contadores
+      await Promise.all([
+        this.repository.recordFailedAttempt(ipGlobalKey, 25, 900, 900),
+        this.repository.recordFailedAttempt(ipKey, 5, 900, 900),
+        this.repository.recordFailedAttempt(emailKey, 20, 3600, 3600),
+      ])
 
       const err = new Error('Credenciales inválidas') as Error & { status?: number }
       err.status = 401
       throw err
     }
 
-    // 4. Limpiar contadores al acertar las credenciales
-    await this.repository.resetRateLimit(ipKey)
-    await this.repository.resetRateLimit(emailKey)
+    // 4. Limpiar contadores por cuenta al acertar (ipGlobalKey expira por ventana para evitar bypass)
+    await Promise.all([
+      this.repository.resetRateLimit(ipKey),
+      this.repository.resetRateLimit(emailKey),
+    ])
 
     // 5. Emitir nueva sesión (30 días)
     const rawSessionToken = generateRandomToken(32)

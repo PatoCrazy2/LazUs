@@ -5,6 +5,7 @@ import {
   ContextualPushPrompt,
   IosStandaloneInstallGuide,
   PushSettingsModal,
+  createNotificationNavigationDispatcher,
   parseNotificationNavigateEvent,
   shouldShowPostSealPushModal,
 } from '../../src/features/notifications'
@@ -171,5 +172,47 @@ describe('parseNotificationNavigateEvent - Deep-linking SPA desde Service Worker
         secret: 'should-fail',
       })
     ).toBeNull()
+  })
+
+  it('deduplica navegaciones repetidas entre postMessage y visibilitychange y evita re-navegar en cold boot', () => {
+    const navigated: string[] = []
+    let fakeNow = 1_000
+    let currentRelativeUrl = '/'
+
+    const dispatch = createNotificationNavigationDispatcher((url) => navigated.push(url), {
+      dedupeWindowMs: 1_500,
+      now: () => fakeNow,
+      getCurrentRelativeUrl: () => currentRelativeUrl,
+    })
+
+    // 1. Llega por postMessage -> navega
+    expect(dispatch('/moments?tab=lazus&month=2026-12', 'message')).toBe(true)
+    expect(navigated).toEqual(['/moments?tab=lazus&month=2026-12'])
+
+    // 2. 300ms después llega por visibilitychange con la misma URL -> deduplicado
+    fakeNow += 300
+    expect(dispatch('/moments?tab=lazus&month=2026-12', 'mailbox_resume')).toBe(false)
+    expect(navigated).toHaveLength(1)
+
+    // 3. Pasada la ventana de deduplicación vuelve a permitirse
+    fakeNow += 1_600
+    expect(dispatch('/moments?tab=lazus&month=2026-12', 'mailbox_resume')).toBe(true)
+    expect(navigated).toHaveLength(2)
+
+    // 4. En arranque en frío (mailbox_mount), si openWindow ya aterrizó en targetUrl no duplica navegación
+    currentRelativeUrl = '/us?open=notifications'
+    fakeNow += 5_000
+    expect(dispatch('/us?open=notifications', 'mailbox_mount')).toBe(false)
+    expect(navigated).toHaveLength(2)
+
+    // 5. Si iOS abrió start_url `/` ignorando openWindow, mailbox_mount sí navega al destino real
+    currentRelativeUrl = '/'
+    fakeNow += 5_000
+    expect(dispatch('/us?focus=anniversary', 'mailbox_mount')).toBe(true)
+    expect(navigated).toEqual([
+      '/moments?tab=lazus&month=2026-12',
+      '/moments?tab=lazus&month=2026-12',
+      '/us?focus=anniversary',
+    ])
   })
 })

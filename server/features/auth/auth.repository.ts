@@ -353,7 +353,8 @@ export class AuthRepository {
   }
 
   /**
-   * Registra un intento fallido y bloquea si se supera maxAttempts dentro del periodo de ventana.
+   * Registra un intento fallido de forma atómica (`INSERT ... ON CONFLICT DO UPDATE ... RETURNING`)
+   * y bloquea si se alcanza `maxAttempts` dentro de la ventana.
    */
   async recordFailedAttempt(
     identifier: string,
@@ -365,59 +366,59 @@ export class AuthRepository {
     retryAfterSeconds?: number
   }> {
     const now = new Date()
-    const windowStart = new Date(now.getTime() - windowSeconds * 1000)
+    const nowIso = now.toISOString()
+    const windowStartIso = new Date(now.getTime() - windowSeconds * 1000).toISOString()
+    const lockoutUntil = new Date(now.getTime() + lockoutSeconds * 1000)
+    const lockoutUntilIso = lockoutUntil.toISOString()
+    const initialLockedUntil = maxAttempts <= 1 ? lockoutUntil : null
+    const initialLockedUntilSql = initialLockedUntil
+      ? sql`${initialLockedUntil.toISOString()}::timestamptz`
+      : sql`NULL`
 
-    const record = await this.db
-      .select()
-      .from(loginAttempts)
-      .where(eq(loginAttempts.identifier, identifier))
-      .limit(1)
-
-    const row = record[0]
-
-    if (!row) {
-      await this.db.insert(loginAttempts).values({
+    const [row] = await this.db
+      .insert(loginAttempts)
+      .values({
         identifier,
         attemptCount: 1,
+        lockedUntil: initialLockedUntil,
         lastAttemptAt: now,
       })
-      return { locked: false }
-    }
-
-    // Si el último intento fue fuera de la ventana y no está bloqueado, reiniciar contador
-    if (row.lastAttemptAt < windowStart && (!row.lockedUntil || row.lockedUntil <= now)) {
-      await this.db
-        .update(loginAttempts)
-        .set({
-          attemptCount: 1,
-          lockedUntil: null,
-          lastAttemptAt: now,
-        })
-        .where(eq(loginAttempts.id, row.id))
-      return { locked: false }
-    }
-
-    const newCount = row.attemptCount + 1
-    if (newCount >= maxAttempts) {
-      const lockedUntil = new Date(now.getTime() + lockoutSeconds * 1000)
-      await this.db
-        .update(loginAttempts)
-        .set({
-          attemptCount: newCount,
-          lockedUntil,
-          lastAttemptAt: now,
-        })
-        .where(eq(loginAttempts.id, row.id))
-      return { locked: true, retryAfterSeconds: lockoutSeconds }
-    }
-
-    await this.db
-      .update(loginAttempts)
-      .set({
-        attemptCount: newCount,
-        lastAttemptAt: now,
+      .onConflictDoUpdate({
+        target: loginAttempts.identifier,
+        set: {
+          attemptCount: sql`CASE
+            WHEN ${loginAttempts.lockedUntil} IS NOT NULL AND ${loginAttempts.lockedUntil} > ${nowIso}::timestamptz
+              THEN ${loginAttempts.attemptCount} + 1
+            WHEN (${loginAttempts.lockedUntil} IS NOT NULL AND ${loginAttempts.lockedUntil} <= ${nowIso}::timestamptz)
+              OR (${loginAttempts.lockedUntil} IS NULL AND ${loginAttempts.lastAttemptAt} < ${windowStartIso}::timestamptz)
+              THEN 1
+            ELSE ${loginAttempts.attemptCount} + 1
+          END`,
+          lockedUntil: sql`CASE
+            WHEN ${loginAttempts.lockedUntil} IS NOT NULL AND ${loginAttempts.lockedUntil} > ${nowIso}::timestamptz
+              THEN ${loginAttempts.lockedUntil}
+            WHEN (${loginAttempts.lockedUntil} IS NOT NULL AND ${loginAttempts.lockedUntil} <= ${nowIso}::timestamptz)
+              OR (${loginAttempts.lockedUntil} IS NULL AND ${loginAttempts.lastAttemptAt} < ${windowStartIso}::timestamptz)
+              THEN ${initialLockedUntilSql}
+            WHEN ${loginAttempts.attemptCount} + 1 >= ${maxAttempts}
+              THEN ${lockoutUntilIso}::timestamptz
+            ELSE NULL
+          END`,
+          lastAttemptAt: sql`${nowIso}::timestamptz`,
+        },
       })
-      .where(eq(loginAttempts.id, row.id))
+      .returning({
+        attemptCount: loginAttempts.attemptCount,
+        lockedUntil: loginAttempts.lockedUntil,
+      })
+
+    if (row?.lockedUntil && row.lockedUntil > now) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((row.lockedUntil.getTime() - now.getTime()) / 1000)
+      )
+      return { locked: true, retryAfterSeconds }
+    }
 
     return { locked: false }
   }

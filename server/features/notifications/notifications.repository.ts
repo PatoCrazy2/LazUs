@@ -1,6 +1,13 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { DbClient } from '../../db'
-import { coupleMembers, pushSubscriptions, users } from '../../db/schema'
+import {
+  coupleMembers,
+  couples,
+  dailyActivities,
+  pushSubscriptions,
+  submissions,
+  users,
+} from '../../db/schema'
 
 export interface StoredPushSubscription {
   id: string
@@ -8,6 +15,12 @@ export interface StoredPushSubscription {
   endpoint: string
   p256dh: string
   auth: string
+}
+
+export interface ActiveCouplePushGroup {
+  coupleId: string
+  timezone: string
+  subscriptions: StoredPushSubscription[]
 }
 
 export class NotificationsRepository {
@@ -182,5 +195,59 @@ export class NotificationsRepository {
       .update(pushSubscriptions)
       .set({ lastUsedAt: new Date() })
       .where(inArray(pushSubscriptions.endpoint, endpoints))
+  }
+
+  async findActiveCouplesWithPushSubscriptions(): Promise<ActiveCouplePushGroup[]> {
+    const rows = await this.db
+      .select({
+        coupleId: couples.id,
+        timezone: couples.timezone,
+        id: pushSubscriptions.id,
+        userId: pushSubscriptions.userId,
+        endpoint: pushSubscriptions.endpoint,
+        p256dh: pushSubscriptions.p256dh,
+        auth: pushSubscriptions.auth,
+      })
+      .from(couples)
+      .innerJoin(coupleMembers, eq(coupleMembers.coupleId, couples.id))
+      .innerJoin(pushSubscriptions, eq(pushSubscriptions.userId, coupleMembers.userId))
+      .where(eq(couples.status, 'active'))
+
+    const grouped = new Map<string, ActiveCouplePushGroup>()
+    for (const row of rows) {
+      let entry = grouped.get(row.coupleId)
+      if (!entry) {
+        entry = {
+          coupleId: row.coupleId,
+          timezone: row.timezone,
+          subscriptions: [],
+        }
+        grouped.set(row.coupleId, entry)
+      }
+      entry.subscriptions.push({
+        id: row.id,
+        userId: row.userId,
+        endpoint: row.endpoint,
+        p256dh: row.p256dh,
+        auth: row.auth,
+      })
+    }
+
+    return Array.from(grouped.values())
+  }
+
+  async findSubmittedUserIdsForDate(coupleId: string, logicalDate: string): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ userId: submissions.userId })
+      .from(dailyActivities)
+      .innerJoin(submissions, eq(submissions.activityId, dailyActivities.id))
+      .where(
+        and(
+          eq(dailyActivities.coupleId, coupleId),
+          eq(dailyActivities.logicalDate, logicalDate)
+        )
+      )
+
+    return new Set(rows.map((row) => row.userId))
   }
 }
