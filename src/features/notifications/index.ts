@@ -26,6 +26,12 @@ export {
   type PushEnvironmentSnapshot,
 } from './utils/pushSupport'
 export {
+  PENDING_NAV_TTL_MS,
+  consumePendingNotificationNav,
+  writePendingNotificationNav,
+  type PendingNavCacheOptions,
+} from './utils/pendingNavigationMailbox'
+export {
   buildNotificationNavigateMessage,
   buildPushSignalMessage,
   parseIncomingPushPayload,
