@@ -1,4 +1,5 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
+import { sanitizeInternalRedirect } from '../../../../shared'
 import { authTransitionStore } from '../store/authTransition'
 
 interface GoogleAuthButtonProps {
@@ -21,12 +22,28 @@ export const GoogleAuthButton = memo(function GoogleAuthButton({
 }: GoogleAuthButtonProps) {
   const [isRedirecting, setIsRedirecting] = useState(false)
 
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setIsRedirecting(false)
+        authTransitionStore.clearPendingOAuthBurst()
+      }
+    }
+    window.addEventListener('pageshow', handlePageShow)
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow)
+    }
+  }, [])
+
   const handleGoogleSignIn = () => {
     if (disabled || isRedirecting) return
     setIsRedirecting(true)
     authTransitionStore.markPendingOAuthBurst()
     // Direct native browser redirection: lets Edge Worker handle OAuth 302 directly
-    const targetUrl = redirect ? `/api/auth/google?redirect=${encodeURIComponent(redirect)}` : '/api/auth/google'
+    const safeRedirect = sanitizeInternalRedirect(redirect)
+    const targetUrl = safeRedirect
+      ? `/api/auth/google?redirect=${encodeURIComponent(safeRedirect)}`
+      : '/api/auth/google'
     window.location.href = targetUrl
   }
 

@@ -133,8 +133,9 @@ La autenticación de LazUs sigue los estándares más estrictos de seguridad edg
   3. Revoca todas las sesiones activas del atacante o impostor.
   4. Purga todos los tokens de autenticación pendientes.
 - **Verificación de Email Anti-Prefetching (`POST /api/auth/verify-email`):** Diseñado para evitar que escáneres de correo corporativo (Outlook Safe Links, Google Workspace) invaliden tokens mediante prefetching con `GET`. La verificación requiere interacción mutante del usuario vía `POST` y responde con la cabecera `Referrer-Policy: no-referrer`.
-- **Rate Limiting Dual Atómico en PostgreSQL:** 
-  - **Local (`ip:login:email`):** Máximo 5 intentos fallidos en 15 minutos por IP.
+- **Rate Limiting Triple Atómico en PostgreSQL (`INSERT ... ON CONFLICT DO UPDATE`):** 
+  - **IP Global (`ip:login_global:<ip>`):** Máximo 25 intentos fallidos en 15 minutos por IP (anti-*password spraying* / *credential stuffing*, no se limpia al iniciar sesión).
+  - **Local (`ip:login:<ip>:<email>`):** Máximo 5 intentos fallidos en 15 minutos por IP+correo.
   - **Global (`email:login:<email>`):** Máximo 20 intentos fallidos acumulados en 1 hora independientemente de la IP (protección contra botnets y proxies rotativos).
 - **Cuentas Híbridas y Reseteo con Orden Estricto:** Los usuarios creados con Google OAuth (`password_hash = NULL`) pueden usar `forgot-password` $\rightarrow$ `reset-password` para asignar contraseña. El reseteo sigue el orden estricto: validar token $\rightarrow$ actualizar hash $\rightarrow$ marcar token consumido $\rightarrow$ purgar sesiones previas $\rightarrow$ emitir nueva sesión.
 - **Envío de Correo Resiliente (Resend):** Envíos no bloqueantes envueltos en `try/catch`. En caso de límites de sandbox o fallos de red, el registro y los tokens persisten en BD y se imprimen en logs en desarrollo sin quebrar la respuesta HTTP.

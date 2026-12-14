@@ -268,4 +268,150 @@ describe('Dual Rate Limiting (Local IP+Email & Global Email Anti-Botnet §2.3)',
     )
     expect(forgotMissingRes.status).toBe(400)
   })
+
+  it('debe bloquear password spraying desde 1 sola IP contra múltiples correos distintos (IP global 25/15m)', async () => {
+    const attackerIp = '198.51.100.200'
+
+    // Cuenta propia del atacante para verificar que acertar un login NO reinicia el contador global por IP
+    await app.request(
+      '/api/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'attacker.own@example.com',
+          displayName: 'Attacker',
+          password: 'Password123!',
+        }),
+      },
+      env
+    )
+
+    // 20 fallos contra correos distintos
+    for (let i = 1; i <= 20; i++) {
+      const res = await app.request(
+        '/api/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'cf-connecting-ip': attackerIp,
+          },
+          body: JSON.stringify({
+            email: `spray.target.${i}@example.com`,
+            password: 'CommonPassword123',
+          }),
+        },
+        env
+      )
+      expect(res.status).toBe(401)
+    }
+
+    // Login exitoso en cuenta propia no debe limpiar ip:login_global
+    const ownLogin = await app.request(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': attackerIp,
+        },
+        body: JSON.stringify({
+          email: 'attacker.own@example.com',
+          password: 'Password123!',
+        }),
+      },
+      env
+    )
+    expect(ownLogin.status).toBe(200)
+
+    // 5 fallos más completan el límite de 25 por IP global
+    for (let i = 21; i <= 25; i++) {
+      const res = await app.request(
+        '/api/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'cf-connecting-ip': attackerIp,
+          },
+          body: JSON.stringify({
+            email: `spray.target.${i}@example.com`,
+            password: 'CommonPassword123',
+          }),
+        },
+        env
+      )
+      expect(res.status).toBe(401)
+    }
+
+    // El intento 26 con un correo nuevo debe recibir 429 + Retry-After
+    const blockedRes = await app.request(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': attackerIp,
+        },
+        body: JSON.stringify({
+          email: 'spray.target.26@example.com',
+          password: 'CommonPassword123',
+        }),
+      },
+      env
+    )
+
+    expect(blockedRes.status).toBe(429)
+    expect(Number(blockedRes.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1)
+  })
+
+  it('debe contabilizar intentos concurrentes en paralelo de forma atómica sin errores 500', async () => {
+    const burstIp = '198.51.100.201'
+    const targetEmail = 'burst.atomic@example.com'
+
+    const burstResponses = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        app.request(
+          '/api/auth/login',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'cf-connecting-ip': burstIp,
+            },
+            body: JSON.stringify({
+              email: targetEmail,
+              password: 'WrongPassword123',
+            }),
+          },
+          env
+        )
+      )
+    )
+
+    for (const res of burstResponses) {
+      expect([401, 429]).toContain(res.status)
+    }
+
+    // Tras 6 intentos fallidos en paralelo, el siguiente debe quedar bloqueado con 429
+    const followUp = await app.request(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': burstIp,
+        },
+        body: JSON.stringify({
+          email: targetEmail,
+          password: 'WrongPassword123',
+        }),
+      },
+      env
+    )
+
+    expect(followUp.status).toBe(429)
+    expect(Number(followUp.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1)
+  })
 })

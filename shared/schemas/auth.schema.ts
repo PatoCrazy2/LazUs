@@ -143,3 +143,20 @@ export const AuthUserDtoSchema = z.object({
 })
 
 export type AuthUserDto = z.infer<typeof AuthUserDtoSchema>
+
+/**
+ * Sanitiza rutas internas de redirección post-auth (bloquea open redirects como
+ * `//evil.com`, `/\evil.com`, esquemas absolutos o saltos de línea).
+ */
+export function sanitizeInternalRedirect(path?: string | null): string | undefined {
+  if (
+    !path ||
+    !path.startsWith('/') ||
+    path.startsWith('//') ||
+    path.startsWith('/\\') ||
+    /[\r\n]/.test(path)
+  ) {
+    return undefined
+  }
+  return path
+}

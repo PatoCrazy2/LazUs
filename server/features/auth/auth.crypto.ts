@@ -78,69 +78,15 @@ export function base64UrlDecode(str: string): Uint8Array {
 
 const PBKDF2_ITERATIONS = 100000
 const PBKDF2_KEY_LEN = 32 // 256 bits
+const DUMMY_PBKDF2_SALT_HEX = '000102030405060708090a0b0c0d0e0f'
+const DUMMY_PBKDF2_HASH_HEX = '0'.repeat(64)
 
-/**
- * Hashear contraseña utilizando PBKDF2 con salt criptográfico de 16 bytes y 100,000 iteraciones.
- * Formato resultante: pbkdf2:sha256:100000:<salt_hex>:<hash_hex>
- */
-export async function hashPassword(password: string): Promise<string> {
-  const salt = getRandomBytes(16)
-  const encoder = new TextEncoder()
-
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(password),
-    { name: 'PBKDF2' },
-    false,
-    ['deriveBits']
-  )
-
-  const derivedBits = await crypto.subtle.deriveBits(
-    {
-      name: 'PBKDF2',
-      salt: salt as unknown as BufferSource,
-      iterations: PBKDF2_ITERATIONS,
-      hash: 'SHA-256',
-    },
-    keyMaterial,
-    PBKDF2_KEY_LEN * 8
-  )
-
-  const saltHex = bufferToHex(salt)
-  const hashHex = bufferToHex(derivedBits)
-
-  return `pbkdf2:sha256:${PBKDF2_ITERATIONS}:${saltHex}:${hashHex}`
-}
-
-/**
- * Verificar contraseña contra el hash almacenado en formato PBKDF2.
- * Invariante canónica (§2.9): Tolerancia estricta a password_hash = NULL / undefined.
- * Si storedHash es nulo o inválido, retorna false de inmediato sin arrojar excepción 500.
- */
-export async function verifyPassword(
+async function derivePbkdf2Hex(
   password: string,
-  storedHash?: string | null
-): Promise<boolean> {
-  if (!storedHash || typeof storedHash !== 'string') {
-    return false
-  }
-
-  const parts = storedHash.split(':')
-  if (parts.length !== 5 || parts[0] !== 'pbkdf2' || parts[1] !== 'sha256') {
-    return false
-  }
-
-  const iterations = parseInt(parts[2], 10)
-  const saltHex = parts[3]
-  const originalHashHex = parts[4]
-
-  if (isNaN(iterations) || !saltHex || !originalHashHex) {
-    return false
-  }
-
-  const salt = hexToBuffer(saltHex)
+  salt: Uint8Array,
+  iterations: number
+): Promise<string> {
   const encoder = new TextEncoder()
-
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
     encoder.encode(password),
@@ -160,8 +106,54 @@ export async function verifyPassword(
     PBKDF2_KEY_LEN * 8
   )
 
-  const computedHashHex = bufferToHex(derivedBits)
-  return timingSafeEqual(computedHashHex, originalHashHex)
+  return bufferToHex(derivedBits)
+}
+
+/**
+ * Hashear contraseña utilizando PBKDF2 con salt criptográfico de 16 bytes y 100,000 iteraciones.
+ * Formato resultante: pbkdf2:sha256:100000:<salt_hex>:<hash_hex>
+ */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = getRandomBytes(16)
+  const saltHex = bufferToHex(salt)
+  const hashHex = await derivePbkdf2Hex(password, salt, PBKDF2_ITERATIONS)
+
+  return `pbkdf2:sha256:${PBKDF2_ITERATIONS}:${saltHex}:${hashHex}`
+}
+
+/**
+ * Verificar contraseña contra el hash almacenado en formato PBKDF2.
+ * Invariante canónica (§2.9): Tolerancia estricta a password_hash = NULL / undefined.
+ * Ejecuta una derivación PBKDF2 dummy cuando el hash es nulo o inválido para igualar
+ * latencia (anti-enumeración por timing) y retorna false sin arrojar excepción 500.
+ */
+export async function verifyPassword(
+  password: string,
+  storedHash?: string | null
+): Promise<boolean> {
+  let iterations = PBKDF2_ITERATIONS
+  let saltHex = DUMMY_PBKDF2_SALT_HEX
+  let originalHashHex = DUMMY_PBKDF2_HASH_HEX
+  let hasValidStoredHash = false
+
+  if (storedHash && typeof storedHash === 'string') {
+    const parts = storedHash.split(':')
+    if (parts.length === 5 && parts[0] === 'pbkdf2' && parts[1] === 'sha256') {
+      const parsedIterations = parseInt(parts[2], 10)
+      if (!isNaN(parsedIterations) && parsedIterations > 0 && parts[3] && parts[4]) {
+        iterations = parsedIterations
+        saltHex = parts[3]
+        originalHashHex = parts[4]
+        hasValidStoredHash = true
+      }
+    }
+  }
+
+  const salt = hexToBuffer(saltHex)
+  const computedHashHex = await derivePbkdf2Hex(password, salt, iterations)
+  const matches = timingSafeEqual(computedHashHex, originalHashHex)
+
+  return hasValidStoredHash && matches
 }
 
 /**

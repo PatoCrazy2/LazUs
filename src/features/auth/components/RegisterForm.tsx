@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Check, Eye, EyeOff, Lock, Mail, User, X } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import lazusWordmark from '../../../assets/lazus-wordmark.webp'
-import { RegisterInputSchema } from '../../../../shared'
+import { RegisterInputSchema, sanitizeInternalRedirect } from '../../../../shared'
 import { AuthApiError } from '../api/auth.api'
 import { useAuth } from '../hooks/useAuth'
 import { useRetryAfterCountdown } from '../hooks/useRetryAfterCountdown'
@@ -48,8 +48,9 @@ export function RegisterForm() {
 
   const handleBurstComplete = useCallback(() => {
     finishAuthTransition()
-    if (redirectTarget && redirectTarget.startsWith('/')) {
-      window.location.href = redirectTarget
+    const safeRedirect = sanitizeInternalRedirect(redirectTarget)
+    if (safeRedirect) {
+      window.location.href = safeRedirect
     } else {
       void navigate({ to: '/', replace: true })
     }

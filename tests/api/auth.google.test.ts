@@ -198,4 +198,44 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe(`${env.APP_BASE_URL}/`)
   })
+
+  it('debe bloquear open redirect con barra invertida (/\\evil.com) en returnTo', async () => {
+    const validState = await signOAuthState(
+      {
+        codeVerifier: 'mock_code_verifier_backslash_redirect',
+        nonce: 'nonce_backslash_redirect',
+        timestamp: Date.now(),
+        returnTo: '/\\evil.com/phish',
+      },
+      env.AUTH_SECRET
+    )
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const urlStr = String(url)
+      if (urlStr.includes('oauth2.googleapis.com/token')) {
+        return new Response(JSON.stringify({ access_token: 'google_token_safe_2' }), { status: 200 })
+      }
+      if (urlStr.includes('googleapis.com/oauth2/v3/userinfo')) {
+        return new Response(
+          JSON.stringify({
+            sub: 'google_id_safe_redirect_2',
+            email: 'safe.redirect2@gmail.com',
+            email_verified: true,
+            name: 'Safe Redirect User 2',
+          }),
+          { status: 200 }
+        )
+      }
+      return new Response('Not Found', { status: 404 })
+    })
+
+    const res = await app.request(
+      `/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(validState)}`,
+      {},
+      env
+    )
+
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe(`${env.APP_BASE_URL}/`)
+  })
 })

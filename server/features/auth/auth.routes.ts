@@ -7,6 +7,7 @@ import {
   RegisterInputSchema,
   ResendVerificationInputSchema,
   ResetPasswordInputSchema,
+  sanitizeInternalRedirect,
   SetPasswordInputSchema,
   UpdateProfileInputSchema,
   VerifyEmailInputSchema,
@@ -62,10 +63,7 @@ function buildGoogleRedirectUri(c: any, env: AuthServiceEnv): string {
 }
 
 function sanitizeReturnTo(path?: string | null): string | undefined {
-  if (!path || !path.startsWith('/') || path.startsWith('//')) {
-    return undefined
-  }
-  return path
+  return sanitizeInternalRedirect(path)
 }
 
 function buildAppRedirectUrl(env: AuthServiceEnv, path: string): string {
