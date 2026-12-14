@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { HTTPException } from 'hono/http-exception'
 import { sql } from 'drizzle-orm'
 import { createRequestDb, getDb, type DbClient } from './db'
 import { activitiesRouter } from './features/activities/activities.routes'
@@ -179,6 +180,14 @@ app.use('/api/*', async (c, next) => {
   }
 })
 app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    const message =
+      err.status === 400 && err.message.toLowerCase().includes('malformed json')
+        ? 'Cuerpo JSON mal formado'
+        : err.message || 'Solicitud inválida'
+    return c.json({ error: message }, err.status)
+  }
+
   const isProd = isProductionEnv(c.env)
   const pgCode = (err as { cause?: { code?: string }; code?: string }).cause?.code ??
     (err as { code?: string }).code

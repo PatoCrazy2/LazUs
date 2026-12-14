@@ -1,8 +1,8 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
-import { zValidator } from '@hono/zod-validator'
 import { SendAffectionInputSchema } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
+import { jsonValidator } from '../../lib/validation'
 import { affectionEvents, coupleMembers, couples, idempotencyKeys } from '../../db/schema'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
 import {
@@ -28,7 +28,7 @@ export const affectionRouter = new Hono<{
 affectionRouter.post(
   '/',
   authMiddleware,
-  zValidator('json', SendAffectionInputSchema),
+  jsonValidator(SendAffectionInputSchema),
   async (c) => {
     const user = c.get('user')
     const data = c.req.valid('json')

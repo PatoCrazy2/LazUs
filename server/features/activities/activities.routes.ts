@@ -1,8 +1,8 @@
 import { Hono } from 'hono'
-import { zValidator } from '@hono/zod-validator'
 import { SubmitActivityInputSchema } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
 import { consumeRateLimit } from '../../lib/rate-limit'
+import { jsonValidator } from '../../lib/validation'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
 import { MediaService } from '../media/media.service'
 import { createMediaSigner, type MediaSignerEnv } from '../media/r2.signer'
@@ -165,7 +165,7 @@ activitiesRouter.get('/:id/results', authMiddleware, async (c) => {
 activitiesRouter.post(
   '/:id/submissions',
   authMiddleware,
-  zValidator('json', SubmitActivityInputSchema),
+  jsonValidator(SubmitActivityInputSchema),
   async (c) => {
     const user = c.get('user')
     const activityId = c.req.param('id') || inputActivityFallback(c)
@@ -189,7 +189,7 @@ function inputActivityFallback(_c: any): string {
 activitiesRouter.post(
   '/submissions',
   authMiddleware,
-  zValidator('json', SubmitActivityInputSchema),
+  jsonValidator(SubmitActivityInputSchema),
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')

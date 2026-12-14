@@ -1,5 +1,4 @@
 import { Hono } from 'hono'
-import { zValidator } from '@hono/zod-validator'
 import { deleteCookie, setCookie } from 'hono/cookie'
 import {
   ForgotPasswordInputSchema,
@@ -14,6 +13,7 @@ import {
 } from '../../../shared'
 import { getDb } from '../../db'
 import { getClientIp } from '../../lib/rate-limit'
+import { jsonValidator } from '../../lib/validation'
 import { authMiddleware, SESSION_COOKIE_NAME, type AuthContextVariables } from './auth.middleware'
 import { AuthService, type AuthServiceEnv } from './auth.service'
 import { dispatchRealtimeTask } from '../realtime/realtime.publisher'
@@ -79,7 +79,7 @@ function prefersHtml(c: any): boolean {
 }
 
 // 1. POST /api/auth/register
-authRouter.post('/register', zValidator('json', RegisterInputSchema), async (c) => {
+authRouter.post('/register', jsonValidator(RegisterInputSchema), async (c) => {
   const input = c.req.valid('json')
   const ip = getClientIp(c)
   const service = getAuthService(c)
@@ -100,7 +100,7 @@ authRouter.post('/register', zValidator('json', RegisterInputSchema), async (c) 
 })
 
 // 2. POST /api/auth/login
-authRouter.post('/login', zValidator('json', LoginInputSchema), async (c) => {
+authRouter.post('/login', jsonValidator(LoginInputSchema), async (c) => {
   const input = c.req.valid('json')
   const ip = getClientIp(c)
   const service = getAuthService(c)
@@ -137,7 +137,7 @@ authRouter.get('/me', authMiddleware, async (c) => {
 })
 
 // 4b. PATCH /api/auth/profile (Actualizar nombre visible)
-authRouter.patch('/profile', authMiddleware, zValidator('json', UpdateProfileInputSchema), async (c) => {
+authRouter.patch('/profile', authMiddleware, jsonValidator(UpdateProfileInputSchema), async (c) => {
   const input = c.req.valid('json')
   const user = c.get('user')
   const service = getAuthService(c)
@@ -152,7 +152,7 @@ authRouter.patch('/profile', authMiddleware, zValidator('json', UpdateProfileInp
 })
 
 // 5. POST /api/auth/verify-email (Anti-Prefetch con Referrer-Policy: no-referrer)
-authRouter.post('/verify-email', zValidator('json', VerifyEmailInputSchema), async (c) => {
+authRouter.post('/verify-email', jsonValidator(VerifyEmailInputSchema), async (c) => {
   const { token } = c.req.valid('json')
   const service = getAuthService(c)
 
@@ -168,7 +168,7 @@ authRouter.post('/verify-email', zValidator('json', VerifyEmailInputSchema), asy
 })
 
 // 6. POST /api/auth/resend-verification
-authRouter.post('/resend-verification', zValidator('json', ResendVerificationInputSchema), async (c) => {
+authRouter.post('/resend-verification', jsonValidator(ResendVerificationInputSchema), async (c) => {
   const { email } = c.req.valid('json')
   const ip = getClientIp(c)
   const service = getAuthService(c)
@@ -188,7 +188,7 @@ authRouter.post('/resend-verification', zValidator('json', ResendVerificationInp
 })
 
 // 7. POST /api/auth/forgot-password
-authRouter.post('/forgot-password', zValidator('json', ForgotPasswordInputSchema), async (c) => {
+authRouter.post('/forgot-password', jsonValidator(ForgotPasswordInputSchema), async (c) => {
   const { email, turnstileToken } = c.req.valid('json')
   const ip = getClientIp(c)
   const service = getAuthService(c)
@@ -208,7 +208,7 @@ authRouter.post('/forgot-password', zValidator('json', ForgotPasswordInputSchema
 })
 
 // 8. POST /api/auth/reset-password (Orden estricto y emisión de nueva sesión)
-authRouter.post('/reset-password', zValidator('json', ResetPasswordInputSchema), async (c) => {
+authRouter.post('/reset-password', jsonValidator(ResetPasswordInputSchema), async (c) => {
   const input = c.req.valid('json')
   const service = getAuthService(c)
 
@@ -223,7 +223,7 @@ authRouter.post('/reset-password', zValidator('json', ResetPasswordInputSchema),
 })
 
 // 9. POST /api/auth/set-password (Protegido por authMiddleware)
-authRouter.post('/set-password', authMiddleware, zValidator('json', SetPasswordInputSchema), async (c) => {
+authRouter.post('/set-password', authMiddleware, jsonValidator(SetPasswordInputSchema), async (c) => {
   const input = c.req.valid('json')
   const user = c.get('user')
   const sessionId = c.get('sessionId')

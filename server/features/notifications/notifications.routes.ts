@@ -1,5 +1,4 @@
 import { Hono } from 'hono'
-import { zValidator } from '@hono/zod-validator'
 import {
   PushSubscriptionInputSchema,
   TestPushInputSchema,
@@ -7,6 +6,7 @@ import {
 } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
 import { consumeRateLimit } from '../../lib/rate-limit'
+import { jsonValidator } from '../../lib/validation'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
 import { dispatchRealtimeTask } from '../realtime/realtime.publisher'
 import {
@@ -48,7 +48,7 @@ notificationsRouter.get('/status', authMiddleware, async (c) => {
 notificationsRouter.post(
   '/subscribe',
   authMiddleware,
-  zValidator('json', PushSubscriptionInputSchema),
+  jsonValidator(PushSubscriptionInputSchema),
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')
@@ -63,7 +63,7 @@ notificationsRouter.post(
 notificationsRouter.delete(
   '/subscribe',
   authMiddleware,
-  zValidator('json', UnsubscribePushInputSchema),
+  jsonValidator(UnsubscribePushInputSchema),
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')
@@ -81,7 +81,7 @@ export const PUSH_TEST_RATE_LIMIT_WINDOW_SECONDS = 5 * 60
 notificationsRouter.post(
   '/test',
   authMiddleware,
-  zValidator('json', TestPushInputSchema),
+  jsonValidator(TestPushInputSchema),
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')

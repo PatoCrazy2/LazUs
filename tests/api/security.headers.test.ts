@@ -313,4 +313,58 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     )
     expect(otherUserRes.status).toBe(200)
   })
+
+  it('7. JSON mal formado devuelve 400 (nunca 500) en login, registro y recuperar contraseña', async () => {
+    const endpoints = ['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password']
+
+    for (const endpoint of endpoints) {
+      const res = await app.request(
+        endpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{"email": "broken-json',
+        },
+        prodEnv
+      )
+
+      expect(res.status).toBe(400)
+      const body = (await res.json()) as Record<string, unknown>
+      expect(body).toEqual({ error: 'Cuerpo JSON mal formado' })
+    }
+  })
+
+  it('8. Errores de validación Zod devuelven contrato sanitizado { error: string } sin ZodError ni issues', async () => {
+    // 1. Campo con mensaje personalizado (correo inválido)
+    const invalidEmailRes = await app.request(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'no-es-correo', password: 'Password123' }),
+      },
+      prodEnv
+    )
+    expect(invalidEmailRes.status).toBe(400)
+    const invalidEmailBody = (await invalidEmailRes.json()) as Record<string, unknown>
+    expect(Object.keys(invalidEmailBody)).toEqual(['error'])
+    expect(typeof invalidEmailBody.error).toBe('string')
+    expect(invalidEmailBody.error).toBe('El correo electrónico no es válido')
+    expect('issues' in invalidEmailBody).toBe(false)
+    expect('success' in invalidEmailBody).toBe(false)
+
+    // 2. Campo extra no permitido (.strict()) -> mensaje genérico sin exponer nombres internos
+    const extraKeyRes = await app.request(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'ana@example.com', isAdmin: true }),
+      },
+      prodEnv
+    )
+    expect(extraKeyRes.status).toBe(400)
+    const extraKeyBody = (await extraKeyRes.json()) as Record<string, unknown>
+    expect(extraKeyBody).toEqual({ error: 'Datos de entrada inválidos' })
+  })
 })

@@ -1,5 +1,4 @@
 import { Hono } from 'hono'
-import { zValidator } from '@hono/zod-validator'
 import {
   ClaimTagInputSchema,
   PairCoupleInputSchema,
@@ -7,6 +6,7 @@ import {
 } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
 import { consumeRateLimit, getClientIp } from '../../lib/rate-limit'
+import { jsonValidator } from '../../lib/validation'
 import {
   authMiddleware,
   optionalAuthMiddleware,
@@ -83,7 +83,7 @@ coupleRouter.get('/resolve/:identifier', optionalAuthMiddleware, async (c) => {
 coupleRouter.post(
   '/claim-tag',
   authMiddleware,
-  zValidator('json', ClaimTagInputSchema),
+  jsonValidator(ClaimTagInputSchema),
   async (c) => {
     const user = c.get('user')
     if (!user) {
@@ -117,7 +117,7 @@ coupleRouter.post(
 coupleRouter.post(
   '/pair',
   authMiddleware,
-  zValidator('json', PairCoupleInputSchema),
+  jsonValidator(PairCoupleInputSchema),
   async (c) => {
     const user = c.get('user')
     if (!user) {
@@ -185,7 +185,7 @@ coupleRouter.post('/invite-code', authMiddleware, async (c) => {
 coupleRouter.patch(
   '/anniversary',
   authMiddleware,
-  zValidator('json', UpdateAnniversaryInputSchema),
+  jsonValidator(UpdateAnniversaryInputSchema),
   async (c) => {
     const user = c.get('user')
     if (!user) {
