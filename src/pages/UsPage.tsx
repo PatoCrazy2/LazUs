@@ -24,6 +24,7 @@ import {
   LiquidGlassDroplet,
 } from '../components/ui'
 import { useOutboxStatus } from '../db/useOutboxStatus'
+import { usePwaInstall } from '../lib/pwaInstallStore'
 import { EditDisplayNameModal } from '../features/auth/components'
 import { useAuth } from '../features/auth/hooks/useAuth'
 import { AnniversaryModal, NfcTagsModal } from '../features/couple/components'
@@ -161,6 +162,7 @@ export function UsPage() {
   } = useCouple()
   const { isPartnerOnline } = useCoupleRealtime()
   const { isSubscribedOnDevice, uiState: pushUiState } = usePushNotifications()
+  const { canInstall: canInstallApp, isPrompting: isInstallingApp, promptInstall } = usePwaInstall()
   const { activeTab, openPushModal, openPairingModal } = useAppShell()
   const outbox = useOutboxStatus()
   const navigate = useNavigate()
@@ -535,6 +537,11 @@ export function UsPage() {
         displayName={user?.displayName || 'Mi cuenta'}
         email={user?.email || 'Sesión activa'}
         isLoggingOut={isLoggingOut}
+        canInstallApp={canInstallApp}
+        isInstallingApp={isInstallingApp}
+        onInstallApp={() => {
+          void promptInstall()
+        }}
         onOpenPushModal={openPushModal}
         onOpenNfcTagsModal={() => setIsNfcTagsOpen(true)}
         onOpenEditNameModal={() => setIsEditNameOpen(true)}

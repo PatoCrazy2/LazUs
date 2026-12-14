@@ -3,6 +3,7 @@ import {
   Bell,
   ChevronRight,
   CloudOff,
+  Download,
   LogOut,
   Pencil,
   RefreshCw,
@@ -41,6 +42,9 @@ export interface UsSettingsModalProps {
   displayName: string
   email: string
   isLoggingOut: boolean
+  canInstallApp?: boolean
+  isInstallingApp?: boolean
+  onInstallApp?: () => void
   onOpenPushModal: () => void
   onOpenNfcTagsModal: () => void
   onOpenEditNameModal: () => void
@@ -57,6 +61,9 @@ function UsSettingsModalBody({
   displayName,
   email,
   isLoggingOut,
+  canInstallApp = false,
+  isInstallingApp = false,
+  onInstallApp,
   onOpenPushModal,
   onOpenNfcTagsModal,
   onOpenEditNameModal,
@@ -181,6 +188,37 @@ function UsSettingsModalBody({
                 <ChevronRight className="w-4 h-4 text-[var(--brand-text-muted)]/60" />
               </div>
             </button>
+
+            {/* Instalar app PWA (solo en Android/Chromium cuando beforeinstallprompt está disponible) */}
+            {canInstallApp && onInstallApp && (
+              <button
+                type="button"
+                disabled={isInstallingApp}
+                onClick={onInstallApp}
+                className="w-full px-3.5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/45 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <CrystalTile size="sm">
+                    <Download className="w-4 h-4 text-[var(--brand-magenta)]" />
+                  </CrystalTile>
+                  <div className="min-w-0">
+                    <p className="font-brand-tagline text-xs font-bold text-[var(--brand-text)]">
+                      Instalar LazUs
+                    </p>
+                    <p className="text-[11px] font-ui-soft text-[var(--brand-text-muted)]/85 truncate">
+                      Ábrela al instante desde tu inicio
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-white/90 text-[var(--brand-magenta)] border-white/95">
+                    {isInstallingApp ? 'Abriendo...' : 'Instalar'}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--brand-text-muted)]/60" />
+                </div>
+              </button>
+            )}
 
             {/* Pulseras NFC (solo cuando hay pareja vinculada) */}
             {hasPartner && (
