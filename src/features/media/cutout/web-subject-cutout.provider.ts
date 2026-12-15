@@ -353,6 +353,7 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
       width: evaluated.width,
       height: evaluated.height,
       coverage: evaluated.coverage,
+      qualityScore: evaluated.qualityScore,
       touchesEdges: evaluated.touchesEdges ?? { ...EMPTY_EDGE_TOUCH },
       durationMs,
     }

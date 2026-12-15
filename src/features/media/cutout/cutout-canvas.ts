@@ -29,10 +29,14 @@ export const MIN_MASK_COVERAGE = 0.05
 export const MAX_MASK_COVERAGE = 0.82
 export const MIN_COMPONENT_AREA_RATIO = 0.03
 export const EDGE_TOUCH_RATIO = 0.05
+export const MAX_MASK_UNCERTAIN_RATIO = 0.42
+export const MAX_PERIMETER_COMPLEXITY = 3.8
 
 const ALPHA_FOREGROUND_THRESHOLD = 128
 const ALPHA_NOISE_CUTOFF = 42
 const ALPHA_OPAQUE_RAMP_END = 220
+const ALPHA_UNCERTAIN_MIN = 35
+const ALPHA_UNCERTAIN_MAX = 215
 const ALPHA_ERODED_CUTOFF = 24
 const ALPHA_HD_RESAMPLE_CUTOFF = 16
 const TRIM_PADDING_RATIO = 0.03
@@ -340,12 +344,17 @@ export function processCutoutMaskPixels(
   const maxCoverage = options?.maxCoverage ?? MAX_MASK_COVERAGE
   const minComponentAreaRatio = options?.minComponentAreaRatio ?? MIN_COMPONENT_AREA_RATIO
   const edgeTouchRatio = options?.edgeTouchRatio ?? EDGE_TOUCH_RATIO
+  const maxUncertainRatio = options?.maxUncertainRatio ?? MAX_MASK_UNCERTAIN_RATIO
+  const maxPerimeterComplexity = options?.maxPerimeterComplexity ?? MAX_PERIMETER_COMPLEXITY
 
   const totalPixels = width * height
   if (width <= 0 || height <= 0 || data.length < totalPixels * 4) {
     return {
       valid: false,
       coverage: 0,
+      uncertainRatio: 0,
+      perimeterComplexity: 0,
+      qualityScore: 0,
       opaqueCount: 0,
       minX: 0,
       minY: 0,
@@ -513,8 +522,11 @@ export function processCutoutMaskPixels(
   // 4. Descontaminación de color en bordes semitransparentes y escritura de alfa depurado
   decontaminateEdgePixels(data, width, height, erodedAlphaBuf, rawAlphaBuf)
 
-  // 5. Recálculo de bounding box, cobertura y `touchesEdges` sobre la máscara ya depurada
+  // 5. Recálculo de bounding box, cobertura, `touchesEdges` y métricas geométricas de calidad
   let opaqueCount = 0
+  let boundaryPixels = 0
+  let activeRawCount = 0
+  let uncertainRawCount = 0
   let minX = width
   let minY = height
   let maxX = -1
@@ -535,7 +547,18 @@ export function processCutoutMaskPixels(
     const onTop = y < edgeBand
     const onBottom = y >= height - edgeBand
     for (let x = 0; x < width; x++) {
-      const alpha = erodedAlphaBuf[row + x]!
+      const idx = row + x
+      const lbl = labels[idx]!
+      const keptOrUnlabeled = lbl === 0 || keepComponent[lbl] === 1
+      const rawA = rawAlphaBuf[idx]!
+      if (keptOrUnlabeled && rawA >= ALPHA_UNCERTAIN_MIN) {
+        activeRawCount += 1
+        if (rawA <= ALPHA_UNCERTAIN_MAX) {
+          uncertainRawCount += 1
+        }
+      }
+
+      const alpha = erodedAlphaBuf[idx]!
       if (alpha > 0) {
         if (x < cropMinX) cropMinX = x
         if (x > cropMaxX) cropMaxX = x
@@ -552,11 +575,25 @@ export function processCutoutMaskPixels(
         if (onBottom) bottomEdgePixels += 1
         if (x < edgeBand) leftEdgePixels += 1
         if (x >= width - edgeBand) rightEdgePixels += 1
+
+        // Contar píxel de frontera interior (al menos un 4-vecino dentro del lienzo es transparente)
+        const isBoundary =
+          (x > 0 && erodedAlphaBuf[idx - 1]! < ALPHA_FOREGROUND_THRESHOLD) ||
+          (x + 1 < width && erodedAlphaBuf[idx + 1]! < ALPHA_FOREGROUND_THRESHOLD) ||
+          (y > 0 && erodedAlphaBuf[idx - width]! < ALPHA_FOREGROUND_THRESHOLD) ||
+          (y + 1 < height && erodedAlphaBuf[idx + width]! < ALPHA_FOREGROUND_THRESHOLD)
+        if (isBoundary) {
+          boundaryPixels += 1
+        }
       }
     }
   }
 
   const coverage = totalPixels > 0 ? opaqueCount / totalPixels : 0
+  const uncertainRatio = activeRawCount > 0 ? uncertainRawCount / activeRawCount : 0
+  const perimeterComplexity =
+    opaqueCount > 0 ? boundaryPixels / (4 * Math.sqrt(opaqueCount)) : 0
+
   const minHorizSpan = width * edgeBand * edgeTouchRatio
   const minVertSpan = height * edgeBand * edgeTouchRatio
   const touchesEdges: CutoutEdgeTouch = {
@@ -575,11 +612,49 @@ export function processCutoutMaskPixels(
     maxY >= minY &&
     coverage >= minCoverage &&
     coverage <= maxCoverage &&
-    !touchesAllFourEdges
+    !touchesAllFourEdges &&
+    uncertainRatio <= maxUncertainRatio &&
+    perimeterComplexity <= maxPerimeterComplexity
+
+  let qualityScore = 0
+  if (valid) {
+    const certaintyScore = Math.max(0, Math.min(1, 1 - uncertainRatio / maxUncertainRatio))
+    const compactnessDenom = Math.max(0.5, maxPerimeterComplexity - 1.2)
+    const compactnessScore = Math.max(
+      0,
+      Math.min(1, 1 - Math.max(0, perimeterComplexity - 1.2) / compactnessDenom)
+    )
+    const edgeCount =
+      Number(touchesEdges.top) +
+      Number(touchesEdges.right) +
+      Number(touchesEdges.bottom) +
+      Number(touchesEdges.left)
+    const edgeScore =
+      edgeCount === 0 ? 1 : edgeCount === 1 ? 0.78 : edgeCount === 2 ? 0.52 : 0.2
+
+    let coverageScore = 1
+    if (coverage < 0.12) {
+      coverageScore = 0.45 + ((coverage - minCoverage) / Math.max(0.01, 0.12 - minCoverage)) * 0.55
+    } else if (coverage > 0.65) {
+      coverageScore =
+        1 - ((coverage - 0.65) / Math.max(0.01, maxCoverage - 0.65)) * 0.55
+    }
+    coverageScore = Math.max(0.45, Math.min(1, coverageScore))
+
+    const rawQuality =
+      certaintyScore * 0.35 +
+      compactnessScore * 0.25 +
+      edgeScore * 0.25 +
+      coverageScore * 0.15
+    qualityScore = Number(Math.max(0, Math.min(1, rawQuality)).toFixed(4))
+  }
 
   return {
     valid,
     coverage,
+    uncertainRatio,
+    perimeterComplexity,
+    qualityScore,
     opaqueCount,
     minX,
     minY,
@@ -615,6 +690,8 @@ export async function validateAndTrimCutoutPng(
     highResSourceBlob?: Blob
     minComponentAreaRatio?: number
     edgeTouchRatio?: number
+    maxUncertainRatio?: number
+    maxPerimeterComplexity?: number
   }
 ): Promise<CutoutMaskEvaluation> {
   const minCoverage = options?.minCoverage ?? MIN_MASK_COVERAGE
@@ -625,6 +702,7 @@ export async function validateAndTrimCutoutPng(
     return {
       valid: true,
       coverage: 0.5,
+      qualityScore: 0.5,
       blob: pngBlob,
       width: maxDimension,
       height: maxDimension,
@@ -637,6 +715,7 @@ export async function validateAndTrimCutoutPng(
     return {
       valid: false,
       coverage: 0,
+      qualityScore: 0,
       blob: null,
       width: 0,
       height: 0,
@@ -652,6 +731,7 @@ export async function validateAndTrimCutoutPng(
     return {
       valid: false,
       coverage: 0,
+      qualityScore: 0,
       blob: null,
       width: 0,
       height: 0,
@@ -669,12 +749,15 @@ export async function validateAndTrimCutoutPng(
       maxCoverage,
       minComponentAreaRatio: options?.minComponentAreaRatio,
       edgeTouchRatio: options?.edgeTouchRatio,
+      maxUncertainRatio: options?.maxUncertainRatio,
+      maxPerimeterComplexity: options?.maxPerimeterComplexity,
     })
 
     if (!processed.valid) {
       return {
         valid: false,
         coverage: processed.coverage,
+        qualityScore: 0,
         blob: null,
         width: 0,
         height: 0,
@@ -684,7 +767,7 @@ export async function validateAndTrimCutoutPng(
 
     ctx.putImageData(imageData, 0, 0)
 
-    const { touchesEdges, coverage } = processed
+    const { touchesEdges, coverage, qualityScore } = processed
     const cropMinX = processed.cropMinX <= processed.cropMaxX ? processed.cropMinX : processed.minX
     const cropMinY = processed.cropMinY <= processed.cropMaxY ? processed.cropMinY : processed.minY
     const cropMaxX = processed.cropMinX <= processed.cropMaxX ? processed.cropMaxX : processed.maxX
@@ -777,6 +860,7 @@ export async function validateAndTrimCutoutPng(
               return {
                 valid: true,
                 coverage,
+                qualityScore,
                 blob: hdBlob,
                 width: outW,
                 height: outH,
@@ -810,7 +894,7 @@ export async function validateAndTrimCutoutPng(
     const outCtx = outCanvas ? get2dContext(outCanvas) : null
     if (!outCanvas || !outCtx) {
       if (outCanvas) releaseCanvas(outCanvas)
-      return { valid: true, coverage, blob: pngBlob, width, height, touchesEdges }
+      return { valid: true, coverage, qualityScore, blob: pngBlob, width, height, touchesEdges }
     }
 
     try {
@@ -829,11 +913,12 @@ export async function validateAndTrimCutoutPng(
       )
       const trimmed = await canvasToBlob(outCanvas, 'image/png')
       if (!trimmed) {
-        return { valid: true, coverage, blob: pngBlob, width, height, touchesEdges }
+        return { valid: true, coverage, qualityScore, blob: pngBlob, width, height, touchesEdges }
       }
       return {
         valid: true,
         coverage,
+        qualityScore,
         blob: trimmed,
         width: outW,
         height: outH,

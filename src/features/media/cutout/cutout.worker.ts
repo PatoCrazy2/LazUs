@@ -123,6 +123,7 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
           width: evaluated.width,
           height: evaluated.height,
           coverage: evaluated.coverage,
+          qualityScore: evaluated.qualityScore,
           touchesEdges: evaluated.touchesEdges,
           durationMs,
         },

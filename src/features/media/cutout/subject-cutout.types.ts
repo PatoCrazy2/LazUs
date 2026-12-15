@@ -19,6 +19,7 @@ export interface CutoutExtractionResult {
   width: number
   height: number
   coverage: number
+  qualityScore?: number
   touchesEdges: CutoutEdgeTouch
   durationMs?: number
 }
@@ -53,6 +54,7 @@ export interface SubjectCutoutResult {
   width: number
   height: number
   coverage?: number
+  qualityScore?: number
   touchesEdges: CutoutEdgeTouch
   fromCache: boolean
   inferenceDurationMs?: number
@@ -69,6 +71,7 @@ export interface CompactImageBlob {
 export interface CutoutMaskEvaluation {
   valid: boolean
   coverage: number
+  qualityScore?: number
   blob: Blob | null
   width: number
   height: number
@@ -80,11 +83,16 @@ export interface CutoutMaskProcessingOptions {
   maxCoverage?: number
   minComponentAreaRatio?: number
   edgeTouchRatio?: number
+  maxUncertainRatio?: number
+  maxPerimeterComplexity?: number
 }
 
 export interface CutoutMaskProcessingResult {
   valid: boolean
   coverage: number
+  uncertainRatio: number
+  perimeterComplexity: number
+  qualityScore: number
   opaqueCount: number
   minX: number
   minY: number

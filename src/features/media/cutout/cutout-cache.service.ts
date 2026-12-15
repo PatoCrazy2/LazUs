@@ -107,6 +107,7 @@ export async function getCachedSubjectCutout(
       width: cached.width,
       height: cached.height,
       coverage: cached.coverage,
+      qualityScore: cached.qualityScore,
       touchesEdges: cached.touchesEdges ?? { ...DEFAULT_EDGE_TOUCH },
       fromCache: true,
     }
@@ -281,6 +282,7 @@ export async function getOrCreateSubjectCutout(
       let width: number
       let height: number
       let coverage: number | undefined
+      let qualityScore: number | undefined
       let touchesEdges: CutoutEdgeTouch = { ...DEFAULT_EDGE_TOUCH }
       let inferenceDurationMs: number | undefined
 
@@ -290,6 +292,7 @@ export async function getOrCreateSubjectCutout(
         width = detailedResult.width
         height = detailedResult.height
         coverage = detailedResult.coverage
+        qualityScore = detailedResult.qualityScore
         touchesEdges = detailedResult.touchesEdges ?? { ...DEFAULT_EDGE_TOUCH }
         inferenceDurationMs = detailedResult.durationMs
       } else if (extractedBlob && extractedBlob.size > 0) {
@@ -313,6 +316,7 @@ export async function getOrCreateSubjectCutout(
         width = fallback.width
         height = fallback.height
         coverage = 1
+        qualityScore = 0
       }
 
       onInferenceCompleted?.(inferenceDurationMs)
@@ -326,6 +330,7 @@ export async function getOrCreateSubjectCutout(
           width,
           height,
           coverage,
+          qualityScore,
           touchesEdges,
           createdAt: Date.now(),
         })
@@ -342,6 +347,7 @@ export async function getOrCreateSubjectCutout(
         width,
         height,
         coverage,
+        qualityScore,
         touchesEdges,
         fromCache: false,
         inferenceDurationMs,
