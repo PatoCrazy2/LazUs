@@ -25,7 +25,7 @@
 | **Fase 2** *(completada)* | Motor anti-colisión + ranking por `qualityScore` (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes reales, swap de equilibrio y persistencia de prefs (`MonthlyYopeWall.tsx`, `mural-prefs.store.ts`) | **Gemini 4 Neon (High)** | Ya completada en esta conversación. |
 | **Fase 2.5 (Afinación)** *(completada)* | Distinción `transient_error` vs `no_subject` (no envenenar Dexie), recalibración de filtros (`touchesAllFourEdges` + esquinas, `uncertainRatio`, `perimeterComplexity`), flood-fill por fondo uniforme (CD/stickers 2D), retícula `backdrop` sin rectángulos centrales flotantes, margen superior anti-corte de cabezas + Dexie v9 | **Gemini 4 Neon (Medium)** *(subir a High solo si el flood-fill/alpha requiere ajuste complejo)* | Ya completada y commiteada antes de Fase 3. |
 | **Fase 3** *(completada)* | Mural continuo por bloques (`mural-blocks.ts`), Baking WebP (`mural-block-baker.ts`) y Virtualización $O(1)$ en `MonthlyYopeWall.tsx` | **Gemini 4 Neon (High)** | Ya completada y commiteada antes de Fase 4. |
-| **Fase 4** | Exportación 9:16 por bloque (`collage-renderer.ts`) + Unificación a Álbum Único (`MomentsGallery.tsx`, retiro limpio de UI semanal redundante) + QA integral | **Gemini 4 Neon (Medium)** *(subir a High solo si hay bug de paridad Canvas)* | **Conversación nueva #4** tras cerrar y commitear Fase 3. |
+| **Fase 4** *(completada)* | Exportación 9:16 por bloque (`collage-renderer.ts`) + Unificación a Álbum Único (`MomentsGallery.tsx`, retiro limpio de UI semanal redundante) + QA integral | **Gemini 4 Neon (Medium)** *(subir a High solo si hay bug de paridad Canvas)* | Ya completada y commiteada. |
 
 > **Regla práctica de cambio de conversación:** Al terminar cada fase, ejecutar `pnpm run lint`, `pnpm run build` y los tests de la fase, hacer **commit**, y abrir una conversación nueva pasándole solo la ruta `@docs/plans/04_MURAL_YOPE_V2_PLAN.md` indicando `"Implementa la Fase X"`. Así se evita degradación de contexto por archivos extensos como `MonthlyYopeWall.tsx` (~1,900 líneas).
 
@@ -249,10 +249,10 @@
    - Correr suite completa (`pnpm run lint`, `pnpm run build`, `pnpm test`), validar que no haya regresiones de Zero-Leak ni de cuota $0 en Cloudflare.
 
 #### Criterios de aceptación (Fase 4)
-- [ ] Al hacer scroll hasta el final del mural continuo, el último bloque queda al ras inferior sin mostrar franja de fondo vacío (`pb-0` + `overscroll-y-none`).
-- [ ] El PNG 9:16 exportado coincide 1:1 con el bloque centrado en pantalla en encuadre, posiciones y recortes HD, y el botón muestra el rango de fechas del bloque activo cuando hay >1 bloque.
-- [ ] Existe una sola experiencia de álbum fotográfico coherente (Mural LazUs) sin UI semanal redundante ni código muerto.
-- [ ] Suite completa de tests, lint y build en verde.
+- [x] Al hacer scroll hasta el final del mural continuo, el último bloque queda al ras inferior sin mostrar franja de fondo vacío (`pb-0` + `overscroll-y-none`).
+- [x] El PNG 9:16 exportado coincide 1:1 con el bloque centrado en pantalla en encuadre, posiciones y recortes HD, y el botón muestra el rango de fechas del bloque activo cuando hay >1 bloque.
+- [x] Existe una sola experiencia de álbum fotográfico coherente (Mural LazUs) sin UI semanal redundante ni código muerto.
+- [x] Suite completa de tests, lint y build en verde.
 
 ---
 
