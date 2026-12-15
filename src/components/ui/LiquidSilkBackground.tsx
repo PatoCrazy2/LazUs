@@ -7,6 +7,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { detectStandaloneMode } from '../../features/notifications/utils/pushSupport'
 import {
   liquidSilkBackdropStore,
   SILK_EPOCH_MS,
@@ -162,6 +163,7 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
     const pulseRef = useRef(pulseActive)
     const [isWebGLReady, setIsWebGLReady] = useState(false)
+    const [isPwaStandalone] = useState(() => detectStandaloneMode())
     const themeId = useSyncExternalStore(
       silkThemeStore.subscribe,
       silkThemeStore.getThemeId,
@@ -235,8 +237,8 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
             : window.innerHeight
           : Math.max(rect.height, window.innerHeight)
 
-        const width = Math.max(1, Math.floor(cssWidth * dpr))
-        const height = Math.max(1, Math.floor(cssHeight * dpr))
+        const width = Math.max(1, Math.ceil(cssWidth * dpr))
+        const height = Math.max(1, Math.ceil(cssHeight * dpr))
         if (canvas.width !== width || canvas.height !== height) {
           canvas.width = width
           canvas.height = height
@@ -512,7 +514,7 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
         </div>
 
         {/* Fundido suave solo en navegador (oculto en PWA standalone) alineado al viewport visible de Safari iOS */}
-        {!standalone && (
+        {!standalone && !isPwaStandalone && (
           <>
             <div
               aria-hidden="true"
