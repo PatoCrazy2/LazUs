@@ -368,24 +368,8 @@ export class ActivitiesRepository {
     const { userId, coupleId, todayLogicalDate, activityId, input, validateActivityInput } = params
 
     return await this.db.transaction(async (tx) => {
-      // 1. Idempotency Check
-      const existingKey = await tx
-        .select()
-        .from(idempotencyKeys)
-        .where(eq(idempotencyKeys.key, input.client_mutation_id))
-        .limit(1)
-
-      if (existingKey.length > 0) {
-        if (existingKey[0].userId !== userId) {
-          throw new ActivityValidationError('Identificador de mutación inválido')
-        }
-        throw new ActivityIdempotencyHitError(
-          existingKey[0].responseBody,
-          existingKey[0].responseCode
-        )
-      }
-
-      // 2. Bloqueo pesimista FOR UPDATE sobre daily_activities para sincronizar el blind reveal
+      // 1. Bloqueo pesimista FOR UPDATE sobre daily_activities para sincronizar el blind reveal
+      //    y serializar reintentos concurrentes con el mismo client_mutation_id
       const lockedResult = await tx.execute(
         sql`SELECT id FROM ${dailyActivities} WHERE id = ${activityId} FOR UPDATE`
       )
@@ -404,21 +388,55 @@ export class ActivitiesRepository {
         throw new ActivityNotFoundError()
       }
 
-      // 3. Autorización de pareja y vigencia diaria estricta
+      // 2. Autorización de pareja antes de evaluar idempotencia
       if (activity.coupleId !== coupleId) {
         throw new ActivityForbiddenError()
       }
 
+      // 3. Idempotency Check DESPUÉS del FOR UPDATE, validando userId, operationType y recurso destino
+      const existingKey = await tx
+        .select({
+          userId: idempotencyKeys.userId,
+          operationType: idempotencyKeys.operationType,
+          resourceId: idempotencyKeys.resourceId,
+          responseCode: idempotencyKeys.responseCode,
+          responseBody: idempotencyKeys.responseBody,
+        })
+        .from(idempotencyKeys)
+        .where(eq(idempotencyKeys.key, input.client_mutation_id))
+        .limit(1)
+
+      if (existingKey.length > 0) {
+        const record = existingKey[0]
+        if (record.userId !== userId) {
+          throw new ActivityForbiddenError('La llave de idempotencia no pertenece a este usuario')
+        }
+        if (record.operationType !== 'SUBMIT_ACTIVITY') {
+          throw new ActivityImmutableConflictError(
+            'La llave de idempotencia ya fue utilizada en otra operación'
+          )
+        }
+        const storedBody = record.responseBody as { activity_id?: string } | null
+        const storedResourceId = record.resourceId ?? storedBody?.activity_id ?? null
+        if (storedResourceId !== activityId) {
+          throw new ActivityImmutableConflictError(
+            'La llave de idempotencia ya fue utilizada para otra actividad'
+          )
+        }
+        throw new ActivityIdempotencyHitError(record.responseBody, record.responseCode)
+      }
+
+      // 4. Vigencia diaria estricta
       if (activity.logicalDate !== todayLogicalDate) {
         throw new ActivityValidationError(
           'Esta actividad pertenece a otro día y ya se encuentra cerrada'
         )
       }
 
-      // 4. Validar formato de respuesta contra el tipo de la actividad
+      // 5. Validar formato de respuesta contra el tipo de la actividad
       validateActivityInput(activity)
 
-      // 5. Inmutabilidad: verificar si el usuario ya respondió
+      // 6. Inmutabilidad: verificar si el usuario ya respondió
       const existingSub = await tx
         .select({ id: submissions.id })
         .from(submissions)
@@ -492,6 +510,7 @@ export class ActivitiesRepository {
         key: input.client_mutation_id,
         userId,
         operationType: 'SUBMIT_ACTIVITY',
+        resourceId: activityId,
         responseCode: 200,
         responseBody,
       })
