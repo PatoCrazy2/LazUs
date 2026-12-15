@@ -126,6 +126,42 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+export class NotificationValidationError extends Error {
+  constructor(message = 'Clave criptográfica Web Push inválida') {
+    super(message)
+    this.name = 'NotificationValidationError'
+  }
+}
+
+function decodeBase64ToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const normalized = value.trim().replace(/-/g, '+').replace(/_/g, '/')
+  const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=')
+  const binary = atob(padded)
+  const out = new Uint8Array(new ArrayBuffer(binary.length))
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i)
+  }
+  return out
+}
+
+async function assertValidP256PublicKeyOnCurve(p256dh: string): Promise<void> {
+  const bytes = decodeBase64ToBytes(p256dh)
+  if (bytes.length !== 65 || bytes[0] !== 0x04) {
+    throw new NotificationValidationError()
+  }
+  try {
+    await crypto.subtle.importKey(
+      'raw',
+      bytes,
+      { name: 'ECDH', namedCurve: 'P-256' },
+      false,
+      []
+    )
+  } catch {
+    throw new NotificationValidationError()
+  }
+}
+
 export class NotificationsService
   implements ActivityPushNotifier, MuralPushNotifier, CouplePushNotifier
 {
@@ -164,6 +200,8 @@ export class NotificationsService
     userId: string,
     input: PushSubscriptionInput
   ): Promise<PushSubscriptionMutationResponse> {
+    await assertValidP256PublicKeyOnCurve(input.keys.p256dh)
+
     const subscriptionsCount = await this.repo.upsertSubscription({
       userId,
       endpoint: input.endpoint,
@@ -426,50 +464,58 @@ export class NotificationsService
     }
 
     for (const group of coupleGroups) {
-      const { logicalDate, localHour } = getLocalHourAndLogicalDate(group.timezone, now)
-      if (localHour !== targetLocalHour) {
-        continue
-      }
+      try {
+        const { logicalDate, localHour } = getLocalHourAndLogicalDate(group.timezone, now)
+        if (localHour !== targetLocalHour) {
+          continue
+        }
 
-      couplesMatched++
+        couplesMatched++
 
-      const submittedUserIds = await this.repo.findSubmittedUserIdsForDate(
-        group.coupleId,
-        logicalDate
-      )
-      const pendingSubscriptions = group.subscriptions.filter(
-        (sub) => !submittedUserIds.has(sub.userId)
-      )
+        const submittedUserIds = await this.repo.findSubmittedUserIdsForDate(
+          group.coupleId,
+          logicalDate
+        )
+        const pendingSubscriptions = group.subscriptions.filter(
+          (sub) => !submittedUserIds.has(sub.userId)
+        )
 
-      if (pendingSubscriptions.length === 0) {
-        continue
-      }
+        if (pendingSubscriptions.length === 0) {
+          continue
+        }
 
-      const claim = await consumeRateLimit(this.db, {
-        identifier: `push:daily_ready:${group.coupleId}:${logicalDate}`,
-        maxAttempts: 1,
-        windowSeconds: 24 * 60 * 60,
-        lockoutSeconds: 24 * 60 * 60,
-        now,
-      })
+        const claim = await consumeRateLimit(this.db, {
+          identifier: `push:daily_ready:${group.coupleId}:${logicalDate}`,
+          maxAttempts: 1,
+          windowSeconds: 24 * 60 * 60,
+          lockoutSeconds: 24 * 60 * 60,
+          now,
+        })
 
-      if (!claim.allowed) {
-        couplesSkippedDuplicate++
-        continue
-      }
+        if (!claim.allowed) {
+          couplesSkippedDuplicate++
+          continue
+        }
 
-      const dispatch = await this.dispatchToSubscriptions(pendingSubscriptions, payload, {
-        coupleId: group.coupleId,
-        eventType: 'daily_activity_ready',
-        urgency: 'normal',
-        ttlSeconds: 43200,
-      })
+        const dispatch = await this.dispatchToSubscriptions(pendingSubscriptions, payload, {
+          coupleId: group.coupleId,
+          eventType: 'daily_activity_ready',
+          urgency: 'normal',
+          ttlSeconds: 43200,
+        })
 
-      sent += dispatch.sent
-      pruned += dispatch.pruned
-      failed += dispatch.failed
-      if (dispatch.sent > 0) {
-        couplesNotified++
+        sent += dispatch.sent
+        pruned += dispatch.pruned
+        failed += dispatch.failed
+        if (dispatch.sent > 0) {
+          couplesNotified++
+        }
+      } catch (error) {
+        failed++
+        console.error('[NotificationsService] Error en envío diario para pareja', {
+          couple_id: group.coupleId,
+          error_name: error instanceof Error ? error.name : 'UnknownError',
+        })
       }
     }
 
@@ -499,7 +545,7 @@ export class NotificationsService
       return { sent: 0, pruned: 0, failed: 0, skipped: !this.vapidConfig }
     }
 
-    const prepared = await Promise.all(
+    const settled = await Promise.allSettled(
       subscriptions.map(async (subscription) => ({
         subscription,
         request: await buildWebPushRequest({
@@ -512,10 +558,50 @@ export class NotificationsService
       }))
     )
 
-    return this.deliverPreparedRequests(prepared, {
+    const prepared: Array<{
+      subscription: StoredPushSubscription
+      request: Awaited<ReturnType<typeof buildWebPushRequest>>
+    }> = []
+    const invalidEndpoints: string[] = []
+
+    for (let i = 0; i < settled.length; i++) {
+      const outcome = settled[i]
+      if (outcome.status === 'fulfilled') {
+        prepared.push(outcome.value)
+      } else {
+        invalidEndpoints.push(subscriptions[i].endpoint)
+      }
+    }
+
+    let prunedInvalid = 0
+    if (invalidEndpoints.length > 0) {
+      try {
+        prunedInvalid = await this.repo.deleteSubscriptionsByEndpoints(invalidEndpoints)
+      } catch {
+        // Silencioso si falla la poda de claves corruptas
+      }
+    }
+
+    if (prepared.length === 0) {
+      return {
+        sent: 0,
+        pruned: prunedInvalid,
+        failed: invalidEndpoints.length,
+        skipped: false,
+      }
+    }
+
+    const delivery = await this.deliverPreparedRequests(prepared, {
       coupleId: meta.coupleId,
       eventType: meta.eventType,
     })
+
+    return {
+      sent: delivery.sent,
+      pruned: delivery.pruned + prunedInvalid,
+      failed: delivery.failed + invalidEndpoints.length,
+      skipped: false,
+    }
   }
 
   private async deliverPreparedRequests(

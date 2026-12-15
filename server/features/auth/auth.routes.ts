@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { deleteCookie, setCookie } from 'hono/cookie'
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import {
   ForgotPasswordInputSchema,
   LoginInputSchema,
@@ -23,11 +23,21 @@ export const authRouter = new Hono<{
   Variables: AuthContextVariables
 }>()
 
-function setSessionCookie(c: any, token: string, expiresAt: Date) {
-  const isSecure =
+export const OAUTH_STATE_COOKIE_NAME = 'lazus_oauth_state'
+const OAUTH_STATE_COOKIE_PATH = '/api/auth/google/callback'
+
+function isSecureCookieRequest(c: any): boolean {
+  const forwardedProto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+  return (
     c.req.url.startsWith('https://') ||
+    forwardedProto === 'https' ||
     c.env?.ENVIRONMENT === 'production' ||
     process.env.NODE_ENV === 'production'
+  )
+}
+
+function setSessionCookie(c: any, token: string, expiresAt: Date) {
+  const isSecure = isSecureCookieRequest(c)
 
   setCookie(c, SESSION_COOKIE_NAME, token, {
     path: '/',
@@ -36,6 +46,34 @@ function setSessionCookie(c: any, token: string, expiresAt: Date) {
     sameSite: 'Lax',
     expires: expiresAt,
     maxAge: Math.floor((expiresAt.getTime() - Date.now()) / 1000),
+  })
+}
+
+function clearSessionCookie(c: any) {
+  deleteCookie(c, SESSION_COOKIE_NAME, {
+    path: '/',
+    httpOnly: true,
+    secure: isSecureCookieRequest(c),
+    sameSite: 'Lax',
+  })
+}
+
+function setOAuthStateCookie(c: any, cookieValue: string, maxAgeSeconds: number) {
+  setCookie(c, OAUTH_STATE_COOKIE_NAME, cookieValue, {
+    path: OAUTH_STATE_COOKIE_PATH,
+    httpOnly: true,
+    secure: isSecureCookieRequest(c),
+    sameSite: 'Lax',
+    maxAge: maxAgeSeconds,
+  })
+}
+
+function clearOAuthStateCookie(c: any) {
+  deleteCookie(c, OAUTH_STATE_COOKIE_NAME, {
+    path: OAUTH_STATE_COOKIE_PATH,
+    httpOnly: true,
+    secure: isSecureCookieRequest(c),
+    sameSite: 'Lax',
   })
 }
 
@@ -125,7 +163,7 @@ authRouter.post('/logout', authMiddleware, async (c) => {
   const service = getAuthService(c)
 
   await service.logout(rawToken)
-  deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' })
+  clearSessionCookie(c)
 
   return c.json({ message: 'Sesión cerrada correctamente' }, 200)
 })
@@ -169,13 +207,13 @@ authRouter.post('/verify-email', jsonValidator(VerifyEmailInputSchema), async (c
 
 // 6. POST /api/auth/resend-verification
 authRouter.post('/resend-verification', jsonValidator(ResendVerificationInputSchema), async (c) => {
-  const { email } = c.req.valid('json')
+  const { email, turnstileToken } = c.req.valid('json')
   const ip = getClientIp(c)
   const service = getAuthService(c)
   const env = getAuthEnv(c)
 
   try {
-    const result = await service.resendVerification(email, ip, env)
+    const result = await service.resendVerification(email, ip, env, turnstileToken)
     return c.json(result, 200)
   } catch (error: any) {
     const status = error.status || 400
@@ -222,7 +260,7 @@ authRouter.post('/reset-password', jsonValidator(ResetPasswordInputSchema), asyn
   }
 })
 
-// 9. POST /api/auth/set-password (Protegido por authMiddleware)
+// 9. POST /api/auth/set-password (Protegido por authMiddleware + rate limit por userId)
 authRouter.post('/set-password', authMiddleware, jsonValidator(SetPasswordInputSchema), async (c) => {
   const input = c.req.valid('json')
   const user = c.get('user')
@@ -234,11 +272,15 @@ authRouter.post('/set-password', authMiddleware, jsonValidator(SetPasswordInputS
     return c.json(result, 200)
   } catch (error: any) {
     const status = error.status || 400
-    return c.json({ error: error.message }, status)
+    const headers: Record<string, string> = {}
+    if (error.retryAfter) {
+      headers['Retry-After'] = String(error.retryAfter)
+    }
+    return c.json({ error: error.message }, status, headers)
   }
 })
 
-// 10. GET /api/auth/google (Inicia flujo PKCE + HMAC state)
+// 10. GET /api/auth/google (Inicia flujo PKCE con state aleatorio en URL y cookie HttpOnly firmada)
 authRouter.get('/google', async (c) => {
   const service = getAuthService(c)
   const env = getAuthEnv(c)
@@ -246,7 +288,12 @@ authRouter.get('/google', async (c) => {
   const returnTo = sanitizeReturnTo(c.req.query('redirect'))
 
   try {
-    const { authUrl } = await service.getGoogleAuthUrl(env, redirectUri, returnTo)
+    const { authUrl, cookieValue, cookieMaxAge } = await service.getGoogleAuthUrl(
+      env,
+      redirectUri,
+      returnTo
+    )
+    setOAuthStateCookie(c, cookieValue, cookieMaxAge)
     return c.redirect(authUrl)
   } catch (error: any) {
     if (prefersHtml(c)) {
@@ -258,9 +305,12 @@ authRouter.get('/google', async (c) => {
   }
 })
 
-// 11. GET /api/auth/google/callback (Callback OAuth, squatting prevention y emisión de sesión)
+// 11. GET /api/auth/google/callback (Callback OAuth con validación cookie HttpOnly de un único uso)
 authRouter.get('/google/callback', async (c) => {
   const env = getAuthEnv(c)
+  const oauthStateCookie = getCookie(c, OAUTH_STATE_COOKIE_NAME)
+  clearOAuthStateCookie(c)
+
   const oauthError = c.req.query('error')
 
   if (oauthError) {
@@ -282,7 +332,13 @@ authRouter.get('/google/callback', async (c) => {
   const redirectUri = buildGoogleRedirectUri(c, env)
 
   try {
-    const result = await service.handleGoogleCallback(code, state, redirectUri, env)
+    const result = await service.handleGoogleCallback(
+      code,
+      state,
+      oauthStateCookie,
+      redirectUri,
+      env
+    )
     setSessionCookie(c, result.sessionToken, result.sessionExpiresAt)
 
     // Redirección a la aplicación cliente (respetando returnTo seguro si existe)

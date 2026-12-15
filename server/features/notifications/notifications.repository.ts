@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { DbClient } from '../../db'
 import {
   coupleMembers,
@@ -22,6 +22,8 @@ export interface ActiveCouplePushGroup {
   timezone: string
   subscriptions: StoredPushSubscription[]
 }
+
+export const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 10
 
 export class NotificationsRepository {
   constructor(private readonly db: DbClient) {}
@@ -56,7 +58,20 @@ export class NotificationsRepository {
         },
       })
 
-    return this.countSubscriptionsForUser(params.userId)
+    // Mantener un tope estricto de suscripciones por usuario podando las más antiguas
+    const userRows = await this.db
+      .select({ id: pushSubscriptions.id })
+      .from(pushSubscriptions)
+      .where(eq(pushSubscriptions.userId, params.userId))
+      .orderBy(desc(pushSubscriptions.updatedAt), desc(pushSubscriptions.createdAt))
+
+    if (userRows.length > MAX_PUSH_SUBSCRIPTIONS_PER_USER) {
+      const idsToPrune = userRows.slice(MAX_PUSH_SUBSCRIPTIONS_PER_USER).map((r) => r.id)
+      await this.db.delete(pushSubscriptions).where(inArray(pushSubscriptions.id, idsToPrune))
+      return MAX_PUSH_SUBSCRIPTIONS_PER_USER
+    }
+
+    return userRows.length
   }
 
   async deleteSubscriptionByEndpoint(

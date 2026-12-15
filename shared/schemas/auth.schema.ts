@@ -70,6 +70,7 @@ export const ResendVerificationInputSchema = z
       .toLowerCase()
       .email('El correo electrónico no es válido')
       .max(255, 'El correo no puede exceder 255 caracteres'),
+    turnstileToken: z.string().trim().min(1).max(2048).optional(),
   })
   .strict()
 

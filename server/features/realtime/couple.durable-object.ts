@@ -8,6 +8,7 @@ import {
 export const INTERNAL_USER_ID_HEADER = 'x-lazus-user-id'
 export const INTERNAL_COUPLE_ID_HEADER = 'x-lazus-couple-id'
 export const INTERNAL_ROOM_SCOPE_HEADER = 'x-lazus-room-scope'
+export const MAX_WEBSOCKETS_PER_USER = 5
 
 export type CoupleRoomScope = 'couple' | 'user'
 
@@ -149,6 +150,37 @@ export class CoupleDurableObject {
     })
   }
 
+  private enforceUserConnectionLimit(userId: string): void {
+    const ownSockets: Array<{ ws: WebSocket; connectedAtMs: number; order: number }> = []
+    const sockets = this.ctx.getWebSockets()
+
+    for (let index = 0; index < sockets.length; index += 1) {
+      const ws = sockets[index]
+      const att = this.readAttachment(ws)
+      if (!att || att.userId !== userId) continue
+      const parsedMs = Date.parse(att.connectedAt)
+      ownSockets.push({
+        ws,
+        connectedAtMs: Number.isFinite(parsedMs) ? parsedMs : 0,
+        order: index,
+      })
+    }
+
+    const overflowCount = ownSockets.length - (MAX_WEBSOCKETS_PER_USER - 1)
+    if (overflowCount <= 0) {
+      return
+    }
+
+    ownSockets.sort((a, b) => a.connectedAtMs - b.connectedAtMs || a.order - b.order)
+    for (let i = 0; i < overflowCount; i += 1) {
+      try {
+        ownSockets[i].ws.close(1008, 'Connection limit exceeded')
+      } catch {
+        // Socket ya cerrado
+      }
+    }
+  }
+
   private handleConnect(request: Request): Response {
     const upgradeHeader = request.headers.get('Upgrade')
     if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
@@ -173,6 +205,7 @@ export class CoupleDurableObject {
     const now = this.nowIso()
 
     if (roomScope === 'user') {
+      this.enforceUserConnectionLimit(userId)
       const { client, server } = this.runtime.createWebSocketPair()
       this.ctx.acceptWebSocket(server, [userId])
       const attachment: CoupleSocketAttachment = {
@@ -198,6 +231,8 @@ export class CoupleDurableObject {
         connectedPartnerIds.add(att.userId)
       }
     }
+
+    this.enforceUserConnectionLimit(userId)
 
     const { client, server } = this.runtime.createWebSocketPair()
     this.ctx.acceptWebSocket(server, [userId])

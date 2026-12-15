@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { SendAffectionInputSchema } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
@@ -51,23 +51,53 @@ affectionRouter.post(
     }
 
     const txResult = await db.transaction(async (tx) => {
+      // 1. Bloqueo pesimista sobre la pareja para serializar cooldown (10s), push throttle (60s) e idempotencia
+      await tx.execute(sql`SELECT id FROM ${couples} WHERE id = ${membership.coupleId} FOR UPDATE`)
+
+      // 2. Comprobar llave de idempotencia DESPUÉS del bloqueo, validando userId, operationType y recurso
+      const expectedResourceId = `${membership.coupleId}:${data.event_type}`
       const [existingKey] = await tx
         .select({
+          userId: idempotencyKeys.userId,
+          operationType: idempotencyKeys.operationType,
+          resourceId: idempotencyKeys.resourceId,
           responseBody: idempotencyKeys.responseBody,
         })
         .from(idempotencyKeys)
-        .where(
-          and(
-            eq(idempotencyKeys.key, data.client_mutation_id),
-            eq(idempotencyKeys.userId, user.id)
-          )
-        )
+        .where(eq(idempotencyKeys.key, data.client_mutation_id))
         .limit(1)
 
       if (existingKey) {
+        if (existingKey.userId !== user.id) {
+          return {
+            status: 'idempotency_conflict' as const,
+            statusCode: 403 as const,
+            error: 'La llave de idempotencia no pertenece a este usuario',
+          }
+        }
+        if (existingKey.operationType !== 'SEND_AFFECTION') {
+          return {
+            status: 'idempotency_conflict' as const,
+            statusCode: 409 as const,
+            error: 'La llave de idempotencia ya fue utilizada en otra operación',
+          }
+        }
+        const storedBody = existingKey.responseBody as Record<string, unknown> | null
+        const storedResourceId =
+          existingKey.resourceId ??
+          (typeof storedBody?.event_type === 'string'
+            ? `${membership.coupleId}:${storedBody.event_type}`
+            : null)
+        if (storedResourceId !== expectedResourceId) {
+          return {
+            status: 'idempotency_conflict' as const,
+            statusCode: 409 as const,
+            error: 'La llave de idempotencia ya fue utilizada para otro recurso',
+          }
+        }
         return {
           status: 'replay' as const,
-          responseBody: existingKey.responseBody as Record<string, unknown>,
+          responseBody: storedBody as Record<string, unknown>,
         }
       }
 
@@ -123,6 +153,7 @@ affectionRouter.post(
         key: data.client_mutation_id,
         userId: user.id,
         operationType: 'SEND_AFFECTION',
+        resourceId: expectedResourceId,
         responseCode: 200,
         responseBody,
       })
@@ -134,6 +165,10 @@ affectionRouter.post(
         shouldSendPush,
       }
     })
+
+    if (txResult.status === 'idempotency_conflict') {
+      return c.json({ error: txResult.error }, txResult.statusCode)
+    }
 
     if (txResult.status === 'rate_limited') {
       c.header('Retry-After', String(txResult.retryAfterSeconds))

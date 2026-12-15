@@ -15,6 +15,7 @@ import {
 } from '../notifications/notifications.service'
 import { createRealtimePublisher, dispatchRealtimeTask } from '../realtime/realtime.publisher'
 import {
+  MediaConflictError,
   MediaForbiddenError,
   MediaNotFoundError,
   MediaRateLimitError,
@@ -66,6 +67,9 @@ function mapMediaError(c: any, error: unknown) {
     }
     return c.json({ error: error.message }, 429, headers)
   }
+  if (error instanceof MediaConflictError) {
+    return c.json({ error: error.message }, 409)
+  }
   if (error instanceof MediaValidationError) {
     return c.json({ error: error.message }, 400)
   }
@@ -77,7 +81,7 @@ function isDevOrTestEnvironment(env?: MediaSignerEnv): boolean {
     env?.ENVIRONMENT ||
     process.env.ENVIRONMENT ||
     process.env.NODE_ENV ||
-    'development'
+    ''
   ).toLowerCase()
   return value === 'development' || value === 'test'
 }
@@ -162,6 +166,8 @@ mediaRouter.get('/collages', authMiddleware, async (c) => {
   }
 })
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 // 4. POST /api/media/collages/:id/render — Sella el media_key del collage 1080x1920 subido a R2
 mediaRouter.post(
   '/collages/:id/render',
@@ -170,6 +176,9 @@ mediaRouter.post(
   async (c) => {
     const user = c.get('user')
     const collageId = c.req.param('id') || ''
+    if (!UUID_REGEX.test(collageId)) {
+      return c.json({ error: 'Identificador de collage inválido' }, 400)
+    }
     const input = c.req.valid('json')
     const service = getMediaService(c)
 
@@ -203,6 +212,9 @@ mediaRouter.post(
   async (c) => {
     const user = c.get('user')
     const collageId = c.req.param('id') || ''
+    if (!UUID_REGEX.test(collageId)) {
+      return c.json({ error: 'Identificador de collage inválido' }, 400)
+    }
     const input = c.req.valid('json')
     const service = getMediaService(c)
 

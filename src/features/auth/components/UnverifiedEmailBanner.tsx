@@ -2,6 +2,8 @@ import { CheckCircle2, Loader2, Mail, Send } from 'lucide-react'
 import { memo, useState } from 'react'
 import { AuthApiError, authApi } from '../api/auth.api'
 import { useAuth } from '../hooks/useAuth'
+import { isTurnstileEnabled } from '../lib/turnstile'
+import { TurnstileField } from './TurnstileField'
 
 export interface UnverifiedEmailBannerProps {
   variant?: 'inline' | 'floating'
@@ -14,6 +16,9 @@ export const UnverifiedEmailBanner = memo(function UnverifiedEmailBanner({
   const [isSending, setIsSending] = useState(false)
   const [hasSent, setHasSent] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const turnstileEnabled = isTurnstileEnabled()
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [turnstileResetSeq, setTurnstileResetSeq] = useState(0)
 
   // If email is verified or no user profile is loaded, omit banner
   if (!user || user.emailVerified) {
@@ -22,13 +27,24 @@ export const UnverifiedEmailBanner = memo(function UnverifiedEmailBanner({
 
   const handleResend = async () => {
     if (isSending || hasSent) return
+    if (turnstileEnabled && !turnstileToken) {
+      setSendError('Completa la verificación de seguridad e intenta de nuevo.')
+      return
+    }
     setIsSending(true)
     setSendError(null)
 
     try {
-      await authApi.resendVerification({ email: user.email })
+      await authApi.resendVerification({
+        email: user.email,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      })
       setHasSent(true)
     } catch (err: unknown) {
+      if (turnstileEnabled) {
+        setTurnstileToken(null)
+        setTurnstileResetSeq((seq) => seq + 1)
+      }
       if (err instanceof AuthApiError) {
         setSendError(err.message)
       } else {
@@ -89,6 +105,12 @@ export const UnverifiedEmailBanner = memo(function UnverifiedEmailBanner({
           )}
         </div>
       </div>
+
+      {!hasSent && (
+        <div className="pointer-events-auto mt-1">
+          <TurnstileField onToken={setTurnstileToken} resetSeq={turnstileResetSeq} />
+        </div>
+      )}
 
       {sendError && (
         <div className="pointer-events-auto max-w-md mt-1.5 rounded-full bg-white/80 border border-rose-500/25 px-3 py-1 text-[10.5px] text-rose-700 text-center font-medium shadow-xs backdrop-blur-md">

@@ -62,14 +62,29 @@ export const PromptConfigSchema = z
   .optional()
 export type PromptConfig = z.infer<typeof PromptConfigSchema>
 
+const HttpsUrlSchema = z
+  .string()
+  .url()
+  .max(2048)
+  .refine(
+    (value) => {
+      try {
+        return new URL(value).protocol === 'https:'
+      } catch {
+        return false
+      }
+    },
+    { message: 'La URL debe usar protocolo HTTPS' }
+  )
+
 export const MusicTrackSchema = z.object({
-  track_id: z.string().min(1),
+  track_id: z.string().min(1).max(100),
   title: z.string().min(1).max(200),
   artist: z.string().min(1).max(200),
   album: z.string().max(200).optional(),
-  artwork_url: z.string().url(),
-  preview_url: z.string().url(),
-  external_url: z.string().url().optional(),
+  artwork_url: HttpsUrlSchema,
+  preview_url: HttpsUrlSchema,
+  external_url: HttpsUrlSchema.optional(),
   note: z.string().max(500).optional(),
 })
 export type MusicTrack = z.infer<typeof MusicTrackSchema>

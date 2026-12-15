@@ -11,7 +11,11 @@ import {
   submissions,
   users,
 } from '../../db/schema'
-import { CoupleConflictError, IdempotencyConflictError } from './couple.errors'
+import {
+  CoupleConflictError,
+  CoupleForbiddenError,
+  IdempotencyConflictError,
+} from './couple.errors'
 
 export class CoupleRepository {
   constructor(private readonly db: DbClient) {}
@@ -34,17 +38,69 @@ export class CoupleRepository {
     return result[0] || null
   }
 
-  async claimTagForUser(tagIdentifier: string, userId: string) {
-    await this.db
-      .insert(nfcTags)
-      .values({
-        tagIdentifier,
-        ownerUserId: userId,
-      })
-      .onConflictDoUpdate({
-        target: nfcTags.tagIdentifier,
-        set: { ownerUserId: userId },
-      })
+  async claimTagForUser(
+    tagIdentifier: string,
+    userId: string,
+    maxTagsPerUser: number
+  ): Promise<'claimed' | 'already_owned' | 'owned_by_other' | 'limit_reached'> {
+    return await this.db.transaction(async (tx) => {
+      // Bloquear fila del usuario para evitar carreras contra el límite de tags por usuario
+      await tx.execute(sql`SELECT id FROM ${users} WHERE id = ${userId} FOR UPDATE`)
+
+      const [existing] = await tx
+        .select({ ownerUserId: nfcTags.ownerUserId })
+        .from(nfcTags)
+        .where(eq(nfcTags.tagIdentifier, tagIdentifier))
+        .limit(1)
+
+      if (existing?.ownerUserId === userId) {
+        return 'already_owned'
+      }
+      if (existing && existing.ownerUserId !== null) {
+        return 'owned_by_other'
+      }
+
+      const [countRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(nfcTags)
+        .where(eq(nfcTags.ownerUserId, userId))
+
+      if (Number(countRow?.count ?? 0) >= maxTagsPerUser) {
+        return 'limit_reached'
+      }
+
+      const [claimed] = await tx
+        .insert(nfcTags)
+        .values({
+          tagIdentifier,
+          ownerUserId: userId,
+        })
+        .onConflictDoUpdate({
+          target: nfcTags.tagIdentifier,
+          set: { ownerUserId: userId },
+          setWhere: sql`${nfcTags.ownerUserId} IS NULL`,
+        })
+        .returning({
+          ownerUserId: nfcTags.ownerUserId,
+        })
+
+      if (claimed && claimed.ownerUserId === userId) {
+        return 'claimed'
+      }
+
+      // En caso de conflicto concurrente donde owner_user_id ya no era NULL, comprobar titularidad final
+      const [afterConflict] = await tx
+        .select({ ownerUserId: nfcTags.ownerUserId })
+        .from(nfcTags)
+        .where(eq(nfcTags.tagIdentifier, tagIdentifier))
+        .limit(1)
+
+      if (afterConflict?.ownerUserId === userId) {
+        return 'already_owned'
+      }
+
+      return 'owned_by_other'
+    })
   }
 
   async findUserMembership(userId: string) {
@@ -72,6 +128,18 @@ export class CoupleRepository {
       .limit(1)
 
     return result[0] || null
+  }
+
+  async revokePendingInvitationsForUser(inviterUserId: string) {
+    await this.db
+      .update(coupleInvitations)
+      .set({ status: 'revoked' })
+      .where(
+        and(
+          eq(coupleInvitations.inviterUserId, inviterUserId),
+          eq(coupleInvitations.status, 'pending')
+        )
+      )
   }
 
   async createInvitation(inviterUserId: string, code: string, expiresAt: Date) {
@@ -195,30 +263,50 @@ export class CoupleRepository {
     inviterUserId: string,
     acceptorUserId: string,
     clientMutationId: string,
-    tagIdentifierToUpdate?: string
+    _tagIdentifierToUpdate?: string
   ) {
     return await this.db.transaction(async (tx) => {
-      // 1. Idempotency Check
-      const existingKey = await tx
-        .select()
-        .from(idempotencyKeys)
-        .where(eq(idempotencyKeys.key, clientMutationId))
-        .limit(1)
-      
-      if (existingKey.length > 0) {
-        throw new IdempotencyConflictError(
-          existingKey[0].responseBody,
-          existingKey[0].responseCode
-        )
-      }
-
       try {
-        // Lock both users to prevent concurrent pairings
+        // 1. Bloqueo determinístico FOR UPDATE sobre ambos usuarios antes de evaluar idempotencia
+        //    (previene deadlocks y serializa reintentos concurrentes con el mismo client_mutation_id)
         await tx.execute(
-          sql`SELECT id FROM ${users} WHERE id IN (${inviterUserId}, ${acceptorUserId}) FOR UPDATE`
+          sql`SELECT id FROM ${users} WHERE id IN (${inviterUserId}, ${acceptorUserId}) ORDER BY id FOR UPDATE`
         )
 
-        // Validate memberships inside transaction
+        // 2. Idempotency Check DESPUÉS del FOR UPDATE, validando userId, operationType y resource_id
+        const existingKey = await tx
+          .select({
+            userId: idempotencyKeys.userId,
+            operationType: idempotencyKeys.operationType,
+            resourceId: idempotencyKeys.resourceId,
+            responseCode: idempotencyKeys.responseCode,
+            responseBody: idempotencyKeys.responseBody,
+          })
+          .from(idempotencyKeys)
+          .where(eq(idempotencyKeys.key, clientMutationId))
+          .limit(1)
+
+        if (existingKey.length > 0) {
+          const record = existingKey[0]
+          if (record.userId !== acceptorUserId) {
+            throw new CoupleForbiddenError('La llave de idempotencia no pertenece a este usuario')
+          }
+          if (record.operationType !== 'LINK_COUPLE') {
+            throw new CoupleConflictError(
+              'La llave de idempotencia ya fue utilizada en otra operación'
+            )
+          }
+          const storedBody = record.responseBody as { partner?: { id?: string } } | null
+          const storedResourceId = record.resourceId ?? storedBody?.partner?.id ?? null
+          if (storedResourceId !== inviterUserId) {
+            throw new CoupleConflictError(
+              'La llave de idempotencia ya fue utilizada para otra vinculación'
+            )
+          }
+          throw new IdempotencyConflictError(record.responseBody, record.responseCode)
+        }
+
+        // 3. Validate memberships inside transaction
         const inviterMembership = await tx
           .select()
           .from(coupleMembers)
@@ -283,11 +371,12 @@ export class CoupleRepository {
           partner: partner[0],
         }
 
-        // Save idempotency key
+        // Save idempotency key (incluyendo resourceId = inviterUserId para prevenir colisiones)
         await tx.insert(idempotencyKeys).values({
           key: clientMutationId,
           userId: acceptorUserId,
           operationType: 'LINK_COUPLE',
+          resourceId: inviterUserId,
           responseCode: 200,
           responseBody,
         })

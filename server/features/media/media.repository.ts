@@ -2,17 +2,19 @@ import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import type { CreateMuralPhotoResponse } from '../../../shared'
 import type { DbClient } from '../../db'
 import {
+  coupleMediaUsage,
   coupleMembers,
   couples,
   dailyActivities,
   idempotencyKeys,
+  maintenanceJobsState,
   monthlyCollages,
   muralPhotos,
   submissions,
   users,
   weeklyCollages,
 } from '../../db/schema'
-import { MediaForbiddenError, MediaRateLimitError } from './media.errors'
+import { MediaConflictError, MediaForbiddenError, MediaRateLimitError } from './media.errors'
 
 export interface MediaCoupleContext {
   coupleId: string
@@ -71,7 +73,14 @@ export class MediaRepository {
     return row ?? null
   }
 
-  async findSubmissionByMediaKey(mediaKey: string): Promise<SubmissionMediaOwnership | null> {
+  async findSubmissionByMediaKey(
+    mediaKey: string,
+    coupleId?: string
+  ): Promise<SubmissionMediaOwnership | null> {
+    const condition = coupleId
+      ? and(eq(submissions.mediaKey, mediaKey), eq(dailyActivities.coupleId, coupleId))
+      : eq(submissions.mediaKey, mediaKey)
+
     const [row] = await this.db
       .select({
         submissionId: submissions.id,
@@ -82,17 +91,22 @@ export class MediaRepository {
       })
       .from(submissions)
       .innerJoin(dailyActivities, eq(submissions.activityId, dailyActivities.id))
-      .where(eq(submissions.mediaKey, mediaKey))
+      .where(condition)
       .limit(1)
 
     return row ?? null
   }
 
   async findSubmissionsByMediaKeys(
-    mediaKeys: string[]
+    mediaKeys: string[],
+    coupleId?: string
   ): Promise<Map<string, SubmissionMediaOwnership>> {
     const map = new Map<string, SubmissionMediaOwnership>()
     if (mediaKeys.length === 0) return map
+
+    const condition = coupleId
+      ? and(inArray(submissions.mediaKey, mediaKeys), eq(dailyActivities.coupleId, coupleId))
+      : inArray(submissions.mediaKey, mediaKeys)
 
     const rows = await this.db
       .select({
@@ -105,7 +119,7 @@ export class MediaRepository {
       })
       .from(submissions)
       .innerJoin(dailyActivities, eq(submissions.activityId, dailyActivities.id))
-      .where(inArray(submissions.mediaKey, mediaKeys))
+      .where(condition)
 
     for (const row of rows) {
       if (!row.mediaKey) continue
@@ -141,6 +155,174 @@ export class MediaRepository {
     }
 
     return map
+  }
+
+  /**
+   * Devuelve el subconjunto de claves registradas para una pareja fuera de `submissions`
+   * (`mural_photos`, `weekly_collages`, `monthly_collages`).
+   * Usado por `view-url` / `view-urls` para impedir firmar claves arbitrarias no persistidas en BD.
+   */
+  async findRegisteredNonSubmissionMediaKeys(
+    mediaKeys: string[],
+    coupleId: string
+  ): Promise<Set<string>> {
+    const registered = new Set<string>()
+    if (mediaKeys.length === 0) return registered
+
+    const [muralRows, weeklyRows, monthlyRows] = await Promise.all([
+      this.db
+        .select({ mediaKey: muralPhotos.mediaKey })
+        .from(muralPhotos)
+        .where(and(eq(muralPhotos.coupleId, coupleId), inArray(muralPhotos.mediaKey, mediaKeys))),
+      this.db
+        .select({ mediaKey: weeklyCollages.mediaKey })
+        .from(weeklyCollages)
+        .where(
+          and(eq(weeklyCollages.coupleId, coupleId), inArray(weeklyCollages.mediaKey, mediaKeys))
+        ),
+      this.db
+        .select({ mediaKey: monthlyCollages.mediaKey })
+        .from(monthlyCollages)
+        .where(
+          and(eq(monthlyCollages.coupleId, coupleId), inArray(monthlyCollages.mediaKey, mediaKeys))
+        ),
+    ])
+
+    for (const r of muralRows) if (r.mediaKey) registered.add(r.mediaKey)
+    for (const r of weeklyRows) if (r.mediaKey) registered.add(r.mediaKey)
+    for (const r of monthlyRows) if (r.mediaKey) registered.add(r.mediaKey)
+
+    return registered
+  }
+
+  async getMaintenanceCursor(jobKey: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ cursor: maintenanceJobsState.cursor })
+      .from(maintenanceJobsState)
+      .where(eq(maintenanceJobsState.jobKey, jobKey))
+      .limit(1)
+    return row?.cursor ?? null
+  }
+
+  async saveMaintenanceCursor(jobKey: string, cursor: string | null, now: Date): Promise<void> {
+    await this.db
+      .insert(maintenanceJobsState)
+      .values({
+        jobKey,
+        cursor,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: maintenanceJobsState.jobKey,
+        set: {
+          cursor,
+          updatedAt: now,
+        },
+      })
+  }
+
+  async consumeCoupleUploadQuota(params: {
+    coupleId: string
+    usageDate: string
+    sizeBytes: number
+    maxDailyFiles: number
+    maxDailyBytes: number
+    maxTotalBytes: number
+    now: Date
+  }): Promise<
+    | { allowed: true }
+    | {
+        allowed: false
+        reason: 'daily_files' | 'daily_bytes' | 'total_bytes'
+        retryAfterSeconds?: number
+      }
+  > {
+    return await this.db.transaction(async (tx) => {
+      await tx
+        .insert(coupleMediaUsage)
+        .values({
+          coupleId: params.coupleId,
+          usageDate: params.usageDate,
+          dailyFilesCount: 0,
+          dailyBytes: 0,
+          totalFilesCount: 0,
+          totalBytes: 0,
+          updatedAt: params.now,
+        })
+        .onConflictDoNothing({ target: coupleMediaUsage.coupleId })
+
+      const locked = await tx.execute(
+        sql`SELECT usage_date, daily_files_count, daily_bytes, total_files_count, total_bytes
+            FROM ${coupleMediaUsage}
+            WHERE couple_id = ${params.coupleId}
+            FOR UPDATE`
+      )
+      const raw = locked.rows[0] as
+        | {
+            usage_date: string
+            daily_files_count: number | string
+            daily_bytes: number | string
+            total_files_count: number | string
+            total_bytes: number | string
+          }
+        | undefined
+
+      const isSameDay = raw?.usage_date === params.usageDate
+      const currentDailyFiles = isSameDay ? Number(raw?.daily_files_count ?? 0) : 0
+      const currentDailyBytes = isSameDay ? Number(raw?.daily_bytes ?? 0) : 0
+      const currentTotalFiles = Number(raw?.total_files_count ?? 0)
+      const currentTotalBytes = Number(raw?.total_bytes ?? 0)
+
+      if (currentTotalBytes + params.sizeBytes > params.maxTotalBytes) {
+        return {
+          allowed: false,
+          reason: 'total_bytes',
+        }
+      }
+
+      const endOfUtcDayMs = Date.UTC(
+        params.now.getUTCFullYear(),
+        params.now.getUTCMonth(),
+        params.now.getUTCDate() + 1,
+        0,
+        0,
+        0
+      )
+      const retryAfterSeconds = Math.max(
+        60,
+        Math.ceil((endOfUtcDayMs - params.now.getTime()) / 1000)
+      )
+
+      if (currentDailyFiles + 1 > params.maxDailyFiles) {
+        return {
+          allowed: false,
+          reason: 'daily_files',
+          retryAfterSeconds,
+        }
+      }
+
+      if (currentDailyBytes + params.sizeBytes > params.maxDailyBytes) {
+        return {
+          allowed: false,
+          reason: 'daily_bytes',
+          retryAfterSeconds,
+        }
+      }
+
+      await tx
+        .update(coupleMediaUsage)
+        .set({
+          usageDate: params.usageDate,
+          dailyFilesCount: currentDailyFiles + 1,
+          dailyBytes: currentDailyBytes + params.sizeBytes,
+          totalFilesCount: currentTotalFiles + 1,
+          totalBytes: currentTotalBytes + params.sizeBytes,
+          updatedAt: params.now,
+        })
+        .where(eq(coupleMediaUsage.coupleId, params.coupleId))
+
+      return { allowed: true }
+    })
   }
 
   /**
@@ -485,9 +667,16 @@ export class MediaRepository {
     responseBody: CreateMuralPhotoResponse
   }> {
     return await this.db.transaction(async (tx) => {
+      // 1. Bloqueo pesimista sobre la pareja para serializar el tope diario y evitar TOCTOU
+      await tx.execute(sql`SELECT id FROM ${couples} WHERE id = ${params.coupleId} FOR UPDATE`)
+
+      // 2. Comprobar llave de idempotencia DESPUÉS del bloqueo, validando userId, operationType y recurso
+      const expectedResourceId = `${params.coupleId}:${params.mediaKey}`
       const [existingKey] = await tx
         .select({
           userId: idempotencyKeys.userId,
+          operationType: idempotencyKeys.operationType,
+          resourceId: idempotencyKeys.resourceId,
           responseCode: idempotencyKeys.responseCode,
           responseBody: idempotencyKeys.responseBody,
         })
@@ -499,14 +688,28 @@ export class MediaRepository {
         if (existingKey.userId !== params.userId) {
           throw new MediaForbiddenError('La llave de idempotencia no pertenece a este usuario')
         }
+        if (existingKey.operationType !== 'CREATE_MURAL_PHOTO') {
+          throw new MediaConflictError(
+            'La llave de idempotencia ya fue utilizada en otra operación'
+          )
+        }
+        const storedBody = existingKey.responseBody as CreateMuralPhotoResponse | null
+        const storedResourceId =
+          existingKey.resourceId ??
+          (storedBody?.photo ? `${storedBody.photo.couple_id}:${storedBody.photo.media_key}` : null)
+        if (storedResourceId !== expectedResourceId) {
+          throw new MediaConflictError(
+            'La llave de idempotencia ya fue utilizada para otro recurso'
+          )
+        }
         return {
           isReplay: true,
           statusCode: existingKey.responseCode === 200 ? 200 : 201,
-          responseBody: existingKey.responseBody as CreateMuralPhotoResponse,
+          responseBody: storedBody as CreateMuralPhotoResponse,
         }
       }
 
-      // Límite diario por pareja según logical_date (D3: 20 fotos espontáneas/día)
+      // 3. Límite diario por pareja según logical_date (D3: 20 fotos espontáneas/día)
       const [dailyCountRow] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(muralPhotos)
@@ -555,6 +758,7 @@ export class MediaRepository {
         key: params.clientMutationId,
         userId: params.userId,
         operationType: 'CREATE_MURAL_PHOTO',
+        resourceId: expectedResourceId,
         responseCode: 201,
         responseBody,
       })

@@ -129,6 +129,9 @@ activitiesRouter.get('/music/search', authMiddleware, async (c) => {
   }
 
   const q = c.req.query('q') || ''
+  if (q.trim().length > 120) {
+    return c.json({ error: 'El término de búsqueda no puede exceder 120 caracteres' }, 400)
+  }
   const service = getActivitiesService(c)
   const startedAt = Date.now()
 
@@ -148,9 +151,14 @@ activitiesRouter.get('/music/search', authMiddleware, async (c) => {
 })
 
 // 4. GET /api/activities/:id/results — Resultados completos (solo si status === 'revealed')
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 activitiesRouter.get('/:id/results', authMiddleware, async (c) => {
   const user = c.get('user')
   const activityId = c.req.param('id') || ''
+  if (!UUID_REGEX.test(activityId)) {
+    return c.json({ error: 'Identificador de actividad inválido' }, 400)
+  }
   const service = getActivitiesService(c)
 
   try {
@@ -168,12 +176,16 @@ activitiesRouter.post(
   jsonValidator(SubmitActivityInputSchema),
   async (c) => {
     const user = c.get('user')
-    const activityId = c.req.param('id') || inputActivityFallback(c)
+    const rawActivityId = c.req.param('id') || inputActivityFallback(c)
     const input = c.req.valid('json')
+    const activityId = rawActivityId || input.activity_id
+    if (!UUID_REGEX.test(activityId)) {
+      return c.json({ error: 'Identificador de actividad inválido' }, 400)
+    }
     const service = getActivitiesService(c)
 
     try {
-      const result = await service.submitActivity(user.id, activityId || input.activity_id, input)
+      const result = await service.submitActivity(user.id, activityId, input)
       return c.json(result, 200)
     } catch (error) {
       return mapActivityError(c, error)

@@ -290,6 +290,30 @@ export class AuthRepository {
     return result[0] || null
   }
 
+  /**
+   * Consume un token de un solo uso de forma atómica (`UPDATE ... WHERE used_at IS NULL AND expires_at > NOW() RETURNING`).
+   * Evita carreras concurrentes donde dos solicitudes intentan consumir el mismo token simultáneamente (B5).
+   */
+  async consumeValidAuthToken(
+    tokenHash: string,
+    type: 'email_verification' | 'password_reset'
+  ) {
+    const now = new Date()
+    const result = await this.db
+      .update(authTokens)
+      .set({ usedAt: now })
+      .where(
+        and(
+          eq(authTokens.tokenHash, tokenHash),
+          eq(authTokens.type, type),
+          isNull(authTokens.usedAt),
+          gt(authTokens.expiresAt, now)
+        )
+      )
+      .returning()
+    return result[0] || null
+  }
+
   async markAuthTokenAsUsed(tokenId: string) {
     await this.db
       .update(authTokens)
@@ -437,9 +461,10 @@ export class AuthRepository {
    * - Tokens expirados o ya consumidos (used_at IS NOT NULL).
    * - Sesiones expiradas.
    */
-  async cleanupExpiredAuthData() {
+  async cleanupExpiredAuthData(absoluteSessionMaxAgeMs = 90 * 24 * 60 * 60 * 1000) {
     const now = new Date()
     const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+    const absoluteSessionCutoff = new Date(now.getTime() - absoluteSessionMaxAgeMs)
 
     const deletedAttempts = await this.db
       .delete(loginAttempts)
@@ -451,7 +476,7 @@ export class AuthRepository {
 
     const deletedSessions = await this.db
       .delete(sessions)
-      .where(lt(sessions.expiresAt, now))
+      .where(or(lt(sessions.expiresAt, now), lt(sessions.createdAt, absoluteSessionCutoff)))
 
     return {
       cleanedAt: now.toISOString(),

@@ -3,6 +3,7 @@ import { cors } from 'hono/cors'
 import { HTTPException } from 'hono/http-exception'
 import { sql } from 'drizzle-orm'
 import { createRequestDb, getDb, type DbClient } from './db'
+import { isProductionEnv, resolveAllowedOrigin, validateCsrfHeaders } from './lib/origin'
 import { activitiesRouter } from './features/activities/activities.routes'
 import { affectionRouter } from './features/affection/affection.routes'
 import { authRouter } from './features/auth/auth.routes'
@@ -47,59 +48,6 @@ type AppVariables = {
 }
 
 const app = new Hono<{ Bindings: Bindings; Variables: AppVariables }>()
-
-function isProductionEnv(env?: Pick<Bindings, 'ENVIRONMENT'>): boolean {
-  const value = (
-    env?.ENVIRONMENT ||
-    process.env.ENVIRONMENT ||
-    process.env.NODE_ENV ||
-    'development'
-  )
-    .toLowerCase()
-    .trim()
-  return value === 'production'
-}
-
-function parseOrigin(raw?: string): string | null {
-  if (!raw) return null
-  try {
-    return new URL(raw).origin
-  } catch {
-    return null
-  }
-}
-
-function isLocalDevOrigin(origin: string): boolean {
-  try {
-    const parsed = new URL(origin)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
-    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
-  } catch {
-    return false
-  }
-}
-
-function resolveAllowedCorsOrigin(
-  requestOrigin: string,
-  env?: Pick<Bindings, 'ENVIRONMENT' | 'APP_BASE_URL'>
-): string | null {
-  if (!requestOrigin) return null
-
-  const configuredOrigin = parseOrigin(env?.APP_BASE_URL || process.env.APP_BASE_URL)
-  if (configuredOrigin && requestOrigin === configuredOrigin) {
-    return requestOrigin
-  }
-
-  if (isProductionEnv(env)) {
-    return null
-  }
-
-  if (isLocalDevOrigin(requestOrigin)) {
-    return requestOrigin
-  }
-
-  return null
-}
 
 // Middleware global de cabeceras HTTP de seguridad (respeta WebSockets 101 y assets)
 app.use('*', async (c, next) => {
@@ -168,12 +116,20 @@ app.use('/api/*', async (c, next) => {
 app.use(
   '/api/*',
   cors({
-    origin: (origin, c) => resolveAllowedCorsOrigin(origin, c.env),
+    origin: (origin, c) => resolveAllowedOrigin(origin, c.env),
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
   })
 )
+// Defensa CSRF en profundidad en peticiones mutantes /api/* (B6)
+app.use('/api/*', async (c, next) => {
+  const csrfResult = validateCsrfHeaders(c.req.method, c.req.raw.headers, c.env)
+  if (!csrfResult.allowed) {
+    return c.json({ error: csrfResult.reason || 'Solicitud bloqueada por protección CSRF' }, 403)
+  }
+  await next()
+})
 // Evitar caché HTTP implícito en rutas dinámicas de API (preserva Cache-Control explícito en assets inmutables)
 app.use('/api/*', async (c, next) => {
   await next()

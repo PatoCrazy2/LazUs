@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -231,6 +232,7 @@ export const idempotencyKeys = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     operationType: varchar('operation_type', { length: 64 }).notNull(),
+    resourceId: varchar('resource_id', { length: 512 }),
     responseCode: integer('response_code').notNull(),
     responseBody: jsonb('response_body').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -381,3 +383,23 @@ export const muralPhotos = pgTable(
     index('idx_mural_photos_user').on(t.userId),
   ]
 )
+
+// 16. Estado persistente de jobs de mantenimiento (ej. cursor paginado de limpieza R2)
+export const maintenanceJobsState = pgTable('maintenance_jobs_state', {
+  jobKey: varchar('job_key', { length: 100 }).primaryKey(),
+  cursor: text('cursor'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+})
+
+// 17. Cuotas de subida R2 por pareja (protección del free tier de 10 GB)
+export const coupleMediaUsage = pgTable('couple_media_usage', {
+  coupleId: uuid('couple_id')
+    .references(() => couples.id, { onDelete: 'cascade' })
+    .primaryKey(),
+  usageDate: varchar('usage_date', { length: 10 }).notNull(), // YYYY-MM-DD
+  dailyFilesCount: integer('daily_files_count').default(0).notNull(),
+  dailyBytes: bigint('daily_bytes', { mode: 'number' }).default(0).notNull(),
+  totalFilesCount: integer('total_files_count').default(0).notNull(),
+  totalBytes: bigint('total_bytes', { mode: 'number' }).default(0).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+})

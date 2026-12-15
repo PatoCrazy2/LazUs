@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb } from '../../server/db'
+import {
+  LOGIN_EMAIL_LOCKOUT_SECONDS,
+  LOGIN_EMAIL_MAX_ATTEMPTS,
+} from '../../server/features/auth/auth.service'
 import app from '../../server/index'
 import { getTestEnv, truncateAuthTables } from '../helpers/db'
 
@@ -72,7 +76,7 @@ describe('Dual Rate Limiting (Local IP+Email & Global Email Anti-Botnet §2.3)',
     expect(blockedRes.headers.get('Retry-After')).toBeTruthy()
   })
 
-  it('debe activar bloqueo global por email tras 20 intentos desde IPs rotativas (Anti-Botnet)', async () => {
+  it('debe activar pausa breve anti-botnet tras alcanzar el umbral global desde IPs rotativas (sin bloqueo de 1 hora)', async () => {
     await app.request(
       '/api/auth/register',
       {
@@ -87,8 +91,8 @@ describe('Dual Rate Limiting (Local IP+Email & Global Email Anti-Botnet §2.3)',
       env
     )
 
-    // Simular botnet atacando desde 20 IPs distintas (1 intento por IP)
-    for (let i = 1; i <= 20; i++) {
+    // Simular botnet atacando desde N IPs distintas (1 intento por IP)
+    for (let i = 1; i <= LOGIN_EMAIL_MAX_ATTEMPTS; i++) {
       const res = await app.request(
         '/api/auth/login',
         {
@@ -107,7 +111,7 @@ describe('Dual Rate Limiting (Local IP+Email & Global Email Anti-Botnet §2.3)',
       expect(res.status).toBe(401)
     }
 
-    // El intento 21 desde una IP completamente nueva (10.0.0.99) debe ser bloqueado por el límite global
+    // El siguiente intento desde una IP completamente nueva (10.0.0.99) recibe pausa breve (<= 5 min)
     const botnetBlocked = await app.request(
       '/api/auth/login',
       {
@@ -125,6 +129,9 @@ describe('Dual Rate Limiting (Local IP+Email & Global Email Anti-Botnet §2.3)',
     )
 
     expect(botnetBlocked.status).toBe(429)
+    const retryAfter = Number(botnetBlocked.headers.get('Retry-After'))
+    expect(retryAfter).toBeGreaterThanOrEqual(1)
+    expect(retryAfter).toBeLessThanOrEqual(LOGIN_EMAIL_LOCKOUT_SECONDS)
     const json = (await botnetBlocked.json()) as { error: string }
     expect(json.error).toContain('sospechosa')
   })

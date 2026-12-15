@@ -19,6 +19,13 @@ export class MediaValidationError extends Error {
   }
 }
 
+export class MediaConflictError extends Error {
+  constructor(message = 'Conflicto de idempotencia o recurso multimedia') {
+    super(message)
+    this.name = 'MediaConflictError'
+  }
+}
+
 export class MediaRateLimitError extends Error {
   readonly retryAfterSeconds?: number
 

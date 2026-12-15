@@ -7,12 +7,14 @@ import type {
   UpdateProfileInput,
 } from '../../../shared'
 import type { DbClient } from '../../db'
+import { consumeRateLimit } from '../../lib/rate-limit'
 import {
   generatePkcePair,
   generateRandomToken,
   hashPassword,
   sha256Hash,
   signOAuthState,
+  timingSafeEqual,
   verifyOAuthState,
   verifyPassword,
 } from './auth.crypto'
@@ -29,6 +31,35 @@ export interface AuthServiceEnv {
   APP_BASE_URL?: string
   ENVIRONMENT?: string
   TURNSTILE_SECRET_KEY?: string
+}
+
+export const OAUTH_STATE_MAX_AGE_SECONDS = 10 * 60
+export const SET_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS = 5
+export const SET_PASSWORD_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+export const SET_PASSWORD_RATE_LIMIT_LOCKOUT_SECONDS = 15 * 60
+
+export const REGISTER_IP_RATE_LIMIT_MAX_ATTEMPTS = 5
+export const REGISTER_EMAIL_RATE_LIMIT_MAX_ATTEMPTS = 5
+export const REGISTER_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+export const REGISTER_RATE_LIMIT_LOCKOUT_SECONDS = 15 * 60
+export const GENERIC_REGISTER_ERROR_MESSAGE =
+  'No pudimos completar el registro. Verifica tus datos o intenta iniciar sesión si ya tienes una cuenta.'
+
+export const LOGIN_IP_GLOBAL_MAX_ATTEMPTS = 25
+export const LOGIN_IP_GLOBAL_WINDOW_SECONDS = 15 * 60
+export const LOGIN_IP_GLOBAL_LOCKOUT_SECONDS = 15 * 60
+export const LOGIN_IP_EMAIL_MAX_ATTEMPTS = 5
+export const LOGIN_IP_EMAIL_WINDOW_SECONDS = 15 * 60
+export const LOGIN_IP_EMAIL_LOCKOUT_SECONDS = 15 * 60
+export const LOGIN_EMAIL_MAX_ATTEMPTS = 30
+export const LOGIN_EMAIL_WINDOW_SECONDS = 15 * 60
+export const LOGIN_EMAIL_LOCKOUT_SECONDS = 5 * 60
+
+interface OAuthStateCookiePayload {
+  nonce: string
+  codeVerifier: string
+  timestamp: number
+  returnTo?: string
 }
 
 type OAuthErrorCode = 'not_configured' | 'invalid_state' | 'expired' | 'unverified_email' | 'failed'
@@ -83,23 +114,47 @@ export class AuthService {
     }
   }
 
-  // --- Registro de Usuario ---
+  // --- Registro de Usuario (Anti-enumeración + trabajo PBKDF2 constante B6) ---
   async register(input: RegisterInput, ip: string, env: AuthServiceEnv) {
-    // 1. Rate limiting por IP (5 registros o intentos en 15 min)
+    const normalizedEmail = input.email.toLowerCase().trim()
+
+    // 1. Rate limiting dual: por IP (5/15m) y por email (5/15m) para frenar enumeración rotando IP
     const ipIdentifier = `ip:register:${ip}`
-    const rateCheck = await this.repository.checkRateLimit(ipIdentifier)
-    if (!rateCheck.allowed) {
+    const emailIdentifier = `email:register:${normalizedEmail}`
+    const [ipRateCheck, emailRateCheck] = await Promise.all([
+      this.repository.checkRateLimit(ipIdentifier),
+      this.repository.checkRateLimit(emailIdentifier),
+    ])
+
+    if (!ipRateCheck.allowed || !emailRateCheck.allowed) {
       const err = new Error('Demasiadas solicitudes de registro. Intenta más tarde.') as Error & {
         status?: number
         retryAfter?: number
       }
       err.status = 429
-      err.retryAfter = rateCheck.retryAfterSeconds
+      err.retryAfter = Math.max(
+        ipRateCheck.retryAfterSeconds ?? 0,
+        emailRateCheck.retryAfterSeconds ?? 0,
+        1
+      )
       throw err
     }
 
-    // Contabilizar cada solicitud de registro por IP (exitosa o duplicada) para evitar spam masivo a Resend/BD
-    await this.repository.recordFailedAttempt(ipIdentifier, 5, 900, 900)
+    // Contabilizar cada solicitud de registro (exitosa o duplicada) para evitar spam masivo a Resend/BD
+    await Promise.all([
+      this.repository.recordFailedAttempt(
+        ipIdentifier,
+        REGISTER_IP_RATE_LIMIT_MAX_ATTEMPTS,
+        REGISTER_RATE_LIMIT_WINDOW_SECONDS,
+        REGISTER_RATE_LIMIT_LOCKOUT_SECONDS
+      ),
+      this.repository.recordFailedAttempt(
+        emailIdentifier,
+        REGISTER_EMAIL_RATE_LIMIT_MAX_ATTEMPTS,
+        REGISTER_RATE_LIMIT_WINDOW_SECONDS,
+        REGISTER_RATE_LIMIT_LOCKOUT_SECONDS
+      ),
+    ])
 
     // 1b. Verificación anti-bot Cloudflare Turnstile (fail-closed si TURNSTILE_SECRET_KEY está configurado)
     await verifyTurnstileToken({
@@ -108,24 +163,35 @@ export class AuthService {
       remoteIp: ip,
     })
 
-    // 2. Verificar si el email ya existe
-    const existing = await this.repository.findUserByEmail(input.email)
+    // 2. Hashear contraseña con PBKDF2 ANTES de comprobar existencia (mitiga canal lateral de tiempo)
+    const passwordHash = await hashPassword(input.password)
+
+    // 3. Verificar si el email ya existe sin revelar explícitamente su registro (400 genérico, sin 409)
+    const existing = await this.repository.findUserByEmail(normalizedEmail)
     if (existing) {
-      const err = new Error('El correo electrónico ya está registrado') as Error & { status?: number }
-      err.status = 409
+      const err = new Error(GENERIC_REGISTER_ERROR_MESSAGE) as Error & { status?: number }
+      err.status = 400
       throw err
     }
 
-    // 3. Hashear contraseña con PBKDF2
-    const passwordHash = await hashPassword(input.password)
-
-    // 4. Crear usuario con email_verified = false
-    const newUser = await this.repository.createUser({
-      email: input.email,
-      displayName: input.displayName,
-      passwordHash,
-      emailVerified: false,
-    })
+    // 4. Crear usuario con email_verified = false (manejo seguro de carrera concurrente 23505)
+    let newUser: Awaited<ReturnType<AuthRepository['createUser']>>
+    try {
+      newUser = await this.repository.createUser({
+        email: normalizedEmail,
+        displayName: input.displayName,
+        passwordHash,
+        emailVerified: false,
+      })
+    } catch (error: any) {
+      const pgCode = error?.code ?? error?.cause?.code
+      if (pgCode === '23505') {
+        const err = new Error(GENERIC_REGISTER_ERROR_MESSAGE) as Error & { status?: number }
+        err.status = 400
+        throw err
+      }
+      throw error
+    }
 
     // 5. Generar token de verificación (24h)
     const rawVerificationToken = generateRandomToken(32)
@@ -169,13 +235,17 @@ export class AuthService {
     }
   }
 
-  // --- Login con Rate Limiting Triple (IP global + IP/Email + Email global) ---
+  // --- Login con Rate Limiting Triple (IP global + IP/Email + Email anti-botnet con cooldown acotado B6) ---
   async login(input: LoginInput, ip: string) {
+    const normalizedEmail = input.email.toLowerCase().trim()
     const ipGlobalKey = `ip:login_global:${ip}`
-    const ipKey = `ip:login:${ip}:${input.email}`
-    const emailKey = `email:login:${input.email}`
+    const ipKey = `ip:login:${ip}:${normalizedEmail}`
+    const emailKey = `email:login:${normalizedEmail}`
 
-    // 1. Verificar Rate Limit: IP Global (25/15m anti-spraying), Local IP+Email (5/15m) y Global Email (20/1h)
+    // 1. Verificar Rate Limit:
+    //    - IP Global (25/15m -> 15m, anti password-spraying)
+    //    - Local IP+Email (5/15m -> 15m, aísla atacante por IP sin afectar al usuario legítimo)
+    //    - Global Email anti-botnet (30/15m -> cooldown breve de 5m para evitar DoS prolongado)
     const ipGlobalCheck = await this.repository.checkRateLimit(ipGlobalKey)
     if (!ipGlobalCheck.allowed) {
       const err = new Error('Demasiados intentos fallidos desde esta IP. Intenta más tarde.') as Error & {
@@ -200,7 +270,9 @@ export class AuthService {
 
     const emailCheck = await this.repository.checkRateLimit(emailKey)
     if (!emailCheck.allowed) {
-      const err = new Error('Cuenta temporalmente bloqueada por actividad sospechosa.') as Error & {
+      const err = new Error(
+        'Acceso temporalmente pausado por actividad sospechosa. Intenta de nuevo en unos minutos.'
+      ) as Error & {
         status?: number
         retryAfter?: number
       }
@@ -210,7 +282,7 @@ export class AuthService {
     }
 
     // 2. Buscar usuario
-    const user = await this.repository.findUserByEmail(input.email)
+    const user = await this.repository.findUserByEmail(normalizedEmail)
 
     // 3. Verificar contraseña con tolerancia a passwordHash null y trabajo PBKDF2 constante (§2.9)
     const isValid = await verifyPassword(input.password, user?.passwordHash)
@@ -218,9 +290,24 @@ export class AuthService {
     if (!user || !isValid) {
       // Registrar intento fallido de forma atómica en los tres contadores
       await Promise.all([
-        this.repository.recordFailedAttempt(ipGlobalKey, 25, 900, 900),
-        this.repository.recordFailedAttempt(ipKey, 5, 900, 900),
-        this.repository.recordFailedAttempt(emailKey, 20, 3600, 3600),
+        this.repository.recordFailedAttempt(
+          ipGlobalKey,
+          LOGIN_IP_GLOBAL_MAX_ATTEMPTS,
+          LOGIN_IP_GLOBAL_WINDOW_SECONDS,
+          LOGIN_IP_GLOBAL_LOCKOUT_SECONDS
+        ),
+        this.repository.recordFailedAttempt(
+          ipKey,
+          LOGIN_IP_EMAIL_MAX_ATTEMPTS,
+          LOGIN_IP_EMAIL_WINDOW_SECONDS,
+          LOGIN_IP_EMAIL_LOCKOUT_SECONDS
+        ),
+        this.repository.recordFailedAttempt(
+          emailKey,
+          LOGIN_EMAIL_MAX_ATTEMPTS,
+          LOGIN_EMAIL_WINDOW_SECONDS,
+          LOGIN_EMAIL_LOCKOUT_SECONDS
+        ),
       ])
 
       const err = new Error('Credenciales inválidas') as Error & { status?: number }
@@ -277,10 +364,10 @@ export class AuthService {
     return this.toAuthUserDto(updated)
   }
 
-  // --- Verificación de Email (Anti-Prefetch vía POST) ---
+  // --- Verificación de Email (Anti-Prefetch vía POST + consumo atómico B5) ---
   async verifyEmail(rawToken: string) {
     const tokenHash = await sha256Hash(rawToken)
-    const token = await this.repository.findValidAuthToken(tokenHash, 'email_verification')
+    const token = await this.repository.consumeValidAuthToken(tokenHash, 'email_verification')
 
     if (!token) {
       const err = new Error('Token de verificación inválido o expirado') as Error & { status?: number }
@@ -288,15 +375,19 @@ export class AuthService {
       throw err
     }
 
-    // Marcar usuario como verificado y consumir token
+    // Marcar usuario como verificado (el token ya fue marcado como consumido atómicamente)
     await this.repository.markEmailAsVerified(token.userId)
-    await this.repository.markAuthTokenAsUsed(token.id)
 
     return { message: 'Correo electrónico verificado con éxito' }
   }
 
-  // --- Reenvío de Verificación (Silencioso si ya verificado §2.7) ---
-  async resendVerification(email: string, ip: string, env: AuthServiceEnv) {
+  // --- Reenvío de Verificación (Silencioso si ya verificado §2.7 + Turnstile anti-spam) ---
+  async resendVerification(
+    email: string,
+    ip: string,
+    env: AuthServiceEnv,
+    turnstileToken?: string
+  ) {
     const ipKey = `ip:resend:${ip}`
     const rateCheck = await this.repository.checkRateLimit(ipKey)
     if (!rateCheck.allowed) {
@@ -310,6 +401,12 @@ export class AuthService {
     }
 
     await this.repository.recordFailedAttempt(ipKey, 5, 900, 900)
+
+    await verifyTurnstileToken({
+      secretKey: env.TURNSTILE_SECRET_KEY,
+      token: turnstileToken,
+      remoteIp: ip,
+    })
 
     const user = await this.repository.findUserByEmail(email)
 
@@ -407,12 +504,12 @@ export class AuthService {
     return genericResponse
   }
 
-  // --- Reset Password (Orden Estricto §2.5) ---
+  // --- Reset Password (Orden Estricto §2.5 + consumo atómico de token B5) ---
   async resetPassword(input: ResetPasswordInput) {
     const tokenHash = await sha256Hash(input.token)
 
-    // 1. Validar token
-    const token = await this.repository.findValidAuthToken(tokenHash, 'password_reset')
+    // 1. Consumir token de forma atómica (impide uso concurrente del mismo token)
+    const token = await this.repository.consumeValidAuthToken(tokenHash, 'password_reset')
     if (!token) {
       const err = new Error('Token de restablecimiento inválido o expirado') as Error & { status?: number }
       err.status = 400
@@ -434,13 +531,10 @@ export class AuthService {
       updatedUser.emailVerified = true
     }
 
-    // 3. Marcar token como consumido
-    await this.repository.markAuthTokenAsUsed(token.id)
-
-    // 4. Invalidar TODAS las sesiones previas del usuario
+    // 3. Invalidar TODAS las sesiones previas del usuario
     await this.repository.deleteAllSessionsForUser(updatedUser.id)
 
-    // 5. Crear y emitir nueva sesión (30 días)
+    // 4. Crear y emitir nueva sesión (30 días)
     const rawSessionToken = generateRandomToken(32)
     const sessionTokenHash = await sha256Hash(rawSessionToken)
     const sessionExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
@@ -454,8 +548,26 @@ export class AuthService {
     }
   }
 
-  // --- Set Password (Asignación o Cambio de Contraseña) ---
+  // --- Set Password (Asignación o Cambio de Contraseña con rate limit por userId) ---
   async setPassword(userId: string, input: SetPasswordInput, currentSessionIdHash: string) {
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `auth:set_password:user:${userId}`,
+      maxAttempts: SET_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: SET_PASSWORD_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: SET_PASSWORD_RATE_LIMIT_LOCKOUT_SECONDS,
+    })
+    if (!rateLimit.allowed) {
+      const err = new Error(
+        'Demasiados intentos de cambio de contraseña. Intenta de nuevo más tarde.'
+      ) as Error & {
+        status?: number
+        retryAfter?: number
+      }
+      err.status = 429
+      err.retryAfter = rateLimit.retryAfterSeconds
+      throw err
+    }
+
     const user = await this.repository.findUserById(userId)
     if (!user) {
       const err = new Error('Usuario no encontrado') as Error & { status?: number }
@@ -489,7 +601,7 @@ export class AuthService {
     return { message: 'Contraseña asignada exitosamente' }
   }
 
-  // --- Google OAuth 2.0 PKCE & State ---
+  // --- Google OAuth 2.0 PKCE & State (Cookie HttpOnly + state opaco en URL) ---
   async getGoogleAuthUrl(env: AuthServiceEnv, redirectUri: string, returnTo?: string) {
     if (
       !env.GOOGLE_CLIENT_ID ||
@@ -500,14 +612,18 @@ export class AuthService {
     }
 
     const { codeVerifier, codeChallenge } = await generatePkcePair()
-    const statePayload = {
+    const state = generateRandomToken(32)
+    const cookiePayload: OAuthStateCookiePayload = {
+      nonce: state,
       codeVerifier,
-      nonce: generateRandomToken(16),
       timestamp: Date.now(),
       returnTo: returnTo || undefined,
     }
 
-    const signedState = await signOAuthState(statePayload, env.AUTH_SECRET)
+    const cookieValue = await signOAuthState(
+      cookiePayload as unknown as Record<string, unknown>,
+      env.AUTH_SECRET
+    )
 
     const googleAuthUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth')
     googleAuthUrl.searchParams.set('client_id', env.GOOGLE_CLIENT_ID)
@@ -516,18 +632,21 @@ export class AuthService {
     googleAuthUrl.searchParams.set('scope', 'openid email profile')
     googleAuthUrl.searchParams.set('code_challenge', codeChallenge)
     googleAuthUrl.searchParams.set('code_challenge_method', 'S256')
-    googleAuthUrl.searchParams.set('state', signedState)
+    googleAuthUrl.searchParams.set('state', state)
     googleAuthUrl.searchParams.set('prompt', 'select_account')
 
     return {
       authUrl: googleAuthUrl.toString(),
-      state: signedState,
+      state,
+      cookieValue,
+      cookieMaxAge: OAUTH_STATE_MAX_AGE_SECONDS,
     }
   }
 
   async handleGoogleCallback(
     code: string,
     state: string,
+    oauthStateCookie: string | undefined,
     redirectUri: string,
     env: AuthServiceEnv
   ) {
@@ -542,19 +661,30 @@ export class AuthService {
       throw createOAuthError('Google OAuth credentials no configuradas', 500, 'not_configured')
     }
 
-    // 1. Validar firma del state y caducidad (10 minutos)
-    const stateData = await verifyOAuthState<{
-      codeVerifier: string
-      nonce: string
-      timestamp: number
-      returnTo?: string
-    }>(state, env.AUTH_SECRET)
-
-    if (!stateData) {
+    if (!oauthStateCookie) {
       throw createOAuthError('Estado de OAuth inválido o alterado', 400, 'invalid_state')
     }
 
-    if (Date.now() - stateData.timestamp > 10 * 60 * 1000) {
+    // 1. Validar firma HMAC de la cookie HttpOnly, comparar state vs nonce en tiempo constante y validar caducidad
+    const stateData = await verifyOAuthState<OAuthStateCookiePayload>(
+      oauthStateCookie,
+      env.AUTH_SECRET
+    )
+
+    if (
+      !stateData ||
+      typeof stateData.nonce !== 'string' ||
+      stateData.nonce.length === 0 ||
+      typeof stateData.codeVerifier !== 'string' ||
+      stateData.codeVerifier.length === 0 ||
+      typeof stateData.timestamp !== 'number' ||
+      !Number.isFinite(stateData.timestamp) ||
+      !timingSafeEqual(state, stateData.nonce)
+    ) {
+      throw createOAuthError('Estado de OAuth inválido o alterado', 400, 'invalid_state')
+    }
+
+    if (Date.now() - stateData.timestamp > OAUTH_STATE_MAX_AGE_SECONDS * 1000) {
       throw createOAuthError('La solicitud de Google OAuth ha caducado', 400, 'expired')
     }
 
