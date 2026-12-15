@@ -9,6 +9,9 @@ export const MAX_PHOTOS_PER_MURAL_BLOCK = 10
 /** Relación de aspecto canónica del lienzo de un bloque del mural (aspect-[9/15]) */
 export const MURAL_CANVAS_ASPECT_RATIO = 9 / 15
 
+/** Margen superior mínimo (% del alto del lienzo) para siluetas frontales libres (evita cortar cabezas) */
+export const FOREGROUND_SAFE_TOP_MARGIN_PCT = 7
+
 export type YopeScalePreset = 'S' | 'M' | 'L'
 
 export const YOPE_SCALE_PRESETS: Record<YopeScalePreset, number> = {
@@ -328,9 +331,9 @@ function buildBackdropSlots(
     ]
   }
 
-  if (count <= 5) {
-    // Mosaico 2×2: compacto (52% ancho) cuando el bloque tiene >= 6 fotos para reducir solape del tapiz
-    const base4: YopeWallSlot[] = denseMosaic
+  if (count === 4) {
+    // Mosaico 2×2 edge-to-edge: compacto (52% ancho) cuando el bloque tiene >= 6 fotos
+    return denseMosaic
       ? [
           {
             cxPct: 25,
@@ -423,25 +426,8 @@ function buildBackdropSlots(
             anchor: 'bottom-right',
           },
         ]
-
-    if (count === 5) {
-      base4.push({
-        cxPct: 50,
-        cyPct: 49,
-        widthPct: denseMosaic ? 38 : 50,
-        maxHeightPct: denseMosaic ? 30 : 36,
-        angleDeg: 3.0 * flip,
-        zOrder: 5,
-        scale: 'accent',
-        layer: 'backdrop',
-        anchor: 'center',
-      })
-    }
-    return base4
   }
 
-  // 6+ fotos de fondo: 4 plantillas editoriales compactas estilo Yope (30%–52% de ancho, cobertura 100%)
-  const variant = ((shuffleSeed % 4) + 4) % 4
   const mirrorSlot = (slot: YopeWallSlot): YopeWallSlot => ({
     ...slot,
     cxPct: 100 - slot.cxPct,
@@ -458,48 +444,144 @@ function buildBackdropSlots(
               : slot.anchor,
   })
 
-  // Plantilla A: mosaico compacto asimétrico (anchos 38%–52%, 6 tamaños únicos, cobertura 100%)
-  const templateA: YopeWallSlot[] = [
-    { cxPct: 24, cyPct: 27, widthPct: 52, maxHeightPct: 56, angleDeg: -2.2, zOrder: 1, scale: 'hero', layer: 'backdrop', anchor: 'left-edge' },
-    { cxPct: 75, cyPct: 17, widthPct: 52, maxHeightPct: 36, angleDeg: 2.0, zOrder: 2, scale: 'medium', layer: 'backdrop', anchor: 'right-edge' },
-    { cxPct: 75, cyPct: 46, widthPct: 52, maxHeightPct: 28, angleDeg: -2.4, zOrder: 3, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
-    { cxPct: 24, cyPct: 76, widthPct: 52, maxHeightPct: 50, angleDeg: 1.8, zOrder: 4, scale: 'medium', layer: 'backdrop', anchor: 'bottom-left' },
-    { cxPct: 75, cyPct: 79, widthPct: 52, maxHeightPct: 44, angleDeg: 2.2, zOrder: 5, scale: 'hero', layer: 'backdrop', anchor: 'bottom-right' },
-    { cxPct: 50, cyPct: 52, widthPct: 38, maxHeightPct: 30, angleDeg: -3.0, zOrder: 6, scale: 'accent', layer: 'backdrop', anchor: 'center' },
-  ]
+  if (count === 5) {
+    // Retícula asimétrica edge-to-edge (2 izq + 3 der) sin rectángulos flotando en el centro
+    const base5: YopeWallSlot[] = [
+      { cxPct: 25, cyPct: 26, widthPct: 52, maxHeightPct: 56, angleDeg: -1.6, zOrder: 1, scale: 'hero', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 17, widthPct: 52, maxHeightPct: 37, angleDeg: 1.6, zOrder: 2, scale: 'medium', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 75, cyPct: 50, widthPct: 51, maxHeightPct: 34, angleDeg: -1.5, zOrder: 3, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 77, widthPct: 52, maxHeightPct: 50, angleDeg: 1.5, zOrder: 4, scale: 'medium', layer: 'backdrop', anchor: 'bottom-left' },
+      { cxPct: 75, cyPct: 83, widthPct: 52, maxHeightPct: 38, angleDeg: 1.4, zOrder: 5, scale: 'medium', layer: 'backdrop', anchor: 'bottom-right' },
+    ]
+    return flip === -1 ? base5.map(mirrorSlot) : base5
+  }
 
-  // Plantilla B: columna dividida izq + doble bloque alto der + pieza central zine (anchos 36%–52%)
-  const templateB: YopeWallSlot[] = [
-    { cxPct: 24, cyPct: 19, widthPct: 52, maxHeightPct: 40, angleDeg: -2.0, zOrder: 1, scale: 'medium', layer: 'backdrop', anchor: 'left-edge' },
-    { cxPct: 75, cyPct: 26, widthPct: 52, maxHeightPct: 54, angleDeg: 2.2, zOrder: 2, scale: 'hero', layer: 'backdrop', anchor: 'right-edge' },
-    { cxPct: 24, cyPct: 53, widthPct: 52, maxHeightPct: 32, angleDeg: 2.4, zOrder: 3, scale: 'accent', layer: 'backdrop', anchor: 'left-edge' },
-    { cxPct: 24, cyPct: 83, widthPct: 52, maxHeightPct: 36, angleDeg: -1.8, zOrder: 4, scale: 'medium', layer: 'backdrop', anchor: 'bottom-left' },
-    { cxPct: 75, cyPct: 76, widthPct: 52, maxHeightPct: 50, angleDeg: 2.0, zOrder: 5, scale: 'hero', layer: 'backdrop', anchor: 'bottom-right' },
-    { cxPct: 50, cyPct: 44, widthPct: 36, maxHeightPct: 28, angleDeg: -2.8, zOrder: 6, scale: 'accent', layer: 'backdrop', anchor: 'center' },
-  ]
+  // 6+ fotos de fondo: retícula asimétrica edge-to-edge (2×3 / 2×4 / 2×N) sin piezas flotantes centrales
+  const variant = ((shuffleSeed % 4) + 4) % 4
 
-  const base6 =
-    variant === 0
+  if (count === 6) {
+    // Plantilla A (2×3 asimétrica edge-to-edge, 6 tamaños únicos, anchos 51%–52%, cobertura 100%)
+    const templateA: YopeWallSlot[] = [
+      { cxPct: 25, cyPct: 21, widthPct: 52, maxHeightPct: 45, angleDeg: -1.6, zOrder: 1, scale: 'hero', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 16, widthPct: 52, maxHeightPct: 35, angleDeg: 1.6, zOrder: 2, scale: 'medium', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 75, cyPct: 48, widthPct: 51, maxHeightPct: 33, angleDeg: -1.5, zOrder: 3, scale: 'medium', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 55, widthPct: 51, maxHeightPct: 28, angleDeg: 1.5, zOrder: 4, scale: 'accent', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 81, widthPct: 52, maxHeightPct: 42, angleDeg: 1.4, zOrder: 5, scale: 'hero', layer: 'backdrop', anchor: 'bottom-right' },
+      { cxPct: 25, cyPct: 84, widthPct: 52, maxHeightPct: 36, angleDeg: -1.4, zOrder: 6, scale: 'medium', layer: 'backdrop', anchor: 'bottom-left' },
+    ]
+
+    // Plantilla B (2×3 ritmo alterno edge-to-edge, 6 tamaños únicos, anchos 50%–52%, cobertura 100%)
+    const templateB: YopeWallSlot[] = [
+      { cxPct: 24, cyPct: 17, widthPct: 50, maxHeightPct: 37, angleDeg: -1.5, zOrder: 1, scale: 'medium', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 23, widthPct: 52, maxHeightPct: 49, angleDeg: 1.5, zOrder: 2, scale: 'hero', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 24, cyPct: 52, widthPct: 51, maxHeightPct: 39, angleDeg: 1.4, zOrder: 3, scale: 'hero', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 60, widthPct: 52, maxHeightPct: 30, angleDeg: -1.6, zOrder: 4, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 24, cyPct: 85, widthPct: 50, maxHeightPct: 33, angleDeg: -1.6, zOrder: 5, scale: 'accent', layer: 'backdrop', anchor: 'bottom-left' },
+      { cxPct: 75, cyPct: 86, widthPct: 52, maxHeightPct: 31, angleDeg: 1.4, zOrder: 6, scale: 'medium', layer: 'backdrop', anchor: 'bottom-right' },
+    ]
+
+    return variant === 0
       ? templateA
       : variant === 1
         ? templateA.map(mirrorSlot)
         : variant === 2
           ? templateB
           : templateB.map(mirrorSlot)
+  }
 
-  // Extras compactos (32%–44% de ancho) si el usuario alternó >6 fotos a "completa"
-  const extras: YopeWallSlot[] = [
-    { cxPct: 50, cyPct: 28, widthPct: 42, maxHeightPct: 28, angleDeg: -2.8 * flip, zOrder: 7, scale: 'accent', layer: 'backdrop', anchor: 'center' },
-    { cxPct: 48, cyPct: 70, widthPct: 42, maxHeightPct: 28, angleDeg: 2.6 * flip, zOrder: 8, scale: 'accent', layer: 'backdrop', anchor: 'center' },
-    { cxPct: 22, cyPct: 36, widthPct: 38, maxHeightPct: 26, angleDeg: 3.0 * flip, zOrder: 9, scale: 'accent', layer: 'backdrop', anchor: 'left-edge' },
-    { cxPct: 78, cyPct: 62, widthPct: 38, maxHeightPct: 26, angleDeg: -2.8 * flip, zOrder: 10, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
-    { cxPct: 50, cyPct: 14, widthPct: 36, maxHeightPct: 24, angleDeg: 2.0 * flip, zOrder: 11, scale: 'accent', layer: 'backdrop', anchor: 'top-center' },
-    { cxPct: 50, cyPct: 86, widthPct: 38, maxHeightPct: 26, angleDeg: -1.8 * flip, zOrder: 12, scale: 'accent', layer: 'backdrop', anchor: 'bottom-center' },
-    { cxPct: 22, cyPct: 56, widthPct: 34, maxHeightPct: 24, angleDeg: -2.4 * flip, zOrder: 13, scale: 'accent', layer: 'backdrop', anchor: 'left-edge' },
-    { cxPct: 78, cyPct: 44, widthPct: 34, maxHeightPct: 24, angleDeg: 2.4 * flip, zOrder: 14, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
-  ]
+  if (count === 7) {
+    // Retícula asimétrica 3 izq + 4 der edge-to-edge (cero piezas flotantes centrales)
+    const base7: YopeWallSlot[] = [
+      { cxPct: 75, cyPct: 13, widthPct: 52, maxHeightPct: 29, angleDeg: 1.5, zOrder: 1, scale: 'medium', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 18, widthPct: 52, maxHeightPct: 39, angleDeg: -1.6, zOrder: 2, scale: 'hero', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 38, widthPct: 51, maxHeightPct: 27, angleDeg: -1.4, zOrder: 3, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 51, widthPct: 51, maxHeightPct: 35, angleDeg: 1.4, zOrder: 4, scale: 'medium', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 63, widthPct: 52, maxHeightPct: 28, angleDeg: 1.6, zOrder: 5, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 84, widthPct: 52, maxHeightPct: 36, angleDeg: -1.5, zOrder: 6, scale: 'hero', layer: 'backdrop', anchor: 'bottom-left' },
+      { cxPct: 75, cyPct: 87, widthPct: 51, maxHeightPct: 29, angleDeg: -1.4, zOrder: 7, scale: 'medium', layer: 'backdrop', anchor: 'bottom-right' },
+    ]
+    return flip === -1 ? base7.map(mirrorSlot) : base7
+  }
 
-  return [...base6, ...extras].slice(0, count)
+  if (count === 8) {
+    // Retícula asimétrica 2×4 edge-to-edge (cero piezas flotantes centrales)
+    const template8A: YopeWallSlot[] = [
+      { cxPct: 75, cyPct: 12, widthPct: 51, maxHeightPct: 27, angleDeg: 1.5, zOrder: 1, scale: 'medium', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 14, widthPct: 52, maxHeightPct: 31, angleDeg: -1.5, zOrder: 2, scale: 'hero', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 36, widthPct: 52, maxHeightPct: 26, angleDeg: -1.4, zOrder: 3, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 41, widthPct: 51, maxHeightPct: 28, angleDeg: 1.4, zOrder: 4, scale: 'medium', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 62, widthPct: 51, maxHeightPct: 30, angleDeg: 1.6, zOrder: 5, scale: 'hero', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 65, widthPct: 52, maxHeightPct: 25, angleDeg: -1.6, zOrder: 6, scale: 'accent', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 25, cyPct: 88, widthPct: 51, maxHeightPct: 27, angleDeg: 1.4, zOrder: 7, scale: 'medium', layer: 'backdrop', anchor: 'bottom-left' },
+      { cxPct: 75, cyPct: 88, widthPct: 52, maxHeightPct: 28, angleDeg: -1.4, zOrder: 8, scale: 'medium', layer: 'backdrop', anchor: 'bottom-right' },
+    ]
+    const template8B: YopeWallSlot[] = [
+      { cxPct: 25, cyPct: 13, widthPct: 52, maxHeightPct: 29, angleDeg: -1.4, zOrder: 1, scale: 'medium', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 16, widthPct: 51, maxHeightPct: 34, angleDeg: 1.5, zOrder: 2, scale: 'hero', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 39, widthPct: 51, maxHeightPct: 29, angleDeg: 1.5, zOrder: 3, scale: 'medium', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 45, widthPct: 52, maxHeightPct: 28, angleDeg: -1.4, zOrder: 4, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 64, widthPct: 52, maxHeightPct: 26, angleDeg: -1.5, zOrder: 5, scale: 'accent', layer: 'backdrop', anchor: 'left-edge' },
+      { cxPct: 75, cyPct: 69, widthPct: 51, maxHeightPct: 25, angleDeg: 1.6, zOrder: 6, scale: 'accent', layer: 'backdrop', anchor: 'right-edge' },
+      { cxPct: 25, cyPct: 88, widthPct: 51, maxHeightPct: 28, angleDeg: 1.4, zOrder: 7, scale: 'hero', layer: 'backdrop', anchor: 'bottom-left' },
+      { cxPct: 75, cyPct: 89, widthPct: 52, maxHeightPct: 26, angleDeg: -1.5, zOrder: 8, scale: 'medium', layer: 'backdrop', anchor: 'bottom-right' },
+    ]
+    return variant === 0
+      ? template8A
+      : variant === 1
+        ? template8A.map(mirrorSlot)
+        : variant === 2
+          ? template8B
+          : template8B.map(mirrorSlot)
+  }
+
+  // 9–14 fotos en backdrop (si el usuario alterna casi todo a "completa"): retícula 2×N escalonada edge-to-edge
+  const leftRows = Math.ceil(count / 2)
+  const rightRows = Math.floor(count / 2)
+  const dynamicSlots: YopeWallSlot[] = []
+
+  const buildColumn = (col: 'left' | 'right', rows: number) => {
+    const cxPct = col === 'left' ? 25 : 75
+    const weights = Array.from({ length: rows }, (_, r) => {
+      const wave = ((r + (col === 'right' ? 1 : 0)) % 3) * 0.14
+      return 0.9 + wave
+    })
+    const weightSum = weights.reduce((acc, w) => acc + w, 0)
+    let cursorY = 0
+    for (let r = 0; r < rows; r++) {
+      const span = (weights[r]! / weightSum) * 100
+      const cyPct = Number((cursorY + span / 2).toFixed(2))
+      const maxHeightPct = Number(Math.min(44, span + 3).toFixed(2))
+      cursorY += span
+      const isLast = r === rows - 1
+      const anchor: YopeSlotAnchor =
+        col === 'left'
+          ? isLast
+            ? 'bottom-left'
+            : 'left-edge'
+          : isLast
+            ? 'bottom-right'
+            : 'right-edge'
+      dynamicSlots.push({
+        cxPct,
+        cyPct,
+        widthPct: r % 2 === 0 ? 52 : 51,
+        maxHeightPct,
+        angleDeg: ((r + (col === 'left' ? 0 : 1)) % 2 === 0 ? -1.4 : 1.4),
+        zOrder: 1,
+        scale: span >= 26 ? 'hero' : span >= 20 ? 'medium' : 'accent',
+        layer: 'backdrop',
+        anchor,
+      })
+    }
+  }
+
+  buildColumn('left', leftRows)
+  buildColumn('right', rightRows)
+
+  const oriented = flip === -1 ? dynamicSlots.map(mirrorSlot) : dynamicSlots
+  return oriented
+    .sort((a, b) => a.cyPct - b.cyPct)
+    .map((slot, idx) => ({ ...slot, zOrder: idx + 1 }))
 }
 
 /**
@@ -559,46 +641,46 @@ function buildForegroundSlots(
     ]
   } else if (count === 3) {
     templates = [
-      { cxPct: 50, cyPct: 23, widthPct: 46, maxHeightPct: 34, angleDeg: -2.2, zOrder: 20, scale: 'medium', layer: 'foreground', anchor: 'top-center' },
-      { cxPct: 82, cyPct: 54, widthPct: 44, maxHeightPct: 34, angleDeg: -3.0, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
+      { cxPct: 50, cyPct: 25, widthPct: 46, maxHeightPct: 34, angleDeg: -2.2, zOrder: 20, scale: 'medium', layer: 'foreground', anchor: 'top-center' },
+      { cxPct: 82, cyPct: 55, widthPct: 44, maxHeightPct: 34, angleDeg: -3.0, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
       { cxPct: 32, cyPct: 81, widthPct: 62, maxHeightPct: 42, angleDeg: 1.4, zOrder: 22, scale: 'hero', layer: 'foreground', anchor: 'bottom-left' },
     ]
   } else if (count === 4) {
     templates = [
-      { cxPct: 50, cyPct: 19, widthPct: 44, maxHeightPct: 32, angleDeg: -2.0, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'top-center' },
-      { cxPct: 20, cyPct: 49, widthPct: 46, maxHeightPct: 36, angleDeg: 2.6, zOrder: 21, scale: 'medium', layer: 'foreground', anchor: 'left-edge' },
-      { cxPct: 82, cyPct: 52, widthPct: 46, maxHeightPct: 36, angleDeg: -2.8, zOrder: 22, scale: 'medium', layer: 'foreground', anchor: 'right-edge' },
-      { cxPct: 50, cyPct: 83, widthPct: 62, maxHeightPct: 42, angleDeg: -1.4, zOrder: 23, scale: 'hero', layer: 'foreground', anchor: 'bottom-center' },
+      { cxPct: 50, cyPct: 23, widthPct: 44, maxHeightPct: 30, angleDeg: -2.0, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'top-center' },
+      { cxPct: 20, cyPct: 50, widthPct: 46, maxHeightPct: 34, angleDeg: 2.6, zOrder: 21, scale: 'medium', layer: 'foreground', anchor: 'left-edge' },
+      { cxPct: 82, cyPct: 53, widthPct: 46, maxHeightPct: 34, angleDeg: -2.8, zOrder: 22, scale: 'medium', layer: 'foreground', anchor: 'right-edge' },
+      { cxPct: 50, cyPct: 83, widthPct: 62, maxHeightPct: 40, angleDeg: -1.4, zOrder: 23, scale: 'hero', layer: 'foreground', anchor: 'bottom-center' },
     ]
   } else if (count === 5) {
     templates = [
-      { cxPct: 26, cyPct: 18, widthPct: 42, maxHeightPct: 30, angleDeg: -2.2, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'top-center' },
-      { cxPct: 76, cyPct: 21, widthPct: 42, maxHeightPct: 30, angleDeg: 2.4, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
-      { cxPct: 48, cyPct: 50, widthPct: 50, maxHeightPct: 36, angleDeg: 1.4, zOrder: 22, scale: 'hero', layer: 'foreground', anchor: 'center' },
-      { cxPct: 22, cyPct: 82, widthPct: 48, maxHeightPct: 38, angleDeg: 2.0, zOrder: 23, scale: 'medium', layer: 'foreground', anchor: 'bottom-left' },
-      { cxPct: 74, cyPct: 83, widthPct: 54, maxHeightPct: 40, angleDeg: -1.6, zOrder: 24, scale: 'hero', layer: 'foreground', anchor: 'bottom-right' },
+      { cxPct: 26, cyPct: 22, widthPct: 42, maxHeightPct: 28, angleDeg: -2.2, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'top-center' },
+      { cxPct: 76, cyPct: 23, widthPct: 42, maxHeightPct: 28, angleDeg: 2.4, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
+      { cxPct: 48, cyPct: 52, widthPct: 50, maxHeightPct: 34, angleDeg: 1.4, zOrder: 22, scale: 'hero', layer: 'foreground', anchor: 'center' },
+      { cxPct: 22, cyPct: 82, widthPct: 48, maxHeightPct: 36, angleDeg: 2.0, zOrder: 23, scale: 'medium', layer: 'foreground', anchor: 'bottom-left' },
+      { cxPct: 74, cyPct: 83, widthPct: 54, maxHeightPct: 38, angleDeg: -1.6, zOrder: 24, scale: 'hero', layer: 'foreground', anchor: 'bottom-right' },
     ]
   } else {
-    // 6+ siluetas frontales: partición limpia en celdas 3×3 escalonadas para cero encimamiento de rostros
+    // 6+ siluetas frontales: partición limpia en celdas 3×3 escalonadas con margen superior seguro (>= 7%)
     const baseGrid: YopeWallSlot[] = [
-      // Fila superior (3 celdas separadas)
-      { cxPct: 50, cyPct: 16, widthPct: 42, maxHeightPct: 28, angleDeg: -1.8, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'top-center' },
+      // Fila superior (protegiendo cabezas contra el borde superior)
+      { cxPct: 50, cyPct: 21, widthPct: 42, maxHeightPct: 26, angleDeg: -1.8, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'top-center' },
       // Fila media (izq, centro, der)
-      { cxPct: 19, cyPct: 45, widthPct: 44, maxHeightPct: 32, angleDeg: 2.6, zOrder: 21, scale: 'medium', layer: 'foreground', anchor: 'left-edge' },
-      { cxPct: 52, cyPct: 49, widthPct: 48, maxHeightPct: 34, angleDeg: -1.5, zOrder: 22, scale: 'hero', layer: 'foreground', anchor: 'center' },
-      { cxPct: 83, cyPct: 47, widthPct: 42, maxHeightPct: 32, angleDeg: -2.8, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
+      { cxPct: 19, cyPct: 47, widthPct: 44, maxHeightPct: 31, angleDeg: 2.6, zOrder: 21, scale: 'medium', layer: 'foreground', anchor: 'left-edge' },
+      { cxPct: 52, cyPct: 51, widthPct: 48, maxHeightPct: 33, angleDeg: -1.5, zOrder: 22, scale: 'hero', layer: 'foreground', anchor: 'center' },
+      { cxPct: 83, cyPct: 49, widthPct: 42, maxHeightPct: 31, angleDeg: -2.8, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
       // Fila inferior (izq, der)
-      { cxPct: 24, cyPct: 83, widthPct: 48, maxHeightPct: 36, angleDeg: 2.0, zOrder: 24, scale: 'medium', layer: 'foreground', anchor: 'bottom-left' },
-      { cxPct: 74, cyPct: 84, widthPct: 54, maxHeightPct: 38, angleDeg: -1.4, zOrder: 25, scale: 'hero', layer: 'foreground', anchor: 'bottom-right' },
+      { cxPct: 24, cyPct: 83, widthPct: 48, maxHeightPct: 35, angleDeg: 2.0, zOrder: 24, scale: 'medium', layer: 'foreground', anchor: 'bottom-left' },
+      { cxPct: 74, cyPct: 84, widthPct: 54, maxHeightPct: 36, angleDeg: -1.4, zOrder: 25, scale: 'hero', layer: 'foreground', anchor: 'bottom-right' },
       // Extras bien repartidos para 7–14 siluetas (si el usuario activa todo en silueta)
-      { cxPct: 82, cyPct: 19, widthPct: 38, maxHeightPct: 28, angleDeg: 2.8, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
-      { cxPct: 18, cyPct: 19, widthPct: 38, maxHeightPct: 28, angleDeg: -2.8, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'left-edge' },
-      { cxPct: 50, cyPct: 83, widthPct: 42, maxHeightPct: 32, angleDeg: 1.5, zOrder: 25, scale: 'medium', layer: 'foreground', anchor: 'bottom-center' },
-      { cxPct: 19, cyPct: 65, widthPct: 38, maxHeightPct: 28, angleDeg: -2.2, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'left-edge' },
-      { cxPct: 82, cyPct: 66, widthPct: 38, maxHeightPct: 28, angleDeg: 2.2, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
-      { cxPct: 50, cyPct: 66, widthPct: 40, maxHeightPct: 28, angleDeg: -1.6, zOrder: 24, scale: 'accent', layer: 'foreground', anchor: 'center' },
-      { cxPct: 34, cyPct: 32, widthPct: 36, maxHeightPct: 26, angleDeg: -2.2, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'center' },
-      { cxPct: 67, cyPct: 33, widthPct: 36, maxHeightPct: 26, angleDeg: 2.4, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'center' },
+      { cxPct: 82, cyPct: 22, widthPct: 38, maxHeightPct: 26, angleDeg: 2.8, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
+      { cxPct: 18, cyPct: 22, widthPct: 38, maxHeightPct: 26, angleDeg: -2.8, zOrder: 20, scale: 'accent', layer: 'foreground', anchor: 'left-edge' },
+      { cxPct: 50, cyPct: 83, widthPct: 42, maxHeightPct: 31, angleDeg: 1.5, zOrder: 25, scale: 'medium', layer: 'foreground', anchor: 'bottom-center' },
+      { cxPct: 19, cyPct: 66, widthPct: 38, maxHeightPct: 27, angleDeg: -2.2, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'left-edge' },
+      { cxPct: 82, cyPct: 67, widthPct: 38, maxHeightPct: 27, angleDeg: 2.2, zOrder: 23, scale: 'accent', layer: 'foreground', anchor: 'right-edge' },
+      { cxPct: 50, cyPct: 67, widthPct: 40, maxHeightPct: 27, angleDeg: -1.6, zOrder: 24, scale: 'accent', layer: 'foreground', anchor: 'center' },
+      { cxPct: 34, cyPct: 35, widthPct: 36, maxHeightPct: 25, angleDeg: -2.2, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'center' },
+      { cxPct: 67, cyPct: 36, widthPct: 36, maxHeightPct: 25, angleDeg: 2.4, zOrder: 21, scale: 'accent', layer: 'foreground', anchor: 'center' },
     ]
     templates = baseGrid.slice(0, count)
   }
@@ -625,6 +707,11 @@ function scoreForegroundMatch(
 
     if (leftOnly && slot.anchor === 'left-edge') score += 12
     if (leftOnly && slot.anchor === 'right-edge') score -= 6
+
+    if (edges.top && !edges.bottom) {
+      if (slot.anchor === 'top-center') score += 12
+      else if (slot.anchor.startsWith('bottom')) score -= 6
+    }
 
     if (edges.bottom) {
       if (slot.anchor.startsWith('bottom')) score += 10
@@ -679,30 +766,38 @@ const FACE_PROTECTION_WEIGHT = 2.0
 function relaxForegroundPairs(
   pairs: Array<{ item: YopePhotoMetaInput; slot: YopeWallSlot }>
 ): Array<{ item: YopePhotoMetaInput; slot: YopeWallSlot }> {
-  if (pairs.length <= 1) return pairs
+  if (pairs.length === 0) return pairs
 
   const nodes: RelaxNode[] = pairs.map(({ item, slot }) => {
     const w = slot.widthPct
     const h = slot.maxHeightPct
+    const touchesTop = Boolean(item.touchesEdges?.top)
     const touchesBottom = Boolean(item.touchesEdges?.bottom)
     const touchesLeft = Boolean(item.touchesEdges?.left)
     const touchesRight = Boolean(item.touchesEdges?.right)
 
+    const pinnedTop = slot.anchor === 'top-center' && touchesTop && !touchesBottom
     const pinnedBottom = slot.anchor.startsWith('bottom') && touchesBottom
     const pinnedLeft = slot.anchor === 'left-edge' && touchesLeft && !touchesRight
     const pinnedRight = slot.anchor === 'right-edge' && touchesRight && !touchesLeft
 
     const minCx = Math.min(50, w / 2 + 2)
     const maxCx = Math.max(50, 100 - w / 2 - 2)
-    const minCy = Math.min(50, h / 2 + 5)
+    // Margen superior seguro (>= 7%) para siluetas libres evitando rebanar cabezas contra el borde superior
+    const minCy = pinnedTop
+      ? Math.min(50, h / 2)
+      : Math.min(50, h / 2 + FOREGROUND_SAFE_TOP_MARGIN_PCT)
     const maxCy = Math.max(50, 100 - h / 2 - 2)
 
     let cx = Math.max(minCx, Math.min(maxCx, slot.cxPct))
     let cy = Math.max(minCy, Math.min(maxCy, slot.cyPct))
 
-    if (pinnedBottom) {
+    if (pinnedTop) {
+      cy = Math.min(maxCy, h / 2)
+    } else if (pinnedBottom) {
       cy = Math.max(minCy, 100 - h / 2)
-    } else if (pinnedLeft) {
+    }
+    if (pinnedLeft) {
       cx = Math.min(maxCx, w / 2)
     } else if (pinnedRight) {
       cx = Math.max(minCx, 100 - w / 2)
@@ -716,13 +811,24 @@ function relaxForegroundPairs(
       w,
       h,
       canMoveX: !pinnedLeft && !pinnedRight,
-      canMoveY: !pinnedBottom,
+      canMoveY: !pinnedBottom && !pinnedTop,
       minCx,
       maxCx,
       minCy,
       maxCy,
     }
   })
+
+  if (nodes.length <= 1) {
+    return nodes.map((n) => ({
+      item: n.item,
+      slot: {
+        ...n.slot,
+        cxPct: Number(n.cx.toFixed(2)),
+        cyPct: Number(n.cy.toFixed(2)),
+      },
+    }))
+  }
 
   for (let iter = 0; iter < COLLISION_RELAXATION_ITERATIONS; iter++) {
     const fx = new Array<number>(nodes.length).fill(0)
@@ -1133,9 +1239,17 @@ export function planMonthlyYopeComposition(
         })
       } else {
         const fittedSlot = fitForegroundSlot(item, { ...baseSlot, layer: 'foreground' })
+        const touchesTop = Boolean(item.touchesEdges?.top)
+        const safeMinCy = touchesTop
+          ? fittedSlot.maxHeightPct / 2
+          : Math.min(50, fittedSlot.maxHeightPct / 2 + FOREGROUND_SAFE_TOP_MARGIN_PCT)
+        const safeSlot: YopeWallSlot = {
+          ...fittedSlot,
+          cyPct: Number(Math.max(safeMinCy, fittedSlot.cyPct).toFixed(2)),
+        }
         earlyForegroundPairs.push({
           item,
-          slot: applyOffset(item.mediaKey, fittedSlot),
+          slot: applyOffset(item.mediaKey, safeSlot),
         })
       }
     })
@@ -1207,13 +1321,14 @@ export function planMonthlyYopeComposition(
   const availableSlotIndices = new Set<number>(fgSlots.map((_, idx) => idx))
   const assignedPairs: Array<{ item: YopePhotoMetaInput; slot: YopeWallSlot }> = []
 
-  // Priorizar primero siluetas con restricción fuerte de borde (solo izq / solo der / abajo)
+  // Priorizar primero siluetas con restricción fuerte de borde (solo izq / solo der / arriba / abajo)
   // y después las de mayor qualityScore para ocupar los mejores slots centrales/hero
   const orderedFgItems = [...foregroundItems].sort((a, b) => {
     const constraintWeight = (e?: CutoutEdgeTouch | null) => {
       if (!e) return 0
       const sideOnly = (e.left && !e.right) || (e.right && !e.left) ? 2 : 0
-      return sideOnly + (e.bottom ? 1 : 0)
+      const topOnly = e.top && !e.bottom ? 2 : 0
+      return sideOnly + topOnly + (e.bottom ? 1 : 0)
     }
     const edgeDiff = constraintWeight(b.touchesEdges) - constraintWeight(a.touchesEdges)
     if (edgeDiff !== 0) return edgeDiff

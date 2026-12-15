@@ -625,6 +625,7 @@ function getForegroundPositionStyle(
   maskPosition: string
 } {
   const { slot } = placement
+  const touchesTop = Boolean(touchesEdges?.top)
   const touchesBottom = Boolean(touchesEdges?.bottom)
   const touchesLeft = Boolean(touchesEdges?.left)
   const touchesRight = Boolean(touchesEdges?.right)
@@ -643,6 +644,24 @@ function getForegroundPositionStyle(
 
   // Si el usuario arrastró manualmente esta silueta, respetar exactamente su (cxPct, cyPct)
   if (!hasManualOffset) {
+    // Anclaje directo al borde superior si una silueta cortada arriba llega a foreground
+    if (slot.anchor === 'top-center' && touchesTop && !touchesBottom) {
+      return {
+        containerStyle: {
+          left: `${slot.cxPct}%`,
+          top: '-1%',
+          width: `${fittedDims.widthPct}%`,
+          height: `${fittedDims.maxHeightPct}%`,
+          zIndex: slot.zOrder,
+          transform: `translateX(-50%) rotate(${slot.angleDeg}deg)${dragScale}`,
+          transformOrigin: 'top center',
+        },
+        alignClass: 'items-start justify-center',
+        objectPosClass: 'object-top',
+        maskPosition: 'top center',
+      }
+    }
+
     // Anclaje directo al borde inferior para retratos cortados a la cintura (cero cortes flotando)
     if (slot.anchor.startsWith('bottom') && touchesBottom) {
       return {
@@ -1057,6 +1076,7 @@ export function MonthlyYopeWall({
   const handleTogglePhotoMode = (mediaKey: string, currentMode: 'silhouette' | 'full') => {
     const asset = assets[mediaKey]
     if (asset?.deferred && currentMode === 'full') {
+      if (retryingKeys[mediaKey]) return
       void requestCutoutOnDemand(mediaKey).then((res) => {
         if (res.ok && res.hasSilhouette) {
           hasLocalMutationRef.current = true
@@ -1524,6 +1544,7 @@ export function MonthlyYopeWall({
                       data-cutout-mode={failed ? 'error' : 'full'}
                       data-cutout-phase={tilePhase}
                       data-cutout-layer="backdrop"
+                      data-cutout-deferred={asset?.deferred ? 'true' : 'false'}
                       data-backdrop-focal={useUpperFocal ? 'upper' : 'center'}
                       data-cutout-delay={enterDelay.toFixed(2)}
                       data-cutout-scale={placement.slot.scale}

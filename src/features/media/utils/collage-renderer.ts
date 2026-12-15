@@ -660,7 +660,9 @@ export async function renderMonthlyCollageCanvas(
 
         // Mismo anclaje de bordes que MonthlyYopeWall para cero cortes flotando
         if (!hasManualOffset) {
-          if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
+          if (slot.anchor === 'top-center' && entry.touchesEdges.top && !entry.touchesEdges.bottom) {
+            cy = Math.round(wallTopY + drawH / 2 - 8)
+          } else if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
             cy = Math.round(wallBottomY - drawH / 2 + 8)
           } else if (
             slot.anchor === 'right-edge' &&
