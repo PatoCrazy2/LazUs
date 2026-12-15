@@ -25,6 +25,7 @@ node_modules/
 
 # Build outputs
 dist/
+dev-dist/
 dist-ssr/
 *.local
 out/

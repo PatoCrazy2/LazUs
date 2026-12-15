@@ -29,6 +29,7 @@ import {
 } from '../../../shared'
 import type { DbClient } from '../../db'
 import type { monthlyCollages, weeklyCollages } from '../../db/schema'
+import { extractErrorMeta, log } from '../../lib/logger'
 import { consumeRateLimit } from '../../lib/rate-limit'
 import { computeLogicalDateParts } from '../activities/activities.service'
 import type { MuralPushNotifier } from '../notifications/notifications.service'
@@ -644,9 +645,9 @@ export class MediaService {
       if (stillReferenced.has(previousMediaKey)) return
       await this.objectInspector.delete(previousMediaKey)
     } catch (err) {
-      console.warn('[Media] No se pudo eliminar collage anterior en R2', {
+      log.warn('media_previous_collage_delete_failed', {
         couple_id: coupleId,
-        error_name: err instanceof Error ? err.name : 'UnknownError',
+        ...extractErrorMeta(err),
       })
     }
   }

@@ -1,3 +1,5 @@
+import { extractErrorMeta, log } from '../../lib/logger'
+
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
 const TURNSTILE_TIMEOUT_MS = 5_000
 
@@ -57,15 +59,15 @@ export async function verifyTurnstileToken(
       signal: AbortSignal.timeout(TURNSTILE_TIMEOUT_MS),
     })
   } catch (err) {
-    console.error('[Turnstile] Error de red al verificar token', {
-      error_name: err instanceof Error ? err.name : 'UnknownError',
+    log.error('turnstile_network_error', {
+      ...extractErrorMeta(err),
       latency_ms: Date.now() - startedAt,
     })
     throw createTurnstileError('No pudimos completar la verificación de seguridad. Intenta de nuevo.')
   }
 
   if (!response.ok) {
-    console.warn('[Turnstile] Respuesta HTTP no exitosa de siteverify', {
+    log.warn('turnstile_http_error', {
       status_code: response.status,
       latency_ms: Date.now() - startedAt,
     })
@@ -80,7 +82,7 @@ export async function verifyTurnstileToken(
   }
 
   if (data.success !== true) {
-    console.warn('[Turnstile] Verificación rechazada', {
+    log.warn('turnstile_verification_rejected', {
       error_codes: Array.isArray(data['error-codes']) ? data['error-codes'] : [],
       latency_ms: Date.now() - startedAt,
     })

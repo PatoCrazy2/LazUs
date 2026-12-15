@@ -7,6 +7,7 @@ import type {
   UpdateProfileInput,
 } from '../../../shared'
 import type { DbClient } from '../../db'
+import { log } from '../../lib/logger'
 import { consumeRateLimit } from '../../lib/rate-limit'
 import {
   generatePkcePair,
@@ -712,9 +713,9 @@ export class AuthService {
       } catch {
         // Ignorar si la respuesta no es JSON
       }
-      console.error('[GoogleOAuth] Token exchange failed', {
+      log.error('google_oauth_token_exchange_failed', {
         status_code: tokenResponse.status,
-        error: googleErrorCode,
+        error_code: googleErrorCode,
       })
       throw createOAuthError('Error al autenticar con Google', 401, 'failed')
     }

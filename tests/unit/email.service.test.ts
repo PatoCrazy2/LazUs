@@ -81,4 +81,71 @@ describe('EmailService (Gmail Liquid Crystal templates & privacy)', () => {
     expect(logSpy).toHaveBeenCalledTimes(1)
     logSpy.mockRestore()
   })
+
+  it('never logs token URLs outside explicit development environment (e.g. staging/preview)', async () => {
+    const sendMock = vi.fn().mockResolvedValue({ data: { id: 'email_789' }, error: null })
+    const service = new EmailService({
+      resendApiKey: 're_test_key',
+      fromEmail: 'LazUs <hola@lazus.app>',
+      appBaseUrl: 'https://preview.lazus.app',
+      environment: 'staging',
+    })
+    ;(service as unknown as { resend: { emails: { send: typeof sendMock } } }).resend = {
+      emails: { send: sendMock },
+    }
+
+    const logSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+
+    const ok = await service.sendVerificationEmail({
+      email: 'alex@lazus.app',
+      displayName: 'Alex',
+      token: 'staging-secret-token',
+    })
+
+    expect(ok).toBe(true)
+    expect(logSpy).not.toHaveBeenCalled()
+    logSpy.mockRestore()
+  })
+
+  it('sanitizes Resend error logs so recipient email and raw error message never leak', async () => {
+    const sendMock = vi.fn().mockResolvedValue({
+      data: null,
+      error: {
+        name: 'validation_error',
+        statusCode: 422,
+        message: 'Unable to send to alex@lazus.app',
+      },
+    })
+    const service = new EmailService({
+      resendApiKey: 're_test_key',
+      fromEmail: 'LazUs <hola@lazus.app>',
+      appBaseUrl: 'https://lazus.app',
+      environment: 'production',
+    })
+    ;(service as unknown as { resend: { emails: { send: typeof sendMock } } }).resend = {
+      emails: { send: sendMock },
+    }
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const ok = await service.sendVerificationEmail({
+      email: 'alex@lazus.app',
+      displayName: 'Alex',
+      token: 'tok-no-leak',
+    })
+
+    expect(ok).toBe(false)
+    expect(errorSpy).toHaveBeenCalledTimes(1)
+    const rawLog = String(errorSpy.mock.calls[0][0])
+    expect(rawLog).not.toContain('alex@lazus.app')
+    expect(rawLog).not.toContain('tok-no-leak')
+    expect(rawLog).not.toContain('Unable to send')
+
+    const parsed = JSON.parse(rawLog) as Record<string, unknown>
+    expect(parsed.event).toBe('email_send_failed')
+    expect(parsed.event_type).toBe('verification')
+    expect(parsed.error_name).toBe('validation_error')
+    expect(parsed.status_code).toBe(422)
+    errorSpy.mockRestore()
+  })
 })

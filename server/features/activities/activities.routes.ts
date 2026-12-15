@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { SubmitActivityInputSchema } from '../../../shared'
 import { getDb, type DbClient } from '../../db'
+import { extractErrorMeta, log } from '../../lib/logger'
 import { consumeRateLimit } from '../../lib/rate-limit'
 import { jsonValidator } from '../../lib/validation'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
@@ -140,9 +141,8 @@ activitiesRouter.get('/music/search', authMiddleware, async (c) => {
     return c.json(result, 200)
   } catch (error) {
     // Solo metadata técnica: nunca loguear el término de búsqueda ni datos de usuario.
-    console.error('music_search_failed', {
-      error_name: error instanceof Error ? error.name : 'UnknownError',
-      error_message: error instanceof Error ? error.message : 'unknown',
+    log.error('music_search_failed', {
+      ...extractErrorMeta(error),
       status_code: 502,
       latency_ms: Date.now() - startedAt,
     })

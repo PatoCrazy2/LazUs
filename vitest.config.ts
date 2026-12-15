@@ -11,10 +11,39 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     testTimeout: 20000,
-    fileParallelism: false,
-    globalSetup: ['./tests/global-setup.ts'],
-    env: { DATABASE_URL: TEST_DATABASE_URL },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'pure',
+          include: [
+            'tests/unit/**/*.test.ts',
+            'tests/unit/**/*.test.tsx',
+            'tests/frontend/**/*.test.ts',
+            'tests/frontend/**/*.test.tsx',
+          ],
+          exclude: ['tests/unit/auth.cleanup.test.ts'],
+          fileParallelism: true,
+          isolate: false,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'db',
+          include: [
+            'tests/api/**/*.test.ts',
+            'tests/api/**/*.test.tsx',
+            'tests/middleware/**/*.test.ts',
+            'tests/middleware/**/*.test.tsx',
+            'tests/unit/auth.cleanup.test.ts',
+          ],
+          fileParallelism: false,
+          globalSetup: ['./tests/global-setup.ts'],
+          env: { DATABASE_URL: TEST_DATABASE_URL },
+        },
+      },
+    ],
   },
 })

@@ -57,7 +57,7 @@ jobs:
 
       - name: Run Automated Tests
         env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/lazus_db
+          TEST_DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/lazus_test
         run: pnpm test
 
   dependency-audit:
