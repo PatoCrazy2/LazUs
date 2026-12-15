@@ -236,10 +236,12 @@
 - `tests/frontend/media.collage.test.tsx`
 
 #### Tareas específicas
-1. **Exportación 9:16 HD por bloque:**
-   - Al pulsar **Compartir** en el mural continuo, exportar el **bloque actualmente visible** en `1080×1920` usando las fotos HD (`1080 px`), sus `layoutPrefs` persistidas y el mismo `focalY` de `backdrop`.
+1. **Exportación 9:16 HD por bloque y ajuste de tope de scroll:**
+   - **Tope de scroll al ras en `MonthlyYopeWall.tsx`:** retirar el padding inferior (`pb-0` en `data-mural-block-stack`) y usar `overscroll-y-none` en `data-mural-scroll-container` para que al llegar hasta abajo el último bloque termine al ras del viewport sin mostrar fondo vacío ni rebote excesivo.
+   - **Detección del bloque centrado en viewport:** calcular qué bloque tiene su centro vertical (`rect.top + rect.height / 2`) más cercano al centro del viewport (actualizado en scroll pasivo con `rAF` y verificado síncronamente al pulsar **Compartir**) para garantizar que si está centrado el bloque 1 se exporte el 1, y si está centrado el bloque 2 se exporte el 2.
+   - Al pulsar **Compartir** en el mural continuo, exportar ese **bloque centrado** en `1080×1920` usando sus 8–10 fotos HD (`1080 px`), sus `layoutPrefs` persistidas en Dexie (`mural_wall_prefs`) y el mismo `focalY` de `backdrop`.
    - Usar `mediaApi.requestViewUrls` en lote dentro de `renderMonthlyCollageCanvas` para cualquier foto que aún no esté en Dexie (eliminando firmas 1-a-1 secuenciales).
-   - Mostrar etiqueta clara del bloque a compartir cuando el mes tenga >1 bloque (ej. *"Compartir 10–14 Dic"*).
+   - Mostrar etiqueta clara del bloque a compartir cuando el mes tenga >1 bloque (ej. *"Compartir · 10 – 14 Dic"*).
 2. **Unificación a Álbum Único (Mural LazUs):**
    - Confirmar que todas las fotos de la pareja (retos diarios revelados + fotos espontáneas `mural_photos`) viven exclusivamente en el **Mural LazUs** continuo por bloques fijos.
    - Simplificar `MomentsGallery.tsx` para centrarlo en el álbum unificado (retirando la rama visual semanal no usada en `MomentsPage.tsx` y limpiando código muerto de `AlbumScrapbookBoard` / `extractWeeklyPhotoEntries` si ya no se expone en ninguna ruta, manteniendo intactas las tablas/endpoints backend por compatibilidad o documentando su deprecación sin migraciones destructivas).
@@ -247,7 +249,8 @@
    - Correr suite completa (`pnpm run lint`, `pnpm run build`, `pnpm test`), validar que no haya regresiones de Zero-Leak ni de cuota $0 en Cloudflare.
 
 #### Criterios de aceptación (Fase 4)
-- [ ] El PNG 9:16 exportado coincide 1:1 con el bloque visible en encuadre, posiciones y recortes HD.
+- [ ] Al hacer scroll hasta el final del mural continuo, el último bloque queda al ras inferior sin mostrar franja de fondo vacío (`pb-0` + `overscroll-y-none`).
+- [ ] El PNG 9:16 exportado coincide 1:1 con el bloque centrado en pantalla en encuadre, posiciones y recortes HD, y el botón muestra el rango de fechas del bloque activo cuando hay >1 bloque.
 - [ ] Existe una sola experiencia de álbum fotográfico coherente (Mural LazUs) sin UI semanal redundante ni código muerto.
 - [ ] Suite completa de tests, lint y build en verde.
 
