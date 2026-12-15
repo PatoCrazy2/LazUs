@@ -53,7 +53,7 @@ describe('Auth Email Flow (Register, Login, Logout, Me & Zero-Leak)', () => {
     expect(dbSessions).toHaveLength(1)
   })
 
-  it('debe rechazar registro concurrente con correo existente con 409 Conflict', async () => {
+  it('debe rechazar registro con correo existente con respuesta genérica anti-enumeración (400 sin Set-Cookie)', async () => {
     await app.request(
       '/api/auth/register',
       {
@@ -82,9 +82,11 @@ describe('Auth Email Flow (Register, Login, Logout, Me & Zero-Leak)', () => {
       env
     )
 
-    expect(res2.status).toBe(409)
+    expect(res2.status).toBe(400)
+    expect(res2.headers.get('set-cookie')).toBeNull()
     const data = (await res2.json()) as { error: string }
-    expect(data.error).toContain('ya está registrado')
+    expect(data.error).not.toContain('ya está registrado')
+    expect(data.error).toContain('No pudimos completar el registro')
   })
 
   it('debe autenticar usuario registrado, emitir cookie y permitir GET /me', async () => {
