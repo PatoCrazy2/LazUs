@@ -64,6 +64,13 @@
       "when": 1796969645949,
       "tag": "0008_productive_namora",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797295972339,
+      "tag": "0009_icy_starjammers",
+      "breakpoints": true
     }
   ]
 }
