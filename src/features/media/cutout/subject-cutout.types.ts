@@ -24,6 +24,21 @@ export interface CutoutExtractionResult {
   durationMs?: number
 }
 
+export type CutoutExtractionOutcome =
+  | {
+      status: 'silhouette'
+      result: CutoutExtractionResult
+    }
+  | {
+      status: 'no_subject'
+      durationMs?: number
+    }
+  | {
+      status: 'transient_error'
+      error: string
+      durationMs?: number
+    }
+
 export interface CutoutExtractionOptions {
   /** Imagen HD (hasta 1080px) opcional para componer la máscara alfa generada a 600px. */
   highResSourceBlob?: Blob
@@ -44,6 +59,14 @@ export interface SubjectCutoutProvider {
     blob: Blob,
     options?: CutoutExtractionOptions
   ): Promise<CutoutExtractionResult | null>
+  /**
+   * Variante que distingue explícitamente entre `silhouette`, `no_subject` (evaluado por reglas)
+   * y `transient_error` (timeout/WASM/red/Worker), evitando persistir fallos transitorios en Dexie.
+   */
+  extractSubjectCutoutOutcome?(
+    blob: Blob,
+    options?: CutoutExtractionOptions
+  ): Promise<CutoutExtractionOutcome>
 }
 
 export interface SubjectCutoutResult {
@@ -58,7 +81,11 @@ export interface SubjectCutoutResult {
   touchesEdges: CutoutEdgeTouch
   fromCache: boolean
   inferenceDurationMs?: number
-  /** True cuando el recorte IA se difirió por presupuesto en dispositivo lento (no se persiste en Dexie). */
+  /**
+   * True cuando el recorte IA se difirió por presupuesto en dispositivo lento o por
+   * un fallo transitorio del Worker (`transient_error`): no se persiste en Dexie y se
+   * puede reintentar al tocar la foto.
+   */
   deferred?: boolean
 }
 
@@ -83,6 +110,7 @@ export interface CutoutMaskProcessingOptions {
   maxCoverage?: number
   minComponentAreaRatio?: number
   edgeTouchRatio?: number
+  maxFourEdgeAvgContactRatio?: number
   maxUncertainRatio?: number
   maxPerimeterComplexity?: number
 }
@@ -93,6 +121,8 @@ export interface CutoutMaskProcessingResult {
   uncertainRatio: number
   perimeterComplexity: number
   qualityScore: number
+  avgEdgeContactRatio: number
+  occupiedCornersCount: number
   opaqueCount: number
   minX: number
   minY: number
@@ -104,4 +134,17 @@ export interface CutoutMaskProcessingResult {
   cropMaxY: number
   touchesEdges: CutoutEdgeTouch
   removedIslandsCount: number
+}
+
+export interface UniformBackgroundCutoutOptions extends CutoutMaskProcessingOptions {
+  colorTolerance?: number
+  cornerMaxStdDev?: number
+  cornerPairMaxDist?: number
+  featherRadius?: number
+}
+
+export interface UniformBackgroundCutoutResult extends CutoutMaskProcessingResult {
+  matchedUniformBg: boolean
+  matchedCornersCount: number
+  bgColor?: [number, number, number]
 }

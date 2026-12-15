@@ -11,6 +11,7 @@ import {
 import type {
   CutoutEdgeTouch,
   CutoutExtractionOptions,
+  CutoutExtractionOutcome,
   CutoutExtractionResult,
   SubjectCutoutProvider,
   SubjectCutoutResult,
@@ -259,13 +260,30 @@ export async function getOrCreateSubjectCutout(
 
       let detailedResult: CutoutExtractionResult | null = null
       let extractedBlob: Blob | null = null
+      let transientError = false
+      let outcomeDurationMs: number | undefined
+
       try {
-        if (selectedProvider.extractSubjectCutoutDetailed) {
+        if (selectedProvider.extractSubjectCutoutOutcome) {
+          const outcome: CutoutExtractionOutcome =
+            await selectedProvider.extractSubjectCutoutOutcome(fullRender.blob, extractionOptions)
+          if (outcome.status === 'silhouette') {
+            detailedResult = outcome.result
+            extractedBlob = outcome.result.blob
+            outcomeDurationMs = outcome.result.durationMs
+          } else if (outcome.status === 'transient_error') {
+            transientError = true
+            outcomeDurationMs = outcome.durationMs
+          } else {
+            outcomeDurationMs = outcome.durationMs
+          }
+        } else if (selectedProvider.extractSubjectCutoutDetailed) {
           detailedResult = await selectedProvider.extractSubjectCutoutDetailed(
             fullRender.blob,
             extractionOptions
           )
           extractedBlob = detailedResult?.blob ?? null
+          outcomeDurationMs = detailedResult?.durationMs
         } else {
           extractedBlob = await selectedProvider.extractSubjectCutout(
             fullRender.blob,
@@ -273,8 +291,28 @@ export async function getOrCreateSubjectCutout(
           )
         }
       } catch {
+        transientError = true
         detailedResult = null
         extractedBlob = null
+      }
+
+      // Ante un fallo transitorio (timeout, error WASM/red, terminación del Worker),
+      // NO envenenar Dexie grabando `organic_fallback` permanente: devolver `deferred: true`
+      // para permitir reintento al tocar la foto o al volver a abrir el mural.
+      if (transientError) {
+        return {
+          mediaKey,
+          blob: fullRender.blob,
+          fullBlob: fullRender.blob,
+          mode: 'organic_fallback',
+          width: fullRender.width,
+          height: fullRender.height,
+          coverage: 1,
+          touchesEdges: { ...DEFAULT_EDGE_TOUCH },
+          fromCache: false,
+          inferenceDurationMs: outcomeDurationMs,
+          deferred: true,
+        }
       }
 
       let finalBlob: Blob
@@ -284,7 +322,7 @@ export async function getOrCreateSubjectCutout(
       let coverage: number | undefined
       let qualityScore: number | undefined
       let touchesEdges: CutoutEdgeTouch = { ...DEFAULT_EDGE_TOUCH }
-      let inferenceDurationMs: number | undefined
+      let inferenceDurationMs: number | undefined = outcomeDurationMs
 
       if (detailedResult && detailedResult.blob.size > 0) {
         finalBlob = detailedResult.blob

@@ -1,6 +1,7 @@
 import type { Config } from '@imgly/background-removal'
 import {
   downscaleImageBlob,
+  extractUniformBackgroundCutout,
   MAX_RENDER_DIMENSION,
   validateAndTrimCutoutPng,
 } from './cutout-canvas'
@@ -58,8 +59,29 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
         Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
       )
 
+    let inferenceBlob: Blob | null = null
+    const renderMaxDimension = req.renderMaxDimension ?? MAX_RENDER_DIMENSION
+    const highResSourceBlob =
+      req.highResSourceBlob ?? (req.alreadyDownscaled ? undefined : req.blob)
+
+    const tryUniformBackgroundFallback = async () => {
+      if (!inferenceBlob) return null
+      try {
+        const uniformEval = await extractUniformBackgroundCutout(inferenceBlob, {
+          maxDimension: renderMaxDimension,
+          ...(highResSourceBlob ? { highResSourceBlob } : {}),
+        })
+        if (uniformEval.valid && uniformEval.blob) {
+          return uniformEval
+        }
+      } catch {
+        // Ignorar errores del fallback de fondo uniforme
+      }
+      return null
+    }
+
     try {
-      const inferenceBlob = req.alreadyDownscaled
+      inferenceBlob = req.alreadyDownscaled
         ? req.blob
         : (await downscaleImageBlob(req.blob, req.maxDimension)).blob
       const removeBg = await loadRemoveBackground()
@@ -85,27 +107,21 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
       }
 
       const rawCutout = await removeBg(inferenceBlob, config)
-      if (!rawCutout || rawCutout.size === 0) {
-        workerSelf.postMessage({
-          id: req.id,
-          ok: true,
-          result: null,
-          durationMs: elapsedMs(),
-        })
-        return
+      let evaluated =
+        rawCutout && rawCutout.size > 0
+          ? await validateAndTrimCutoutPng(rawCutout, {
+              maxDimension: renderMaxDimension,
+              ...(highResSourceBlob ? { highResSourceBlob } : {}),
+            })
+          : null
+
+      if (!evaluated || !evaluated.valid || !evaluated.blob) {
+        evaluated = await tryUniformBackgroundFallback()
       }
 
-      const renderMaxDimension = req.renderMaxDimension ?? MAX_RENDER_DIMENSION
-      const highResSourceBlob =
-        req.highResSourceBlob ?? (req.alreadyDownscaled ? undefined : req.blob)
-
-      const evaluated = await validateAndTrimCutoutPng(rawCutout, {
-        maxDimension: renderMaxDimension,
-        ...(highResSourceBlob ? { highResSourceBlob } : {}),
-      })
       const durationMs = elapsedMs()
 
-      if (!evaluated.valid || !evaluated.blob) {
+      if (!evaluated || !evaluated.valid || !evaluated.blob) {
         workerSelf.postMessage({
           id: req.id,
           ok: true,
@@ -130,11 +146,33 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
         durationMs,
       })
     } catch (error) {
+      // Si ONNX falla pero la imagen tiene un fondo plano uniforme (3/4 esquinas),
+      // intentar el flood-fill liviano antes de reportar error transitorio.
+      const uniformEval = await tryUniformBackgroundFallback()
+      const durationMs = elapsedMs()
+      if (uniformEval && uniformEval.valid && uniformEval.blob) {
+        workerSelf.postMessage({
+          id: req.id,
+          ok: true,
+          result: {
+            blob: uniformEval.blob,
+            width: uniformEval.width,
+            height: uniformEval.height,
+            coverage: uniformEval.coverage,
+            qualityScore: uniformEval.qualityScore,
+            touchesEdges: uniformEval.touchesEdges,
+            durationMs,
+          },
+          durationMs,
+        })
+        return
+      }
+
       workerSelf.postMessage({
         id: req.id,
         ok: false,
         error: error instanceof Error ? error.message : 'cutout_worker_error',
-        durationMs: elapsedMs(),
+        durationMs,
       })
     }
   })()
