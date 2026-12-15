@@ -339,7 +339,7 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(combinedHtml.match(/data-yope-wall="true"/g)).toHaveLength(1)
   })
 
-  it('renderiza MonthlyYopeWall en construcción con <2 fotos, desbloquea desde 2 fotos y muestra grilla 3 cols si supera 14', () => {
+  it('renderiza MonthlyYopeWall en construcción con <2 fotos, desbloquea desde 2 fotos y apila bloques continuos cuando supera 10 fotos', () => {
     const queryClient = new QueryClient()
     const noop = async () => undefined
 
@@ -424,13 +424,14 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(unlockedHtml).not.toContain('1/2 fotos')
     expect(unlockedHtml).not.toContain('Póster listo')
 
-    // Con 17 fotos (> 14): collage procesa solo 14 tiles y debajo aparece la grilla de 3 columnas con las 17 fotos
+    // Con 17 fotos (> 10): mural continuo en 2 bloques (Bloque 0 vivo con 7 fotos + Bloque 1 horneado con 10 fotos), sin grilla cuadrada pasiva
     const manyPhotos = Array.from({ length: 17 }, (_, idx) => ({
-      id: `many-${idx + 1}`,
-      mediaKey: `couples/c1/photo/yope-${idx + 1}.webp`,
-      dateLabel: `${idx + 1} dic`,
+      id: `many-${17 - idx}`,
+      mediaKey: `couples/c1/photo/yope-${17 - idx}.webp`,
+      dateLabel: `${17 - idx} dic`,
+      logicalDate: `2026-12-${String(17 - idx).padStart(2, '0')}`,
     }))
-    const overflowHtml = renderToStaticMarkup(
+    const continuousHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MonthlyYopeWall
           monthKey="2026-12"
@@ -444,15 +445,22 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
           isFullScreen={true}
           onCloseFullScreen={() => undefined}
           onExportPng={noop}
+          initialBakedBlockUrls={{ 'block-0': 'blob:baked-block-0' }}
         />
       </QueryClientProvider>
     )
 
-    expect(overflowHtml.match(/data-cutout-tile="true"/g)).toHaveLength(14)
-    expect(overflowHtml).toContain('data-mural-overflow-grid="true"')
-    expect(overflowHtml).toContain('grid-cols-3')
-    expect(overflowHtml).toContain('Todas las fotos del mes (17)')
-    expect(overflowHtml.match(/data-mural-grid-tile="true"/g)).toHaveLength(17)
+    expect(continuousHtml).not.toContain('data-mural-overflow-grid="true"')
+    expect(continuousHtml).not.toContain('grid-cols-3')
+    expect(continuousHtml).toContain('data-mural-blocks-count="2"')
+    expect(continuousHtml).toContain('data-mural-block-state="live"')
+    expect(continuousHtml).toContain('data-mural-block-state="baked"')
+    expect(continuousHtml).toContain('data-mural-block-divider="true"')
+    expect(continuousHtml).toContain('1 – 10 Dic')
+    expect(continuousHtml.match(/data-cutout-tile="true"/g)).toHaveLength(7)
+    expect(continuousHtml).toContain('data-mural-baked-image="true"')
+    expect(continuousHtml).toContain('blob:baked-block-0')
+    expect(continuousHtml).toContain('data-mural-block-edit-btn="true"')
 
     const onboardingInProgressHtml = renderToStaticMarkup(
       <LazUsModeOverlayContent
@@ -1092,5 +1100,125 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(topPlacement?.layer).toBe('foreground')
     expect(topPlacement?.slot.anchor).toBe('top-center')
     expect(topPlacement!.slot.cyPct - topPlacement!.slot.maxHeightPct / 2).toBeLessThanOrEqual(0.5)
+  })
+
+  it('Fase 3: meses con 30+ fotos renderizan mural continuo con virtualización O(1) (máx. 3 bloques activos), bloques WebP planos y edición puntual', () => {
+    const queryClient = new QueryClient()
+    const thirtyTwoPhotos = Array.from({ length: 32 }, (_, idx) => {
+      const chrono = 32 - idx
+      const day = Math.min(31, Math.ceil(chrono / 2))
+      return {
+        id: `m32-${chrono}`,
+        mediaKey: `couples/c1/photo/m32-${chrono}.webp`,
+        dateLabel: `${day} dic`,
+        logicalDate: `2026-12-${String(day).padStart(2, '0')}`,
+      }
+    })
+
+    // 1. Al inicio del mural (bloque 0 visible): Bloque 0 vivo, Bloque 1 horneado, Bloques 2 y 3 en placeholder
+    const topViewportHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={thirtyTwoPhotos}
+            activitiesCount={12}
+            photosCount={32}
+            isUnlocked={true}
+            isFullScreen={true}
+            initialActiveBlockIndex={0}
+            initialBakedBlockUrls={{
+              'block-2': 'blob:baked-block-2',
+              'block-1': 'blob:baked-block-1',
+              'block-0': 'blob:baked-block-0',
+            }}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+
+    expect(topViewportHtml).not.toContain('data-mural-overflow-grid="true"')
+    expect(topViewportHtml).toContain('data-mural-blocks-count="4"')
+    expect(topViewportHtml).toContain('data-mural-active-blocks="2"')
+    expect(topViewportHtml.match(/data-mural-block-state="live"/g)).toHaveLength(1)
+    expect(topViewportHtml.match(/data-mural-block-state="baked"/g)).toHaveLength(1)
+    expect(topViewportHtml.match(/data-mural-block-state="placeholder"/g)).toHaveLength(2)
+    expect(topViewportHtml.match(/data-mural-block-divider="true"/g)).toHaveLength(3)
+    // Solo bloque 0 (2 fotos más recientes) monta tiles individuales; bloque 1 monta 1 sola imagen WebP plana
+    expect(topViewportHtml.match(/data-cutout-tile="true"/g)).toHaveLength(2)
+    expect(topViewportHtml.match(/data-mural-baked-image="true"/g)).toHaveLength(1)
+    expect(topViewportHtml).toContain('blob:baked-block-2')
+    // Bloques 2 y 3 fuera de ventana no montan sus ObjectURLs
+    expect(topViewportHtml).not.toContain('blob:baked-block-1')
+    expect(topViewportHtml).not.toContain('blob:baked-block-0')
+
+    // 2. Al scrollear al bloque 2 (profundo): ventana activa [1, 2, 3] (máx. 3), Bloque 0 libera sus tiles y pasa a placeholder
+    const deepViewportHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={thirtyTwoPhotos}
+            activitiesCount={12}
+            photosCount={32}
+            isUnlocked={true}
+            isFullScreen={true}
+            initialActiveBlockIndex={2}
+            initialBakedBlockUrls={{
+              'block-2': 'blob:baked-block-2',
+              'block-1': 'blob:baked-block-1',
+              'block-0': 'blob:baked-block-0',
+            }}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+
+    expect(deepViewportHtml).toContain('data-mural-active-blocks="3"')
+    expect(deepViewportHtml.match(/data-mural-block-state="placeholder"/g)).toHaveLength(1)
+    expect(deepViewportHtml.match(/data-mural-block-state="baked"/g)).toHaveLength(3)
+    expect(deepViewportHtml.match(/data-mural-baked-image="true"/g)).toHaveLength(3)
+    expect(deepViewportHtml).not.toContain('data-cutout-tile="true"')
+
+    // 3. Acción "Editar" sobre un bloque antiguo: descongela solo ese bloque con barra inline ("Listo")
+    const editingOldBlockHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={thirtyTwoPhotos}
+            activitiesCount={12}
+            photosCount={32}
+            isUnlocked={true}
+            isFullScreen={true}
+            initialActiveBlockIndex={1}
+            initialEditingBlockId="block-2"
+            initialBakedBlockUrls={{
+              'block-1': 'blob:baked-block-1',
+              'block-0': 'blob:baked-block-0',
+            }}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+
+    expect(editingOldBlockHtml).toContain('data-mural-active-blocks="3"')
+    // Bloque 0 (2 fotos) + bloque antiguo descongelado block-2 (10 fotos) = 12 tiles vivos
+    expect(editingOldBlockHtml.match(/data-mural-block-state="live"/g)).toHaveLength(2)
+    expect(editingOldBlockHtml.match(/data-mural-block-state="baked"/g)).toHaveLength(1)
+    expect(editingOldBlockHtml.match(/data-mural-block-state="placeholder"/g)).toHaveLength(1)
+    expect(editingOldBlockHtml.match(/data-cutout-tile="true"/g)).toHaveLength(12)
+    expect(editingOldBlockHtml).toContain('data-mural-block-edit-bar="true"')
+    expect(editingOldBlockHtml).toContain('data-mural-block-done-btn="true"')
+    expect(editingOldBlockHtml).toContain('Listo')
   })
 })
