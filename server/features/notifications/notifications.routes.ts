@@ -12,6 +12,7 @@ import { dispatchRealtimeTask } from '../realtime/realtime.publisher'
 import {
   createNotificationsService,
   NotificationNotFoundError,
+  NotificationValidationError,
   type VapidEnvBindings,
 } from './notifications.service'
 
@@ -44,6 +45,9 @@ notificationsRouter.get('/status', authMiddleware, async (c) => {
   return c.json(status, 200)
 })
 
+export const PUSH_SUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS = 20
+export const PUSH_SUBSCRIBE_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+
 // POST /api/notifications/subscribe
 notificationsRouter.post(
   '/subscribe',
@@ -52,10 +56,37 @@ notificationsRouter.post(
   async (c) => {
     const user = c.get('user')
     const input = c.req.valid('json')
+    const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
+
+    const rateLimit = await consumeRateLimit(db, {
+      identifier: `push:subscribe:${user.id}`,
+      maxAttempts: PUSH_SUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: PUSH_SUBSCRIBE_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: PUSH_SUBSCRIBE_RATE_LIMIT_WINDOW_SECONDS,
+    })
+    if (!rateLimit.allowed) {
+      return c.json(
+        { error: 'Demasiados cambios de suscripción. Intenta de nuevo en unos minutos.' },
+        429,
+        {
+          'Retry-After': String(
+            rateLimit.retryAfterSeconds ?? PUSH_SUBSCRIBE_RATE_LIMIT_WINDOW_SECONDS
+          ),
+        }
+      )
+    }
+
     const service = getNotificationsService(c)
 
-    const result = await service.subscribe(user.id, input)
-    return c.json(result, 200)
+    try {
+      const result = await service.subscribe(user.id, input)
+      return c.json(result, 200)
+    } catch (error) {
+      if (error instanceof NotificationValidationError) {
+        return c.json({ error: error.message }, 400)
+      }
+      throw error
+    }
   }
 )
 

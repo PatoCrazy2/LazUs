@@ -2,9 +2,30 @@ import { z } from 'zod'
 
 const BASE64_OR_URL_REGEX = /^[A-Za-z0-9+/_-]+=*$/
 
+function decodeBase64Bytes(value: string): Uint8Array | null {
+  const cleaned = value.trim().replace(/-/g, '+').replace(/_/g, '/')
+  if (!cleaned) return null
+  const padded = cleaned.padEnd(cleaned.length + ((4 - (cleaned.length % 4)) % 4), '=')
+  try {
+    const binary = atob(padded)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i)
+    }
+    return bytes
+  } catch {
+    return null
+  }
+}
+
+function isUncompressedP256PublicKey(value: string): boolean {
+  const bytes = decodeBase64Bytes(value)
+  return bytes !== null && bytes.length === 65 && bytes[0] === 0x04
+}
+
 function decodeBase64ByteLength(value: string): number {
-  const cleaned = value.trim().replace(/=+$/, '')
-  return Math.floor((cleaned.length * 3) / 4)
+  const bytes = decodeBase64Bytes(value)
+  return bytes ? bytes.length : -1
 }
 
 const ALLOWED_PUSH_EXACT_HOSTS = new Set([
@@ -66,8 +87,8 @@ export const PushSubscriptionKeysSchema = z.object({
     .trim()
     .regex(BASE64_OR_URL_REGEX, 'Clave p256dh con formato base64 inválido')
     .refine(
-      (val) => decodeBase64ByteLength(val) === 65,
-      'La clave p256dh debe corresponder a un punto P-256 sin comprimir de 65 bytes'
+      isUncompressedP256PublicKey,
+      'La clave p256dh debe corresponder a un punto P-256 sin comprimir de 65 bytes (prefijo 0x04)'
     ),
   auth: z
     .string()
