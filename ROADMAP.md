@@ -79,7 +79,7 @@
 - [x] **Contratos Zod Compartidos (`shared/schemas/couple.schema.ts`):** DTOs canónicos (`ResolveIdentifierResponseSchema`, `ClaimTagInputSchema`, `PairCoupleInputSchema`, `PairCoupleResponseSchema`, `CreateInviteCodeResponseSchema`, `CurrentCoupleResponseSchema`).
 - [x] **Esquema PostgreSQL y Migración 0002:** Tabla `couple_invitations`, índices de rendimiento en `nfc_tags` (`idx_nfc_tags_owner`, `idx_nfc_tags_couple`) y migración declarativa aplicada.
 - [x] **Middleware de Autenticación Opcional (`optionalAuthMiddleware`):** Permite inspeccionar tags y códigos de deep links anónimamente o identificando al usuario actual sin emitir 401.
-- [x] **Auto-asignación JIT y Detección de Formato:** Inferencia inteligente en backend (`/^LZ-[A-Z0-9]{4,8}$/i`) para tags físicos vírgenes vs códigos digitales de respaldo sin pre-registro.
+- [x] **Auto-asignación JIT y Detección de Formato:** Inferencia inteligente en backend (`/^LZ-[A-Z0-9]{4,12}$/i`) para tags físicos vírgenes vs códigos digitales de respaldo sin pre-registro.
 - [x] **Transacción Atómica de Vinculación con Bloqueo Concurrente:** Bloqueo `FOR UPDATE` en PostgreSQL, prevención de doble pareja (mapeo del error PG `23505` a `CoupleConflictError` $\rightarrow$ 409 Conflict), inserción de 2 miembros (`partner_a`, `partner_b`) y asociación de pulseras `nfc_tags`.
 - [x] **Idempotencia en el Borde:** Registro de `client_mutation_id` en `idempotency_keys` para reintentos transparentes sin duplicación de parejas.
 - [x] **Rutas Edge Hono (`/api/couple`):** Endpoints `/resolve/:identifier`, `/claim-tag`, `/pair`, `/current` y `/invite-code` montados y validados.
@@ -91,7 +91,7 @@
 - [x] **Rutas y Deep Linking con TanStack Router (`router.tsx`):** Ruta dual `/link/$identifier` y preservación del search param `?redirect=` en Login, Register y Google OAuth (firmado en HMAC state).
 - [x] **Flujo de Auto-claim Silencioso (`AutoClaimSuccess.tsx`):** Asignación automática de pulseras vírgenes en segundo plano sin botones y animación de celebración con Framer Motion.
 - [x] **El Ritual de Unión (`PairingRitualScreen.tsx`):** Pantalla inmersiva a pantalla completa, validación estricta de conexión online (`navigator.onLine`), captura amigable de error 409 Conflict y celebración visual previa al dashboard.
-- [x] **Respaldo Digital (`PairingSettingsModal.tsx`):** Generación de códigos `LZ-XXXX` de 24h, copia rápida al portapapeles y canje directo con validación de formato.
+- [x] **Respaldo Digital (`PairingSettingsModal.tsx`):** Generación de códigos `LZ-XXXXXXXX` (40 bits Crockford Base32) de 24h con revocación de previos, copia rápida al portapapeles y canje directo con validación de formato.
 
 ---
 
