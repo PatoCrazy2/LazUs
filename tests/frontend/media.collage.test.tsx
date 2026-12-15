@@ -24,6 +24,7 @@ import {
   extractStickerCategories,
   extractWeeklyPhotoEntries,
   fitSlotDimensionsToAspectRatio,
+  FOREGROUND_SAFE_TOP_MARGIN_PCT,
   formatMonthLabel,
   formatMonthStampParts,
   formatWeekRangeLabel,
@@ -1011,5 +1012,85 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(await db.mural_wall_prefs.get(buildMuralPrefsKey('2026-12', 'block-0'))).toBeUndefined()
     await clearLocalSessionData()
     muralPrefsStore.clearMemoryCache()
+  })
+
+  it('Fase 2.5: retícula backdrop sin rectángulos flotantes centrales y margen superior >= 7% anti-corte de cabezas', () => {
+    // 1. Retícula backdrop de 5 a 10 piezas: ninguna pieza queda flotando en el centro (cx=50 / anchor=center)
+    for (const totalBackdrop of [4, 5, 6, 7, 8, 9, 10]) {
+      const items = Array.from({ length: totalBackdrop }, (_, i) => ({
+        id: `bg-${totalBackdrop}-${i}`,
+        mediaKey: `couples/c1/photo/bg-${totalBackdrop}-${i}.webp`,
+        hasSilhouette: false,
+      }))
+
+      for (const seed of [0, 1, 2, 3]) {
+        const planned = planMonthlyYopeComposition(items, {
+          shuffleSeed: seed,
+          modeOverrides: {},
+        })
+        const backdrops = planned.filter((p) => p.layer === 'backdrop')
+        expect(backdrops).toHaveLength(totalBackdrop)
+        for (const b of backdrops) {
+          expect(b.slot.anchor).not.toBe('center')
+          expect(Math.abs(b.slot.cxPct - 50)).toBeGreaterThanOrEqual(20)
+          if (totalBackdrop >= 5) {
+            expect(b.slot.widthPct).toBeLessThanOrEqual(52)
+          }
+        }
+      }
+    }
+
+    // 2. Siluetas frontales libres siempre respetan margen superior seguro (cy - h/2 >= 7%)
+    for (const total of [1, 2, 3, 4, 5, 6, 8, 10]) {
+      const items = Array.from({ length: total }, (_, i) => ({
+        id: `fg-${total}-${i}`,
+        mediaKey: `couples/c1/photo/fg-${total}-${i}.webp`,
+        hasSilhouette: true,
+        qualityScore: 0.9,
+        aspectRatio: i % 2 === 0 ? 0.72 : 1.0,
+        touchesEdges: { top: false, right: false, bottom: false, left: false },
+      }))
+
+      for (const seed of [0, 1, 2]) {
+        const planned = planMonthlyYopeComposition(items, {
+          shuffleSeed: seed,
+          modeOverrides: {},
+        })
+        const foregrounds = planned.filter((p) => p.layer === 'foreground')
+        for (const fg of foregrounds) {
+          const topEdgePct = fg.slot.cyPct - fg.slot.maxHeightPct / 2
+          expect(topEdgePct).toBeGreaterThanOrEqual(FOREGROUND_SAFE_TOP_MARGIN_PCT - 0.05)
+        }
+      }
+    }
+
+    // 3. Silueta con touchesEdges.top === true: relegada al backdrop por defecto, o anclada arriba si queda en foreground
+    const topCutItems = [
+      {
+        id: 'top-cut',
+        mediaKey: 'couples/c1/photo/top-cut.webp',
+        hasSilhouette: true,
+        qualityScore: 0.92,
+        touchesEdges: { top: true, right: false, bottom: false, left: false },
+      },
+      ...Array.from({ length: 5 }, (_, i) => ({
+        id: `clean-${i}`,
+        mediaKey: `couples/c1/photo/clean-${i}.webp`,
+        hasSilhouette: true,
+        qualityScore: 0.85,
+        touchesEdges: { top: false, right: false, bottom: false, left: false },
+      })),
+    ]
+    const defaultPlan = planMonthlyYopeComposition(topCutItems)
+    expect(defaultPlan.find((p) => p.id === 'top-cut')?.layer).toBe('backdrop')
+
+    const forcedTopFg = planMonthlyYopeComposition(topCutItems, {
+      shuffleSeed: 0,
+      modeOverrides: { 'couples/c1/photo/top-cut.webp': 'silhouette' },
+    })
+    const topPlacement = forcedTopFg.find((p) => p.id === 'top-cut')
+    expect(topPlacement?.layer).toBe('foreground')
+    expect(topPlacement?.slot.anchor).toBe('top-center')
+    expect(topPlacement!.slot.cyPct - topPlacement!.slot.maxHeightPct / 2).toBeLessThanOrEqual(0.5)
   })
 })

@@ -5,9 +5,12 @@ import {
   createCutoutSessionBudget,
   DEFAULT_WORKER_IDLE_TERMINATE_MS,
   EDGE_TOUCH_RATIO,
+  extractUniformBackgroundCutoutPixels,
+  FOREGROUND_SAFE_TOP_MARGIN_PCT,
   getCachedSubjectCutout,
   getOrCreateSubjectCutout,
   MAX_CUTOUT_INFERENCE_DIM,
+  MAX_FOUR_EDGE_AVG_CONTACT_RATIO,
   MAX_MASK_COVERAGE,
   MAX_MASK_UNCERTAIN_RATIO,
   MAX_PERIMETER_COMPLEXITY,
@@ -713,9 +716,10 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     expect(data[corePx + 3]).toBe(255)
   })
 
-  it('14. Heurísticas mejoradas: rechaza cobertura > 82%, rechaza sujetos tocando los 4 bordes y detecta cortes en borde desde 5%', () => {
+  it('14. Heurísticas recalibradas: rechaza cobertura > 82%, distingue 4 bordes con esquinas/contacto >40% frente a círculos/estrellas centradas, y detecta cortes desde 5%', () => {
     expect(MAX_MASK_COVERAGE).toBe(0.82)
     expect(EDGE_TOUCH_RATIO).toBe(0.05)
+    expect(MAX_FOUR_EDGE_AVG_CONTACT_RATIO).toBe(0.4)
 
     const width = 100
     const height = 100
@@ -735,30 +739,58 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     expect(highCovRes.coverage).toBeGreaterThan(0.82)
     expect(highCovRes.valid).toBe(false)
 
-    // Caso B: forma en cruz con baja cobertura (~36% <= 82%) pero tocando los 4 bordes -> inválido
-    const fourEdgeData = new Uint8ClampedArray(width * height * 4)
+    // Caso B1: objeto centrado en cruz/estrella con esquinas despejadas y contacto promedio <= 40% -> ACEPTADO (Fase 2.5)
+    const centeredStarData = new Uint8ClampedArray(width * height * 4)
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const inVerticalBar = x >= 40 && x < 60
         const inHorizontalBar = y >= 40 && y < 60
         if (inVerticalBar || inHorizontalBar) {
           const p = (y * width + x) * 4
-          fourEdgeData[p] = 90
-          fourEdgeData[p + 1] = 100
-          fourEdgeData[p + 2] = 110
-          fourEdgeData[p + 3] = 255
+          centeredStarData[p] = 90
+          centeredStarData[p + 1] = 100
+          centeredStarData[p + 2] = 110
+          centeredStarData[p + 3] = 255
         }
       }
     }
-    const fourEdgeRes = processCutoutMaskPixels(fourEdgeData, width, height)
-    expect(fourEdgeRes.coverage).toBeLessThan(0.5)
-    expect(fourEdgeRes.touchesEdges).toEqual({
+    const centeredStarRes = processCutoutMaskPixels(centeredStarData, width, height)
+    expect(centeredStarRes.coverage).toBeLessThan(0.5)
+    expect(centeredStarRes.touchesEdges).toEqual({
       top: true,
       right: true,
       bottom: true,
       left: true,
     })
-    expect(fourEdgeRes.valid).toBe(false)
+    expect(centeredStarRes.occupiedCornersCount).toBe(0)
+    expect(centeredStarRes.avgEdgeContactRatio).toBeLessThanOrEqual(MAX_FOUR_EDGE_AVG_CONTACT_RATIO)
+    expect(centeredStarRes.valid).toBe(true)
+
+    // Caso B2: marco/escena que toca los 4 bordes con contacto promedio > 40% y esquinas ocupadas -> RECHAZADO
+    const fullFrameData = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const onOuterFrame = x < 18 || x >= 82 || y < 18 || y >= 82
+        if (onOuterFrame) {
+          const p = (y * width + x) * 4
+          fullFrameData[p] = 90
+          fullFrameData[p + 1] = 100
+          fullFrameData[p + 2] = 110
+          fullFrameData[p + 3] = 255
+        }
+      }
+    }
+    const fullFrameRes = processCutoutMaskPixels(fullFrameData, width, height)
+    expect(fullFrameRes.coverage).toBeLessThan(0.82)
+    expect(fullFrameRes.touchesEdges).toEqual({
+      top: true,
+      right: true,
+      bottom: true,
+      left: true,
+    })
+    expect(fullFrameRes.occupiedCornersCount).toBe(4)
+    expect(fullFrameRes.avgEdgeContactRatio).toBeGreaterThan(MAX_FOUR_EDGE_AVG_CONTACT_RATIO)
+    expect(fullFrameRes.valid).toBe(false)
 
     // Caso C: sujeto central con brazo angosto (~7% del alto, entre 5% y 10%) cortado en borde derecho
     const armCutData = new Uint8ClampedArray(width * height * 4)
@@ -837,8 +869,8 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     expect(detailed?.blob).toBe(hdCutoutPng)
   })
 
-  it('16. Dexie v8: registra mural_wall_prefs y mural_baked_blocks con índices y las purga en clearLocalSessionData()', async () => {
-    expect(db.verno).toBe(8)
+  it('16. Dexie v9: registra mural_wall_prefs y mural_baked_blocks con índices y las purga en clearLocalSessionData()', async () => {
+    expect(db.verno).toBe(9)
 
     await db.mural_wall_prefs.put({
       key: '2026-12:block-0',
@@ -879,9 +911,10 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     expect(await db.mural_baked_blocks.count()).toBe(0)
   })
 
-  it('17. Filtro geométrico de calidad: rechaza máscaras indecisas (>42%) o dentadas/agujereadas (>3.8) y premia siluetas limpias cerradas', () => {
-    expect(MAX_MASK_UNCERTAIN_RATIO).toBe(0.42)
-    expect(MAX_PERIMETER_COMPLEXITY).toBe(3.8)
+  it('17. Filtro geométrico de calidad recalibrado: rechaza máscaras indecisas (>56% sin núcleo sólido) o muy dentadas (>4.8), admite halo luminoso con núcleo sólido y premia siluetas limpias', () => {
+    expect(MAX_MASK_UNCERTAIN_RATIO).toBe(0.56)
+    expect(MAX_PERIMETER_COMPLEXITY).toBe(4.8)
+    expect(FOREGROUND_SAFE_TOP_MARGIN_PCT).toBe(7)
 
     const width = 100
     const height = 100
@@ -988,5 +1021,274 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     const cached = await getCachedSubjectCutout(mediaKey)
     expect(cached?.fromCache).toBe(true)
     expect(cached?.qualityScore).toBe(0.91)
+  })
+
+  it('19. Fase 2.5: distingue transient_error vs no_subject sin envenenar Dexie y permite reintento posterior', async () => {
+    let callIdx = 0
+    const okBlob = new Blob(['recovered-silhouette'], { type: 'image/png' })
+
+    const provider = new WebSubjectCutoutProvider({
+      canRunCheck: () => true,
+      timeoutMs: 35,
+      idleTerminateMs: 200,
+      createWorker: () => {
+        const worker: CutoutWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage(msg) {
+            const current = callIdx++
+            if (current === 0) {
+              // 1) Timeout -> transient_error
+              return
+            }
+            if (current === 1) {
+              // 2) Error explícito WASM/red -> transient_error
+              queueMicrotask(() => {
+                worker.onmessage?.({
+                  data: {
+                    id: msg.id,
+                    ok: false,
+                    error: 'wasm_fetch_failed',
+                    durationMs: 120,
+                  },
+                } as MessageEvent<CutoutWorkerResponse>)
+              })
+              return
+            }
+            if (current === 2) {
+              // 3) Reintento sano -> silhouette
+              queueMicrotask(() => {
+                worker.onmessage?.({
+                  data: {
+                    id: msg.id,
+                    ok: true,
+                    durationMs: 410,
+                    result: {
+                      blob: okBlob,
+                      width: 600,
+                      height: 800,
+                      coverage: 0.34,
+                      qualityScore: 0.89,
+                      touchesEdges: { top: false, right: false, bottom: false, left: false },
+                      durationMs: 410,
+                    },
+                  },
+                } as MessageEvent<CutoutWorkerResponse>)
+              })
+              return
+            }
+            // 4) Paisaje genuino evaluado por reglas -> no_subject (ok: true, result: null)
+            queueMicrotask(() => {
+              worker.onmessage?.({
+                data: {
+                  id: msg.id,
+                  ok: true,
+                  durationMs: 380,
+                  result: null,
+                },
+              } as MessageEvent<CutoutWorkerResponse>)
+            })
+          },
+          terminate() {
+            // noop
+          },
+        }
+        return worker
+      },
+    })
+
+    // Timeout: NO guarda organic_fallback en Dexie y devuelve deferred: true
+    const timeoutKey = 'couples/c1/photo/timeout-photo.webp'
+    const resTimeout = await getOrCreateSubjectCutout({
+      mediaKey: timeoutKey,
+      loadSourceBlob: async () => new Blob(['img-timeout'], { type: 'image/webp' }),
+      provider,
+    })
+    expect(resTimeout.deferred).toBe(true)
+    expect(resTimeout.mode).toBe('organic_fallback')
+    expect(await getCachedSubjectCutout(timeoutKey)).toBeNull()
+
+    // Error WASM/red del Worker: tampoco envenena Dexie
+    const wasmErrKey = 'couples/c1/photo/wasm-err.webp'
+    const resWasmErr = await getOrCreateSubjectCutout({
+      mediaKey: wasmErrKey,
+      loadSourceBlob: async () => new Blob(['img-wasm-err'], { type: 'image/webp' }),
+      provider,
+    })
+    expect(resWasmErr.deferred).toBe(true)
+    expect(await getCachedSubjectCutout(wasmErrKey)).toBeNull()
+
+    // Al reintentar el mismo mediaKey (al tocar la foto), ahora recorta y guarda en Dexie
+    const retried = await getOrCreateSubjectCutout({
+      mediaKey: timeoutKey,
+      loadSourceBlob: async () => new Blob(['img-timeout'], { type: 'image/webp' }),
+      provider,
+      forceRecompute: true,
+    })
+    expect(retried.deferred).toBeUndefined()
+    expect(retried.mode).toBe('silhouette')
+    expect(retried.qualityScore).toBe(0.89)
+    expect((await getCachedSubjectCutout(timeoutKey))?.mode).toBe('silhouette')
+
+    // En contraste, un `no_subject` legítimo sí se persiste como organic_fallback
+    const landscapeKey = 'couples/c1/photo/true-landscape.webp'
+    const landscapeRes = await getOrCreateSubjectCutout({
+      mediaKey: landscapeKey,
+      loadSourceBlob: async () => new Blob(['img-landscape'], { type: 'image/webp' }),
+      provider,
+    })
+    expect(landscapeRes.deferred).toBeUndefined()
+    expect(landscapeRes.mode).toBe('organic_fallback')
+    expect((await getCachedSubjectCutout(landscapeKey))?.mode).toBe('organic_fallback')
+
+    provider.dispose()
+  })
+
+  it('20. Fase 2.5: fallback por fondo uniforme recorta CD sobre blanco y estrella luminosa sobre negro con feather 1.5px, y rechaza escenas con esquinas heterogéneas', async () => {
+    const width = 100
+    const height = 100
+
+    // Caso A: CD plateado/azul sobre fondo blanco puro #FFFFFF con brillo blanco interno
+    const cdData = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = (y * width + x) * 4
+        const dist = Math.hypot(x - 50, y - 50)
+        const isSpecularInner = dist < 8
+        const isCdRing = dist <= 34
+        if (isCdRing && !isSpecularInner) {
+          cdData[p] = 110
+          cdData[p + 1] = 145
+          cdData[p + 2] = 210
+          cdData[p + 3] = 255
+        } else {
+          // Blanco puro tanto fuera del CD como en el brillo/orificio interior
+          cdData[p] = 255
+          cdData[p + 1] = 255
+          cdData[p + 2] = 255
+          cdData[p + 3] = 255
+        }
+      }
+    }
+    const cdRes = extractUniformBackgroundCutoutPixels(cdData, width, height)
+    expect(cdRes.matchedUniformBg).toBe(true)
+    expect(cdRes.matchedCornersCount).toBe(4)
+    expect(cdRes.valid).toBe(true)
+    expect(cdRes.qualityScore).toBeGreaterThan(0.75)
+    // Esquina exterior blanca eliminada completamente
+    expect(cdData[3]).toBe(0)
+    // Brillo blanco interior protegido (flood-fill solo remueve fondo conectado a los bordes)
+    const centerPx = (50 * width + 50) * 4
+    expect(cdData[centerPx + 3]).toBe(255)
+
+    // Caso B: Estrella luminosa brillante sobre fondo negro puro #000000
+    const starData = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = (y * width + x) * 4
+        const dx = Math.abs(x - 50)
+        const dy = Math.abs(y - 50)
+        // Estrella de 4 puntas centrada (núcleo + rayos)
+        const inStar =
+          dx + dy <= 20 || (dx <= 7 && dy <= 40) || (dy <= 7 && dx <= 40)
+        if (inStar) {
+          starData[p] = 255
+          starData[p + 1] = 235
+          starData[p + 2] = 140
+          starData[p + 3] = 255
+        } else {
+          starData[p] = 0
+          starData[p + 1] = 0
+          starData[p + 2] = 0
+          starData[p + 3] = 255
+        }
+      }
+    }
+    const starRes = extractUniformBackgroundCutoutPixels(starData, width, height)
+    expect(starRes.matchedUniformBg).toBe(true)
+    expect(starRes.valid).toBe(true)
+    expect(starData[3]).toBe(0)
+    expect(starData[(50 * width + 50) * 4 + 3]).toBe(255)
+
+    // Caso C: Halo luminoso suave sobre núcleo opaco sólido (exención de uncertainRatio > 0.56)
+    const glowMask = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const dist = Math.hypot(x - 50, y - 50)
+        const p = (y * width + x) * 4
+        if (dist <= 16) {
+          // Núcleo sólido (~8% del lienzo >= 6%)
+          glowMask[p] = 255
+          glowMask[p + 1] = 240
+          glowMask[p + 2] = 180
+          glowMask[p + 3] = 255
+        } else if (dist <= 27) {
+          // Halo semitransparente (~15% del lienzo -> uncertainRatio ~0.65 > 0.56 pero <= 0.72)
+          glowMask[p] = 255
+          glowMask[p + 1] = 225
+          glowMask[p + 2] = 120
+          glowMask[p + 3] = 150
+        }
+      }
+    }
+    const glowRes = processCutoutMaskPixels(glowMask, width, height)
+    expect(glowRes.uncertainRatio).toBeGreaterThan(MAX_MASK_UNCERTAIN_RATIO)
+    expect(glowRes.valid).toBe(true)
+
+    // Caso D: Escena con 4 esquinas de colores heterogéneos -> NO dispara flood-fill
+    const sceneData = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = (y * width + x) * 4
+        sceneData[p] = x < 50 ? 40 : 210
+        sceneData[p + 1] = y < 50 ? 180 : 60
+        sceneData[p + 2] = (x + y) % 255
+        sceneData[p + 3] = 255
+      }
+    }
+    const sceneRes = extractUniformBackgroundCutoutPixels(sceneData, width, height)
+    expect(sceneRes.matchedUniformBg).toBe(false)
+    expect(sceneRes.valid).toBe(false)
+
+    // Caso E: WebSubjectCutoutProvider usa el fallback de fondo uniforme cuando ONNX rechaza la máscara
+    const uniformBlob = new Blob(['cd-uniform-cutout'], { type: 'image/png' })
+    const uniformFallbackSpy = vi.fn().mockResolvedValue({
+      valid: true,
+      coverage: 0.36,
+      qualityScore: 0.9,
+      blob: uniformBlob,
+      width: 700,
+      height: 700,
+      touchesEdges: { top: false, right: false, bottom: false, left: false },
+    })
+    const inlineProvider = new WebSubjectCutoutProvider({
+      canRunCheck: () => true,
+      downscaleFn: vi.fn().mockResolvedValue({
+        blob: new Blob(['compact-cd'], { type: 'image/webp' }),
+        width: 600,
+        height: 600,
+      }),
+      removeBackgroundFn: vi.fn().mockResolvedValue(new Blob(['bad-onnx'], { type: 'image/png' })),
+      validateFn: vi.fn().mockResolvedValue({
+        valid: false,
+        coverage: 0.01,
+        qualityScore: 0,
+        blob: null,
+        width: 0,
+        height: 0,
+        touchesEdges: { top: false, right: false, bottom: false, left: false },
+      }),
+      uniformBgFallbackFn: uniformFallbackSpy,
+    })
+
+    const outcome = await inlineProvider.extractSubjectCutoutOutcome(
+      new Blob(['hd-cd'], { type: 'image/webp' })
+    )
+    expect(uniformFallbackSpy).toHaveBeenCalledTimes(1)
+    expect(outcome.status).toBe('silhouette')
+    if (outcome.status === 'silhouette') {
+      expect(outcome.result.blob).toBe(uniformBlob)
+      expect(outcome.result.qualityScore).toBe(0.9)
+    }
   })
 })
