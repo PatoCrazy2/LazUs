@@ -9,6 +9,8 @@ import {
   getOrCreateSubjectCutout,
   MAX_CUTOUT_INFERENCE_DIM,
   MAX_MASK_COVERAGE,
+  MAX_MASK_UNCERTAIN_RATIO,
+  MAX_PERIMETER_COMPLEXITY,
   MAX_RENDER_DIMENSION,
   prewarmSubjectCutout,
   prioritizeMuralCutoutKeys,
@@ -512,7 +514,7 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     ])
   })
 
-  it('11. Presupuesto adaptativo: dispositivo rápido procesa todo; dispositivo lento difiere tras 4 siluetas sin guardar falsos paisajes en Dexie', async () => {
+  it('11. Presupuesto adaptativo: dispositivo rápido procesa todo; dispositivo lento difiere tras 8 siluetas sin guardar falsos paisajes en Dexie', async () => {
     // A) Dispositivo rápido (1.5s por foto) -> nunca difiere
     const fastBudget = createCutoutSessionBudget({
       hardware: { deviceMemory: 8, hardwareConcurrency: 6 },
@@ -835,8 +837,8 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     expect(detailed?.blob).toBe(hdCutoutPng)
   })
 
-  it('16. Dexie v7: registra mural_wall_prefs y mural_baked_blocks con índices y las purga en clearLocalSessionData()', async () => {
-    expect(db.verno).toBe(7)
+  it('16. Dexie v8: registra mural_wall_prefs y mural_baked_blocks con índices y las purga en clearLocalSessionData()', async () => {
+    expect(db.verno).toBe(8)
 
     await db.mural_wall_prefs.put({
       key: '2026-12:block-0',
@@ -875,5 +877,116 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     await clearLocalSessionData()
     expect(await db.mural_wall_prefs.count()).toBe(0)
     expect(await db.mural_baked_blocks.count()).toBe(0)
+  })
+
+  it('17. Filtro geométrico de calidad: rechaza máscaras indecisas (>42%) o dentadas/agujereadas (>3.8) y premia siluetas limpias cerradas', () => {
+    expect(MAX_MASK_UNCERTAIN_RATIO).toBe(0.42)
+    expect(MAX_PERIMETER_COMPLEXITY).toBe(3.8)
+
+    const width = 100
+    const height = 100
+
+    // Caso A: Escena indecisa (ej. flores/moño translúcido con mayoría de píxeles en alpha 140..170)
+    const uncertainData = new Uint8ClampedArray(width * height * 4)
+    for (let y = 20; y < 80; y++) {
+      for (let x = 20; x < 80; x++) {
+        const p = (y * width + x) * 4
+        const isSmallCore = x >= 42 && x < 58 && y >= 42 && y < 58
+        uncertainData[p] = 160
+        uncertainData[p + 1] = 140
+        uncertainData[p + 2] = 100
+        uncertainData[p + 3] = isSmallCore ? 255 : 155
+      }
+    }
+    const uncertainRes = processCutoutMaskPixels(uncertainData, width, height)
+    expect(uncertainRes.uncertainRatio).toBeGreaterThan(MAX_MASK_UNCERTAIN_RATIO)
+    expect(uncertainRes.valid).toBe(false)
+    expect(uncertainRes.qualityScore).toBe(0)
+
+    // Caso B: Máscara muy dentada/agujereada (patrón en rejilla/encaje con alto perímetro/raíz(área))
+    const jaggedData = new Uint8ClampedArray(width * height * 4)
+    for (let y = 10; y < 90; y++) {
+      for (let x = 10; x < 90; x++) {
+        // Barras horizontales y verticales cada 4px (conectadas en 1 solo componente, pero llenas de huecos)
+        const onGrid = (x - 10) % 4 === 0 || (y - 10) % 4 === 0
+        if (onGrid) {
+          const p = (y * width + x) * 4
+          jaggedData[p] = 120
+          jaggedData[p + 1] = 110
+          jaggedData[p + 2] = 90
+          jaggedData[p + 3] = 255
+        }
+      }
+    }
+    const jaggedRes = processCutoutMaskPixels(jaggedData, width, height)
+    expect(jaggedRes.perimeterComplexity).toBeGreaterThan(MAX_PERIMETER_COMPLEXITY)
+    expect(jaggedRes.valid).toBe(false)
+    expect(jaggedRes.qualityScore).toBe(0)
+
+    // Caso C: Sujeto compacto y cerrado sin bordes tocados (ej. mascota/retrato limpio) -> qualityScore > 0.75
+    const cleanDogData = new Uint8ClampedArray(width * height * 4)
+    for (let y = 25; y < 75; y++) {
+      for (let x = 25; x < 75; x++) {
+        const p = (y * width + x) * 4
+        cleanDogData[p] = 235
+        cleanDogData[p + 1] = 230
+        cleanDogData[p + 2] = 220
+        cleanDogData[p + 3] = 255
+      }
+    }
+    const cleanDogRes = processCutoutMaskPixels(cleanDogData, width, height)
+    expect(cleanDogRes.valid).toBe(true)
+    expect(cleanDogRes.qualityScore).toBeGreaterThan(0.75)
+
+    // Comparación: un recorte en esquina tocando 2 bordes con algo de indecisión obtiene menor qualityScore
+    const cornerCutData = new Uint8ClampedArray(width * height * 4)
+    for (let y = 45; y < 100; y++) {
+      for (let x = 45; x < 100; x++) {
+        const p = (y * width + x) * 4
+        const inFuzzyBand = y < 56 || x < 56
+        cornerCutData[p] = 150
+        cornerCutData[p + 1] = 130
+        cornerCutData[p + 2] = 110
+        cornerCutData[p + 3] = inFuzzyBand ? 165 : 255
+      }
+    }
+    const cornerCutRes = processCutoutMaskPixels(cornerCutData, width, height)
+    expect(cornerCutRes.valid).toBe(true)
+    expect(cornerCutRes.touchesEdges.bottom).toBe(true)
+    expect(cornerCutRes.touchesEdges.right).toBe(true)
+    expect(cleanDogRes.qualityScore).toBeGreaterThan(cornerCutRes.qualityScore)
+  })
+
+  it('18. Presupuesto por bloque (8s / 8 fotos) y persistencia de qualityScore en Dexie v8', async () => {
+    expect(SLOW_DEVICE_INFERENCE_MS).toBe(8_000)
+    expect(SLOW_DEVICE_MAX_AUTO_SILHOUETTES).toBe(8)
+
+    const provider: SubjectCutoutProvider = {
+      id: 'quality-score-mock',
+      extractSubjectCutout: vi.fn(),
+      extractSubjectCutoutDetailed: vi.fn().mockResolvedValue({
+        blob: new Blob(['hd-dog-png'], { type: 'image/png' }),
+        width: 720,
+        height: 960,
+        coverage: 0.28,
+        qualityScore: 0.91,
+        touchesEdges: { top: false, right: false, bottom: false, left: false },
+        durationMs: 2_100,
+      }),
+    }
+
+    const mediaKey = 'couples/c1/photo/dog-clean.webp'
+    const created = await getOrCreateSubjectCutout({
+      mediaKey,
+      loadSourceBlob: async () => new Blob(['raw-dog'], { type: 'image/webp' }),
+      provider,
+    })
+
+    expect(created.mode).toBe('silhouette')
+    expect(created.qualityScore).toBe(0.91)
+
+    const cached = await getCachedSubjectCutout(mediaKey)
+    expect(cached?.fromCache).toBe(true)
+    expect(cached?.qualityScore).toBe(0.91)
   })
 })
