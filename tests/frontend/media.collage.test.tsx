@@ -1,22 +1,35 @@
+import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'framer-motion'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MonthlyCollageItem, MonthlyCollageLockInfo, WeeklyCollageItem } from '../../shared'
+import { clearLocalSessionData, db } from '../../src/db'
 import {
   LazUsModeOverlayContent,
+  MAX_PHOTOS_PER_MURAL_BLOCK,
   MomentsGalleryView,
   MonthlyYopeWall,
+  PORTRAIT_BACKDROP_FOCAL_Y,
+  YOPE_SCALE_PRESETS,
+  buildMuralPrefsKey,
+  computeAdaptiveDensityScale,
+  computeBalancedModeToggle,
+  computeCoverSourceRect,
+  computeForegroundCollisionStats,
   computeMonthlyWallRevealDelays,
   computeMonthlyYopeSlots,
   computeMonthlyYopeWallSlots,
   extractFeaturedMusicHighlight,
   extractStickerCategories,
   extractWeeklyPhotoEntries,
+  fitSlotDimensionsToAspectRatio,
   formatMonthLabel,
   formatMonthStampParts,
   formatWeekRangeLabel,
+  getNextScalePreset,
   getSignedMediaQueryKey,
+  muralPrefsStore,
   planMonthlyYopeComposition,
   shareOrDownloadCollageImage,
 } from '../../src/features/media'
@@ -718,5 +731,285 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(previewHtml).toContain(`blob:preview-${wallPhotos[4]!.mediaKey}`)
     // Las fotos aún descargando conservan su placeholder en su slot
     expect(previewHtml).toContain('data-cutout-placeholder="true"')
+  })
+
+  it('Fase 2: escala adaptativa 1/√N, ranking por qualityScore y relajación anti-colisión protegiendo rostros (8–10 fotos)', () => {
+    expect(MAX_PHOTOS_PER_MURAL_BLOCK).toBe(10)
+    expect(computeAdaptiveDensityScale(5)).toBe(1)
+    expect(computeAdaptiveDensityScale(6)).toBeLessThan(1)
+    expect(computeAdaptiveDensityScale(8)).toBeLessThan(computeAdaptiveDensityScale(6))
+    expect(computeAdaptiveDensityScale(10)).toBeLessThan(computeAdaptiveDensityScale(8))
+
+    // Comparar tamaño promedio de siluetas entre N=5 y N=10
+    const makeBatch = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `b-${n}-${i}`,
+        mediaKey: `couples/c1/photo/b-${n}-${i}.webp`,
+        hasSilhouette: i >= 2,
+        qualityScore: i >= 2 ? Number((0.6 + (i / Math.max(1, n)) * 0.35).toFixed(2)) : 0,
+        aspectRatio: i % 3 === 0 ? 0.68 : i % 3 === 1 ? 0.85 : 1.05,
+        touchesEdges:
+          i === n - 1
+            ? { top: false, right: false, bottom: true, left: false }
+            : i === n - 2
+              ? { top: false, right: true, bottom: false, left: false }
+              : { top: false, right: false, bottom: false, left: false },
+      }))
+
+    const plan5 = planMonthlyYopeComposition(makeBatch(5))
+    const plan10 = planMonthlyYopeComposition(makeBatch(10))
+
+    const avgWidth5 =
+      plan5.filter((p) => p.layer === 'foreground').reduce((acc, p) => acc + p.slot.widthPct, 0) /
+      plan5.filter((p) => p.layer === 'foreground').length
+    const avgWidth10 =
+      plan10.filter((p) => p.layer === 'foreground').reduce((acc, p) => acc + p.slot.widthPct, 0) /
+      plan10.filter((p) => p.layer === 'foreground').length
+    expect(avgWidth10).toBeLessThan(avgWidth5)
+
+    // Con 8–10 fotos: 4 backdrop compactas (30%–52% de ancho) + 4–6 foreground sin oclusión de rostros
+    for (const total of [8, 9, 10]) {
+      for (const seed of [0, 1, 2]) {
+        const planned = planMonthlyYopeComposition(makeBatch(total), {
+          shuffleSeed: seed,
+          modeOverrides: {},
+        })
+        const backdrops = planned.filter((p) => p.layer === 'backdrop')
+        const foregrounds = planned.filter((p) => p.layer === 'foreground')
+
+        expect(backdrops).toHaveLength(4)
+        expect(foregrounds).toHaveLength(total - 4)
+        expect(
+          backdrops.every((b) => b.slot.widthPct >= 30 && b.slot.widthPct <= 52)
+        ).toBe(true)
+
+        const stats = computeForegroundCollisionStats(planned)
+        expect(stats.hasUpperThirdOcclusion).toBe(false)
+        expect(stats.maxPairwiseOverlapRatio).toBeLessThanOrEqual(0.22)
+      }
+    }
+
+    // Ranking por qualityScore: siluetas 0-borde con mayor qualityScore ganan foreground frente a cortadas o baja calidad
+    const rankedInputs = [
+      { id: 'land-1', mediaKey: 'r-land', hasSilhouette: false, qualityScore: 0 },
+      {
+        id: 'cut-top',
+        mediaKey: 'r-top',
+        hasSilhouette: true,
+        qualityScore: 0.9,
+        touchesEdges: { top: true, right: false, bottom: false, left: false },
+      },
+      {
+        id: 'low-q',
+        mediaKey: 'r-low',
+        hasSilhouette: true,
+        qualityScore: 0.35,
+        touchesEdges: { top: false, right: false, bottom: false, left: false },
+      },
+      {
+        id: 'two-edge',
+        mediaKey: 'r-two',
+        hasSilhouette: true,
+        qualityScore: 0.85,
+        touchesEdges: { top: false, right: true, bottom: true, left: false },
+      },
+      { id: 'clean-1', mediaKey: 'r-clean-1', hasSilhouette: true, qualityScore: 0.96 },
+      { id: 'clean-2', mediaKey: 'r-clean-2', hasSilhouette: true, qualityScore: 0.91 },
+      { id: 'clean-3', mediaKey: 'r-clean-3', hasSilhouette: true, qualityScore: 0.88 },
+      { id: 'clean-4', mediaKey: 'r-clean-4', hasSilhouette: true, qualityScore: 0.84 },
+    ]
+    const rankedPlan = planMonthlyYopeComposition(rankedInputs)
+    expect(rankedPlan.find((p) => p.id === 'land-1')?.layer).toBe('backdrop')
+    expect(rankedPlan.find((p) => p.id === 'cut-top')?.layer).toBe('backdrop')
+    expect(rankedPlan.find((p) => p.id === 'two-edge')?.layer).toBe('backdrop')
+    expect(rankedPlan.find((p) => p.id === 'low-q')?.layer).toBe('backdrop')
+    expect(rankedPlan.find((p) => p.id === 'clean-1')?.layer).toBe('foreground')
+    expect(rankedPlan.find((p) => p.id === 'clean-2')?.layer).toBe('foreground')
+    expect(rankedPlan.find((p) => p.id === 'clean-3')?.layer).toBe('foreground')
+    expect(rankedPlan.find((p) => p.id === 'clean-4')?.layer).toBe('foreground')
+
+    // Ajuste de hitbox a aspectRatio real elimina alas transparentes
+    const tallFitted = fitSlotDimensionsToAspectRatio(44, 34, 0.5)
+    expect(tallFitted.widthPct).toBeLessThan(35)
+    expect(tallFitted.maxHeightPct).toBeCloseTo(34, 1)
+
+    const wideFitted = fitSlotDimensionsToAspectRatio(44, 34, 1.8)
+    expect(wideFitted.widthPct).toBeCloseTo(44, 1)
+    expect(wideFitted.maxHeightPct).toBeLessThan(20)
+  })
+
+  it('Fase 2: encuadre superior en backdrop (Canvas focalY=0.24 y DOM object-[50%_22%])', () => {
+    // Retrato vertical (900x1600) en slot panorámico (600x400): aplica focalY=0.24 para no cortar cabezas
+    const portraitRect = computeCoverSourceRect(900, 1600, 600, 400)
+    expect(portraitRect.effectiveFocalY).toBe(PORTRAIT_BACKDROP_FOCAL_Y)
+    expect(portraitRect.sy).toBeCloseTo((1600 - portraitRect.sh) * PORTRAIT_BACKDROP_FOCAL_Y, 2)
+    expect(portraitRect.sy).toBeLessThan((1600 - portraitRect.sh) * 0.5)
+
+    // Foto horizontal (1600x900) en slot panorámico (600x400): recorte horizontal centrado
+    const landscapeRect = computeCoverSourceRect(1600, 900, 600, 400)
+    expect(landscapeRect.sy).toBe(0)
+    expect(landscapeRect.sx).toBeGreaterThan(0)
+
+    // En DOM: slots backdrop más anchos que altos (ej. 4 fotos donde los 2 backdrop miden 110%x58%) usan object-[50%_22%]
+    const queryClient = new QueryClient()
+    const fourPhotos = Array.from({ length: 4 }, (_, i) => ({
+      id: `fp-${i}`,
+      mediaKey: `couples/c1/photo/fp-${i}.webp`,
+      dateLabel: `${i + 1} dic`,
+    }))
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={fourPhotos}
+            activitiesCount={2}
+            photosCount={4}
+            isUnlocked={true}
+            isFullScreen={true}
+            initialPreviewMediaKeys={fourPhotos.map((p) => p.mediaKey)}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+    expect(html).toContain('data-backdrop-focal="upper"')
+    expect(html).toContain('object-[50%_22%]')
+  })
+
+  it('Fase 2: swap inteligente de equilibrio, zOrderOverrides y scaleOverrides (S / M / L)', () => {
+    const items = [
+      { id: 'bg-land', mediaKey: 'k-land', hasSilhouette: false, qualityScore: 0 },
+      { id: 'bg-sil-low', mediaKey: 'k-bg-low', hasSilhouette: true, qualityScore: 0.48 },
+      { id: 'bg-sil-best', mediaKey: 'k-bg-best', hasSilhouette: true, qualityScore: 0.89 },
+      {
+        id: 'fg-cut',
+        mediaKey: 'k-fg-cut',
+        hasSilhouette: true,
+        qualityScore: 0.72,
+        touchesEdges: { top: false, right: true, bottom: true, left: false },
+      },
+      { id: 'fg-hero-1', mediaKey: 'k-fg-1', hasSilhouette: true, qualityScore: 0.95 },
+      { id: 'fg-hero-2', mediaKey: 'k-fg-2', hasSilhouette: true, qualityScore: 0.92 },
+    ]
+    const initial = planMonthlyYopeComposition(items, { shuffleSeed: 0, modeOverrides: {} })
+    expect(initial.filter((p) => p.layer === 'backdrop')).toHaveLength(4)
+    expect(initial.filter((p) => p.layer === 'foreground')).toHaveLength(2)
+
+    // 1. Bajar una silueta frontal a 'full' promueve automáticamente la mejor silueta guardada en backdrop
+    const firstFg = initial.find((p) => p.layer === 'foreground')!
+    const demoteSwap = computeBalancedModeToggle({
+      items,
+      currentPlacements: initial,
+      currentOverrides: {},
+      targetMediaKey: firstFg.mediaKey,
+      currentMode: 'silhouette',
+    })
+    expect(demoteSwap.modeOverrides[firstFg.mediaKey]).toBe('full')
+    expect(demoteSwap.promotedMediaKey).toBe('k-bg-best')
+    expect(demoteSwap.modeOverrides['k-bg-best']).toBe('silhouette')
+
+    // 2. Subir una foto del fondo a 'silhouette' baja al fondo la silueta frontal más cortada/menor calidad
+    const promoteSwap = computeBalancedModeToggle({
+      items,
+      currentPlacements: initial,
+      currentOverrides: {},
+      targetMediaKey: 'k-bg-best',
+      currentMode: 'full',
+    })
+    expect(promoteSwap.modeOverrides['k-bg-best']).toBe('silhouette')
+    expect(promoteSwap.demotedMediaKey).toBeTruthy()
+    expect(promoteSwap.modeOverrides[promoteSwap.demotedMediaKey!]).toBe('full')
+
+    // 3. zOrderOverrides mantiene elevada la silueta arrastrada incluso al subirla (menor cyPct)
+    const fgA = initial.filter((p) => p.layer === 'foreground')[0]!
+    const fgB = initial.filter((p) => p.layer === 'foreground')[1]!
+    const elevatedPlan = planMonthlyYopeComposition(items, {
+      shuffleSeed: 0,
+      modeOverrides: {},
+      positionOffsets: {
+        [fgA.mediaKey]: { dxPct: 0, dyPct: -35 },
+      },
+      zOrderOverrides: {
+        [fgA.mediaKey]: 1,
+      },
+    })
+    const elevatedA = elevatedPlan.find((p) => p.mediaKey === fgA.mediaKey)!
+    const elevatedB = elevatedPlan.find((p) => p.mediaKey === fgB.mediaKey)!
+    expect(elevatedA.slot.cyPct).toBeLessThan(elevatedB.slot.cyPct)
+    expect(elevatedA.slot.zOrder).toBeGreaterThan(elevatedB.slot.zOrder)
+
+    // 4. scaleOverrides escala la silueta según S / M / L manteniendo ciclo determinista
+    expect(getNextScalePreset(YOPE_SCALE_PRESETS.M)).toEqual({
+      preset: 'L',
+      value: YOPE_SCALE_PRESETS.L,
+    })
+    expect(getNextScalePreset(YOPE_SCALE_PRESETS.L)).toEqual({
+      preset: 'S',
+      value: YOPE_SCALE_PRESETS.S,
+    })
+
+    const scaledPlan = planMonthlyYopeComposition(items, {
+      shuffleSeed: 0,
+      modeOverrides: {},
+      scaleOverrides: {
+        [fgA.mediaKey]: YOPE_SCALE_PRESETS.L,
+        [fgB.mediaKey]: YOPE_SCALE_PRESETS.S,
+      },
+    })
+    const scaledA = scaledPlan.find((p) => p.mediaKey === fgA.mediaKey)!
+    const scaledB = scaledPlan.find((p) => p.mediaKey === fgB.mediaKey)!
+    expect(scaledA.slot.widthPct).toBeGreaterThan(fgA.slot.widthPct)
+    expect(scaledB.slot.widthPct).toBeLessThan(fgB.slot.widthPct)
+  })
+
+  it('Fase 2: muralPrefsStore persiste desplazamientos, toggles, zOrder, escala y shuffleSeed en Dexie tras recargar', async () => {
+    await clearLocalSessionData()
+    muralPrefsStore.clearMemoryCache()
+
+    const prefsPayload = {
+      shuffleSeed: 3,
+      modeOverrides: { 'couples/c1/photo/a.webp': 'full' as const },
+      positionOffsets: { 'couples/c1/photo/b.webp': { dxPct: 8.5, dyPct: -6.25 } },
+      zOrderOverrides: { 'couples/c1/photo/b.webp': 2 },
+      scaleOverrides: { 'couples/c1/photo/b.webp': YOPE_SCALE_PRESETS.L },
+    }
+
+    muralPrefsStore.savePrefsDebounced('2026-12', prefsPayload, {
+      blockId: 'block-0',
+      delayMs: 20,
+    })
+
+    // Disponible síncronamente en caché antes del debounce
+    expect(muralPrefsStore.getCachedPrefs('2026-12', 'block-0')).toEqual(prefsPayload)
+
+    // Volcado inmediato a Dexie (como en unmount / visibilitychange)
+    await muralPrefsStore.flushPendingSaves('2026-12', 'block-0')
+
+    const storedRecord = await db.mural_wall_prefs.get(buildMuralPrefsKey('2026-12', 'block-0'))
+    expect(storedRecord?.shuffleSeed).toBe(3)
+    expect(storedRecord?.modeOverrides).toEqual(prefsPayload.modeOverrides)
+    expect(storedRecord?.positionOffsets).toEqual(prefsPayload.positionOffsets)
+    expect(storedRecord?.zOrderOverrides).toEqual(prefsPayload.zOrderOverrides)
+    expect(storedRecord?.scaleOverrides).toEqual(prefsPayload.scaleOverrides)
+
+    // Simular recarga completa de la app borrando únicamente la caché en memoria
+    muralPrefsStore.clearMemoryCache()
+    expect(muralPrefsStore.getCachedPrefs('2026-12', 'block-0')).toBeUndefined()
+
+    const reloaded = await muralPrefsStore.loadPrefs('2026-12', 'block-0')
+    expect(reloaded).toEqual(prefsPayload)
+
+    // Restablecer a valores vacíos elimina el registro de Dexie
+    await muralPrefsStore.savePrefs(
+      '2026-12',
+      { shuffleSeed: 0, modeOverrides: {} },
+      'block-0'
+    )
+    expect(await db.mural_wall_prefs.get(buildMuralPrefsKey('2026-12', 'block-0'))).toBeUndefined()
+    await clearLocalSessionData()
+    muralPrefsStore.clearMemoryCache()
   })
 })
