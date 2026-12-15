@@ -22,7 +22,8 @@
 | :--- | :--- | :--- | :--- |
 | **Fase 1** *(completada)* | Recorte HD (`cutout-canvas.ts`, `cutout.worker.ts`, `cutout-cache.service.ts`) + Dexie v7 (`src/db/index.ts`) | **Gemini 4 Neon (High)** | Ya completada y commiteada (`cc19ef3`, `69f7f3f`, `b13a81a`). |
 | **Fase 1.5 (Cierre Fase 1)** *(completada)* | Filtro de calidad/compacidad de máscara (`uncertainRatio`, `perimeterComplexity`, `qualityScore`), ajuste de presupuesto (`cutout-budget.ts` 8s / 8 fotos) + Dexie v8 | **Gemini 4 Neon (Medium)** | Ya completada y commiteada (`d6ba6cc`, `b3056a2`, `9cc37ac`). |
-| **Fase 2** | Motor anti-colisión + ranking por `qualityScore` (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes reales, swap de equilibrio y persistencia de prefs (`MonthlyYopeWall.tsx`) | **Gemini 4 Neon (High)** | **Conversación nueva #2** tras validar y commitear Fase 1.5. |
+| **Fase 2** *(completada)* | Motor anti-colisión + ranking por `qualityScore` (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes reales, swap de equilibrio y persistencia de prefs (`MonthlyYopeWall.tsx`, `mural-prefs.store.ts`) | **Gemini 4 Neon (High)** | Ya completada en esta conversación. |
+| **Fase 2.5 (Afinación)** | Distinción `transient_error` vs `no_subject` (no envenenar Dexie), recalibración de filtros (`touchesAllFourEdges` + esquinas, `uncertainRatio`, `perimeterComplexity`), flood-fill por fondo uniforme (CD/stickers 2D), retícula `backdrop` sin rectángulos centrales flotantes, margen superior anti-corte de cabezas + Dexie v9 | **Gemini 4 Neon (Medium)** *(subir a High solo si el flood-fill/alpha requiere ajuste complejo)* | **Opcional en conversación actual** tras commitear Fase 2, o **Conversación nueva #2.5** antes de Fase 3. |
 | **Fase 3** | Mural continuo por bloques (`mural-blocks.ts`), Baking WebP (`mural-block-baker.ts`) y Virtualización $O(1)$ en `MonthlyYopeWall.tsx` | **Gemini 4 Neon (High)** | **Conversación nueva #3** (obligatorio contexto fresco por complejidad de RAM/scroll/lifecycle). |
 | **Fase 4** | Exportación 9:16 por bloque (`collage-renderer.ts`) + Unificación a Álbum Único (`MomentsGallery.tsx`, retiro limpio de UI semanal redundante) + QA integral | **Gemini 4 Neon (Medium)** *(subir a High solo si hay bug de paridad Canvas)* | **Conversación nueva #4** tras cerrar y commitear Fase 3. |
 
@@ -139,10 +140,49 @@
    - Sustituir el `Map` en memoria `monthlyWallSessionPrefs` por persistencia debounced en `db.mural_wall_prefs` (por `monthKey:blockId`).
 
 #### Criterios de aceptación (Fase 2)
-- [ ] Con 8–10 fotos en un bloque, ninguna silueta cubre el tercio superior de otra y las piezas escalan proporcionalmente.
-- [ ] Retratos verticales en `backdrop` panorámico no cortan cabezas (DOM y Canvas).
-- [ ] Al recargar la app, los desplazamientos, toggles y `shuffleSeed` persisten desde Dexie.
-- [ ] `pnpm exec vitest run tests/frontend/media.collage.test.tsx`, `pnpm run lint` y `pnpm run build` en verde.
+- [x] Con 8–10 fotos en un bloque, ninguna silueta cubre el tercio superior de otra y las piezas escalan proporcionalmente.
+- [x] Retratos verticales en `backdrop` panorámico no cortan cabezas (DOM y Canvas).
+- [x] Al recargar la app, los desplazamientos, toggles y `shuffleSeed` persisten desde Dexie.
+- [x] `pnpm exec vitest run tests/frontend/media.collage.test.tsx`, `pnpm run lint` y `pnpm run build` en verde.
+
+---
+
+### Fase 2.5 (Afinación Pre-Fase 3): Resiliencia de Recorte, Fallback de Fondo Uniforme y Retícula Limpia
+
+**Objetivo:** Corregir falsos negativos de recorte en gráficos 2D/objetos luminosos (ej. CD sobre fondo blanco, estrella brillante sobre negro), evitar que timeouts del Worker queden grabados como `organic_fallback` permanente en Dexie, eliminar rectángulos flotantes en el centro del `backdrop` y proteger cabezas en el borde superior antes de hornear bloques WebP en Fase 3.
+
+#### Archivos a modificar
+- `src/features/media/cutout/web-subject-cutout.provider.ts`
+- `src/features/media/cutout/cutout.worker.ts`
+- `src/features/media/cutout/cutout-cache.service.ts`
+- `src/features/media/cutout/subject-cutout.types.ts`
+- `src/features/media/cutout/cutout-canvas.ts`
+- `src/features/media/utils/yope-layout.ts`
+- `src/features/media/components/MonthlyYopeWall.tsx`
+- `src/db/index.ts`
+- `tests/unit/media.cutout.test.ts`
+- `tests/frontend/media.collage.test.tsx`
+
+#### Tareas específicas
+1. **No persistir fallos transitorios del Worker como paisaje permanente:**
+   - Distinguir explícitamente `no_subject` (máscara válida/inválida evaluada por reglas) frente a `transient_error` (timeout, error WASM/red, terminación del Worker).
+   - En `cutout-cache.service.ts`: ante `transient_error`, **no escribir** `organic_fallback` en `db.subject_cutouts` y devolver `deferred: true` para permitir reintento al tocar la foto.
+2. **Recalibrar filtros geométricos de máscara (`cutout-canvas.ts`):**
+   - `touchesAllFourEdges`: rechazar a `backdrop` **solo** si además las esquinas están ocupadas o la proporción promedio de contacto en los 4 bordes supera un umbral alto (`> 0.40`), permitiendo círculos/estrellas/retratos centrados con esquinas despejadas.
+   - Subir tolerancias para objetos con halo/luz o puntas: `MAX_MASK_UNCERTAIN_RATIO` (`0.42 → 0.56`, o exención cuando existe núcleo opaco sólido) y `MAX_PERIMETER_COMPLEXITY` (`3.8 → 4.8`).
+3. **Fallback rápido por fondo uniforme (`flood-fill` desde esquinas en `cutout-canvas.ts`):**
+   - Si ONNX falla/rechaza la máscara pero al menos 3 de las 4 esquinas comparten un color plano uniforme de baja varianza (ej. blanco puro `#FFFFFF` o negro puro `#000000`), ejecutar un *flood-fill* conectado desde los bordes con tolerancia de color + *feather* suave de `1.5 px` (sin coste extra de RAM).
+4. **Retícula `backdrop` sin piezas flotantes centrales + margen superior seguro (`yope-layout.ts`):**
+   - Reemplazar los slots `backdrop` centrales (`slot 6` y `extras` en `cx: 50%`) por una retícula asimétrica de borde a borde (`2×3` / `2×4`) sin rectángulos flotando encima del tapiz.
+   - En `foreground`, asegurar margen superior (`cy - h/2 >= 7%`) para siluetas libres (evitar rebanar cabezas contra el borde superior) y anclar o relegar al fondo siluetas con `touchesEdges.top === true`.
+5. **Dexie v9 (`src/db/index.ts`):**
+   - Subir a `db.version(9)` limpiando exclusivamente `subject_cutouts` (preservando `mural_wall_prefs` y `mural_baked_blocks`) para regenerar los recortes existentes automáticamente.
+
+#### Criterios de aceptación (Fase 2.5)
+- [ ] Un timeout o error transitorio del Worker no persiste `organic_fallback` en Dexie y deja la foto reintentable (`deferred: true`).
+- [ ] Gráficos 2D sobre fondo uniforme (ej. CD sobre blanco) y objetos luminosos sobre negro (ej. estrella) se recortan como `silhouette`.
+- [ ] Con 6–10 fotos en `backdrop`, ninguna pieza queda flotando como rectángulo suelto en el centro y las siluetas libres no cortan cabezas en el borde superior.
+- [ ] `pnpm exec vitest run tests/unit/media.cutout.test.ts tests/frontend/media.collage.test.tsx`, `pnpm run lint` y `pnpm run build` en verde.
 
 ---
 
