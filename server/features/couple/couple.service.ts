@@ -17,6 +17,10 @@ import {
   type CoupleEventPublisher,
 } from '../realtime/realtime.publisher'
 
+const INVITE_CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ' // Crockford Base32 (5 bits/char)
+const INVITE_CODE_LENGTH = 8 // 40 bits de entropía (~1.1 billones de combinaciones)
+const DIGITAL_INVITE_CODE_REGEX = /^LZ-[A-Z0-9]{4,12}$/i
+
 export class CoupleService {
   private repo: CoupleRepository
 
@@ -33,7 +37,7 @@ export class CoupleService {
     identifier: string,
     currentUserId?: string
   ): Promise<ResolveIdentifierResponse> {
-    const isDigitalCode = /^LZ-[A-Z0-9]{4,8}$/i.test(identifier)
+    const isDigitalCode = DIGITAL_INVITE_CODE_REGEX.test(identifier)
 
     if (isDigitalCode) {
       const invite = await this.repo.findInvitationByCode(identifier.toUpperCase())
@@ -168,7 +172,7 @@ export class CoupleService {
     input: PairCoupleInput,
     acceptorDisplayName?: string
   ): Promise<PairCoupleResponse> {
-    const isDigitalCode = /^LZ-[A-Z0-9]{4,8}$/i.test(input.identifier)
+    const isDigitalCode = DIGITAL_INVITE_CODE_REGEX.test(input.identifier)
     let inviterUserId: string
 
     if (isDigitalCode) {
@@ -326,12 +330,17 @@ export class CoupleService {
       throw new CoupleConflictError()
     }
 
-    const array = new Uint8Array(3)
-    crypto.getRandomValues(array)
-    const hex = Array.from(array).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase()
-    const code = `LZ-${hex}`
+    const randomBytes = new Uint8Array(INVITE_CODE_LENGTH)
+    crypto.getRandomValues(randomBytes)
+    let suffix = ''
+    for (let i = 0; i < INVITE_CODE_LENGTH; i++) {
+      // 32 divide exactamente a 256 (sin sesgo módulo)
+      suffix += INVITE_CODE_ALPHABET[randomBytes[i] & 31]
+    }
+    const code = `LZ-${suffix}`
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours
 
+    await this.repo.revokePendingInvitationsForUser(userId)
     await this.repo.createInvitation(userId, code, expiresAt)
 
     return {

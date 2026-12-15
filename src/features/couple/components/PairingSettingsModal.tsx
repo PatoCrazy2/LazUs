@@ -275,13 +275,13 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                   <form onSubmit={handleRedeemCode} className="space-y-2.5">
                     <input
                       type="text"
-                      placeholder="LZ-XXXXXX"
+                      placeholder="LZ-XXXXXXXX"
                       value={inputCode}
                       onChange={(e) => {
                         setInputCode(e.target.value.toUpperCase())
                         if (inputError) setInputError(null)
                       }}
-                      maxLength={10}
+                      maxLength={16}
                       className="w-full h-[48px] px-4 rounded-full bg-white/40 backdrop-blur-md border border-white/80 text-center text-[15px] font-mono font-semibold tracking-[0.12em] text-[#1D0E1B] placeholder:text-[#5C294A]/45 focus:outline-none focus:border-white focus:bg-white/60 transition-all uppercase shadow-[inset_0_1px_3px_rgba(255,255,255,0.75)]"
                     />
 

@@ -113,6 +113,12 @@ coupleRouter.post(
   }
 )
 
+export const COUPLE_PAIR_USER_RATE_LIMIT_MAX_ATTEMPTS = 10
+export const COUPLE_PAIR_IP_RATE_LIMIT_MAX_ATTEMPTS = 20
+export const COUPLE_PAIR_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+export const COUPLE_INVITE_RATE_LIMIT_MAX_ATTEMPTS = 10
+export const COUPLE_INVITE_RATE_LIMIT_WINDOW_SECONDS = 60 * 60
+
 // 3. POST /api/couple/pair (Auth obligatorio + Transacción Atómica con Idempotencia)
 coupleRouter.post(
   '/pair',
@@ -122,6 +128,35 @@ coupleRouter.post(
     const user = c.get('user')
     if (!user) {
       return c.json({ error: 'No autenticado' }, 401)
+    }
+
+    const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
+    const clientIp = getClientIp(c)
+    const [userLimit, ipLimit] = await Promise.all([
+      consumeRateLimit(db, {
+        identifier: `couple:pair:user:${user.id}`,
+        maxAttempts: COUPLE_PAIR_USER_RATE_LIMIT_MAX_ATTEMPTS,
+        windowSeconds: COUPLE_PAIR_RATE_LIMIT_WINDOW_SECONDS,
+        lockoutSeconds: COUPLE_PAIR_RATE_LIMIT_WINDOW_SECONDS,
+      }),
+      consumeRateLimit(db, {
+        identifier: `couple:pair:ip:${clientIp}`,
+        maxAttempts: COUPLE_PAIR_IP_RATE_LIMIT_MAX_ATTEMPTS,
+        windowSeconds: COUPLE_PAIR_RATE_LIMIT_WINDOW_SECONDS,
+        lockoutSeconds: COUPLE_PAIR_RATE_LIMIT_WINDOW_SECONDS,
+      }),
+    ])
+    if (!userLimit.allowed || !ipLimit.allowed) {
+      const retryAfter = Math.max(
+        userLimit.retryAfterSeconds ?? 0,
+        ipLimit.retryAfterSeconds ?? 0,
+        1
+      )
+      return c.json(
+        { error: 'Demasiados intentos de vinculación. Intenta de nuevo en unos minutos.' },
+        429,
+        { 'Retry-After': String(retryAfter) }
+      )
     }
 
     const input = c.req.valid('json')
@@ -161,6 +196,25 @@ coupleRouter.post('/invite-code', authMiddleware, async (c) => {
   const user = c.get('user')
   if (!user) {
     return c.json({ error: 'No autenticado' }, 401)
+  }
+
+  const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
+  const rateLimit = await consumeRateLimit(db, {
+    identifier: `couple:invite:${user.id}`,
+    maxAttempts: COUPLE_INVITE_RATE_LIMIT_MAX_ATTEMPTS,
+    windowSeconds: COUPLE_INVITE_RATE_LIMIT_WINDOW_SECONDS,
+    lockoutSeconds: COUPLE_INVITE_RATE_LIMIT_WINDOW_SECONDS,
+  })
+  if (!rateLimit.allowed) {
+    return c.json(
+      { error: 'Demasiados códigos generados. Intenta de nuevo más tarde.' },
+      429,
+      {
+        'Retry-After': String(
+          rateLimit.retryAfterSeconds ?? COUPLE_INVITE_RATE_LIMIT_WINDOW_SECONDS
+        ),
+      }
+    )
   }
 
   const service = getCoupleService(c)

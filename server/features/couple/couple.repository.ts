@@ -74,6 +74,18 @@ export class CoupleRepository {
     return result[0] || null
   }
 
+  async revokePendingInvitationsForUser(inviterUserId: string) {
+    await this.db
+      .update(coupleInvitations)
+      .set({ status: 'revoked' })
+      .where(
+        and(
+          eq(coupleInvitations.inviterUserId, inviterUserId),
+          eq(coupleInvitations.status, 'pending')
+        )
+      )
+  }
+
   async createInvitation(inviterUserId: string, code: string, expiresAt: Date) {
     await this.db.insert(coupleInvitations).values({
       inviterUserId,
