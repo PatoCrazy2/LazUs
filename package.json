@@ -15,7 +15,9 @@
     "db:studio": "drizzle-kit studio",
     "vapid:generate": "node scripts/generate-vapid.mjs",
     "segmentation:sync": "node scripts/sync-segmentation-assets.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:unit": "vitest run --project pure",
+    "test:db": "vitest run --project db"
   },
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",
