@@ -65,6 +65,24 @@ export const MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE = 2
 export const UPLOAD_URL_RATE_LIMIT_MAX_ATTEMPTS = 40
 export const UPLOAD_URL_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
 export const UPLOAD_URL_RATE_LIMIT_LOCKOUT_SECONDS = 15 * 60
+export const UPLOAD_URL_DAILY_MAX_FILES_PER_COUPLE = 60
+export const UPLOAD_URL_DAILY_MAX_BYTES_PER_COUPLE = 150 * 1024 * 1024 // 150 MB/día por pareja
+export const UPLOAD_URL_TOTAL_MAX_BYTES_PER_COUPLE = 500 * 1024 * 1024 // 500 MB acumulados por pareja
+export const VIEW_URL_RATE_LIMIT_MAX_ATTEMPTS = 120
+export const VIEW_URL_RATE_LIMIT_WINDOW_SECONDS = 5 * 60
+export const VIEW_URLS_BATCH_RATE_LIMIT_MAX_ATTEMPTS = 60
+export const VIEW_URLS_BATCH_RATE_LIMIT_WINDOW_SECONDS = 5 * 60
+export const COLLAGES_LIST_RATE_LIMIT_MAX_ATTEMPTS = 60
+export const COLLAGES_LIST_RATE_LIMIT_WINDOW_SECONDS = 5 * 60
+export const COLLAGES_RENDER_RATE_LIMIT_MAX_ATTEMPTS = 20
+export const COLLAGES_RENDER_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+export const R2_ORPHAN_CLEANUP_JOB_KEY = 'r2_orphan_cleanup'
+
+export interface UploadQuotaLimits {
+  maxDailyFiles: number
+  maxDailyBytes: number
+  maxTotalBytes: number
+}
 
 export function isMonthlyCollageUnlocked(photosCount: number): boolean {
   return photosCount >= MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE
@@ -192,6 +210,7 @@ export class MediaService {
   private readonly repo: MediaRepository
   private readonly objectInspector: MediaObjectInspector
   private readonly maxDailyMuralPhotos: number
+  private readonly uploadQuotaLimits: UploadQuotaLimits
 
   constructor(
     private readonly db: DbClient,
@@ -203,7 +222,8 @@ export class MediaService {
     },
     private readonly pushNotifier?: MuralPushNotifier,
     objectInspector?: MediaObjectInspector,
-    maxDailyMuralPhotos: number = MAX_DAILY_MURAL_PHOTOS_PER_COUPLE
+    maxDailyMuralPhotos: number = MAX_DAILY_MURAL_PHOTOS_PER_COUPLE,
+    uploadQuotaLimits?: Partial<UploadQuotaLimits>
   ) {
     this.repo = new MediaRepository(db)
     this.objectInspector = objectInspector ?? createMediaObjectInspector()
@@ -211,6 +231,20 @@ export class MediaService {
       Number.isInteger(maxDailyMuralPhotos) && maxDailyMuralPhotos > 0
         ? maxDailyMuralPhotos
         : MAX_DAILY_MURAL_PHOTOS_PER_COUPLE
+    this.uploadQuotaLimits = {
+      maxDailyFiles:
+        uploadQuotaLimits?.maxDailyFiles && uploadQuotaLimits.maxDailyFiles > 0
+          ? uploadQuotaLimits.maxDailyFiles
+          : UPLOAD_URL_DAILY_MAX_FILES_PER_COUPLE,
+      maxDailyBytes:
+        uploadQuotaLimits?.maxDailyBytes && uploadQuotaLimits.maxDailyBytes > 0
+          ? uploadQuotaLimits.maxDailyBytes
+          : UPLOAD_URL_DAILY_MAX_BYTES_PER_COUPLE,
+      maxTotalBytes:
+        uploadQuotaLimits?.maxTotalBytes && uploadQuotaLimits.maxTotalBytes > 0
+          ? uploadQuotaLimits.maxTotalBytes
+          : UPLOAD_URL_TOTAL_MAX_BYTES_PER_COUPLE,
+    }
   }
 
   private async verifyStoredMediaObject(params: {
@@ -281,6 +315,34 @@ export class MediaService {
       )
     }
 
+    const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
+    const quota = await this.repo.consumeCoupleUploadQuota({
+      coupleId: coupleCtx.coupleId,
+      usageDate: logicalDate,
+      sizeBytes: input.size_bytes,
+      maxDailyFiles: this.uploadQuotaLimits.maxDailyFiles,
+      maxDailyBytes: this.uploadQuotaLimits.maxDailyBytes,
+      maxTotalBytes: this.uploadQuotaLimits.maxTotalBytes,
+      now,
+    })
+    if (!quota.allowed) {
+      if (quota.reason === 'total_bytes') {
+        throw new MediaRateLimitError(
+          'Alcanzaron la cuota acumulada de almacenamiento multimedia para su pareja.'
+        )
+      }
+      if (quota.reason === 'daily_bytes') {
+        throw new MediaRateLimitError(
+          'Alcanzaron el límite diario de almacenamiento multimedia. Podrán subir más mañana.',
+          quota.retryAfterSeconds
+        )
+      }
+      throw new MediaRateLimitError(
+        'Alcanzaron el límite diario de archivos multimedia. Podrán subir más mañana.',
+        quota.retryAfterSeconds
+      )
+    }
+
     const ext = getExtensionForMimeType(input.content_type)
     const mediaKey = `couples/${coupleCtx.coupleId}/${input.kind}/${crypto.randomUUID()}.${ext}`
 
@@ -304,14 +366,34 @@ export class MediaService {
 
   /**
    * Emite una URL firmada GET de corta duración (<= 15 min) aplicando estrictamente
-   * aislamiento por pareja e invariante Zero-Leak desde PostgreSQL.
+   * rate limit, aislamiento por pareja, registro previo en PostgreSQL e invariante Zero-Leak.
    */
   async requestViewUrl(userId: string, mediaKey: string): Promise<RequestViewUrlResponse> {
     const coupleCtx = await this.requireCoupleContext(userId)
+    const now = this.nowProvider()
+
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `media:view:${coupleCtx.coupleId}`,
+      maxAttempts: VIEW_URL_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: VIEW_URL_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: VIEW_URL_RATE_LIMIT_WINDOW_SECONDS,
+      now,
+    })
+    if (!rateLimit.allowed) {
+      throw new MediaRateLimitError(
+        'Demasiadas solicitudes de visualización multimedia. Intenta de nuevo en unos minutos.',
+        rateLimit.retryAfterSeconds
+      )
+    }
+
     this.assertKeyBelongsToCouple(mediaKey, coupleCtx.coupleId)
 
-    // Invariante Zero-Leak: verificar en PostgreSQL si el archivo pertenece a una submission de la pareja
-    const ownership = await this.repo.findSubmissionByMediaKey(mediaKey, coupleCtx.coupleId)
+    // Invariante Zero-Leak + registro obligatorio en PostgreSQL
+    const [ownership, registeredNonSubmission] = await Promise.all([
+      this.repo.findSubmissionByMediaKey(mediaKey, coupleCtx.coupleId),
+      this.repo.findRegisteredNonSubmissionMediaKeys([mediaKey], coupleCtx.coupleId),
+    ])
+
     if (ownership) {
       if (ownership.coupleId !== coupleCtx.coupleId) {
         throw new MediaForbiddenError('No tienes permiso para acceder a este archivo')
@@ -321,12 +403,14 @@ export class MediaService {
           'El archivo de tu pareja está bloqueado hasta que ambos completen la actividad'
         )
       }
+    } else if (!registeredNonSubmission.has(mediaKey)) {
+      throw new MediaNotFoundError('El archivo solicitado no existe o no está registrado')
     }
 
     const signed = await this.signer.createViewUrl({
       key: mediaKey,
       expiresInSeconds: VIEW_URL_TTL_SECONDS,
-      now: this.nowProvider(),
+      now,
     })
 
     return {
@@ -339,7 +423,7 @@ export class MediaService {
 
   /**
    * Emite URLs firmadas GET en lote (hasta MAX_BATCH_VIEW_URLS) verificando estrictamente
-   * aislamiento por pareja e invariante Zero-Leak para CADA clave (fail-closed si alguna falla).
+   * rate limit, aislamiento por pareja, registro en PostgreSQL e invariante Zero-Leak para CADA clave.
    */
   async requestBatchViewUrls(
     userId: string,
@@ -352,6 +436,22 @@ export class MediaService {
     }
 
     const coupleCtx = await this.requireCoupleContext(userId)
+    const now = this.nowProvider()
+
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `media:view_batch:${coupleCtx.coupleId}`,
+      maxAttempts: VIEW_URLS_BATCH_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: VIEW_URLS_BATCH_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: VIEW_URLS_BATCH_RATE_LIMIT_WINDOW_SECONDS,
+      now,
+    })
+    if (!rateLimit.allowed) {
+      throw new MediaRateLimitError(
+        'Demasiadas solicitudes de visualización por lotes. Intenta de nuevo en unos minutos.',
+        rateLimit.retryAfterSeconds
+      )
+    }
+
     const uniqueKeys = Array.from(new Set(mediaKeys))
 
     // 1. Validación estricta de formato y prefijo de pareja para cada clave
@@ -359,10 +459,10 @@ export class MediaService {
       this.assertKeyBelongsToCouple(key, coupleCtx.coupleId)
     }
 
-    // 2. Verificación Zero-Leak y propiedad en PostgreSQL (en lote)
-    const [submissionsByKey, muralByKey] = await Promise.all([
+    // 2. Verificación Zero-Leak y registro obligatorio en PostgreSQL (en lote)
+    const [submissionsByKey, registeredNonSubmission] = await Promise.all([
       this.repo.findSubmissionsByMediaKeys(uniqueKeys, coupleCtx.coupleId),
-      this.repo.findMuralPhotosByMediaKeys(uniqueKeys),
+      this.repo.findRegisteredNonSubmissionMediaKeys(uniqueKeys, coupleCtx.coupleId),
     ])
 
     for (const key of uniqueKeys) {
@@ -382,14 +482,12 @@ export class MediaService {
         continue
       }
 
-      const muralOwnership = muralByKey.get(key)
-      if (muralOwnership && muralOwnership.coupleId !== coupleCtx.coupleId) {
-        throw new MediaForbiddenError('No tienes permiso para acceder a este archivo')
+      if (!registeredNonSubmission.has(key)) {
+        throw new MediaNotFoundError('El archivo solicitado no existe o no está registrado')
       }
     }
 
     // 3. Firmar todas las claves autorizadas en paralelo
-    const now = this.nowProvider()
     const items = await Promise.all(
       uniqueKeys.map(async (key): Promise<RequestViewUrlResponse> => {
         const signed = await this.signer.createViewUrl({
@@ -532,11 +630,47 @@ export class MediaService {
     }
   }
 
+  private async deleteSupersededCollageMedia(
+    coupleId: string,
+    previousMediaKey: string | null | undefined,
+    newMediaKey: string
+  ): Promise<void> {
+    if (!previousMediaKey || previousMediaKey === newMediaKey) return
+    if (!previousMediaKey.startsWith(`couples/${coupleId}/collage/`)) return
+    if (!this.objectInspector.delete) return
+
+    try {
+      const stillReferenced = await this.repo.findReferencedMediaKeys([previousMediaKey])
+      if (stillReferenced.has(previousMediaKey)) return
+      await this.objectInspector.delete(previousMediaKey)
+    } catch (err) {
+      console.warn('[Media] No se pudo eliminar collage anterior en R2', {
+        couple_id: coupleId,
+        error_name: err instanceof Error ? err.name : 'UnknownError',
+      })
+    }
+  }
+
   async listWeeklyCollages(userId: string): Promise<WeeklyCollageListResponse> {
     const coupleCtx = await this.requireCoupleContext(userId)
+    const now = this.nowProvider()
+
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `media:collages:list:${coupleCtx.coupleId}`,
+      maxAttempts: COLLAGES_LIST_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: COLLAGES_LIST_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: COLLAGES_LIST_RATE_LIMIT_WINDOW_SECONDS,
+      now,
+    })
+    if (!rateLimit.allowed) {
+      throw new MediaRateLimitError(
+        'Demasiadas consultas de collages. Intenta de nuevo en unos minutos.',
+        rateLimit.retryAfterSeconds
+      )
+    }
 
     // Compilación perezosa de la semana activa si ya hay actividades reveladas
-    await this.compileWeeklyCollageForCouple(coupleCtx.coupleId, coupleCtx.timezone)
+    await this.compileWeeklyCollageForCouple(coupleCtx.coupleId, coupleCtx.timezone, now)
 
     const rows = await this.repo.listCollagesForCouple(coupleCtx.coupleId)
     return {
@@ -550,6 +684,22 @@ export class MediaService {
     input: SaveRenderedCollageInput
   ): Promise<SaveRenderedCollageResponse> {
     const coupleCtx = await this.requireCoupleContext(userId)
+    const now = this.nowProvider()
+
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `media:collages:render:${coupleCtx.coupleId}`,
+      maxAttempts: COLLAGES_RENDER_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: COLLAGES_RENDER_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: COLLAGES_RENDER_RATE_LIMIT_WINDOW_SECONDS,
+      now,
+    })
+    if (!rateLimit.allowed) {
+      throw new MediaRateLimitError(
+        'Demasiados guardados de collages. Intenta de nuevo en unos minutos.',
+        rateLimit.retryAfterSeconds
+      )
+    }
+
     this.assertKeyBelongsToCouple(input.media_key, coupleCtx.coupleId, 'collage')
 
     const existing = await this.repo.findCollageById(collageId)
@@ -569,16 +719,20 @@ export class MediaService {
         'El archivo del collage no existe en el almacenamiento. Sube el collage antes de guardarlo.',
     })
 
+    const previousMediaKey = existing.mediaKey
+
     const updated = await this.repo.markCollageRendered({
       collageId: existing.id,
       coupleId: coupleCtx.coupleId,
       mediaKey: input.media_key,
-      now: this.nowProvider(),
+      now,
     })
 
     if (!updated) {
       throw new MediaNotFoundError('El collage semanal no existe')
     }
+
+    await this.deleteSupersededCollageMedia(coupleCtx.coupleId, previousMediaKey, input.media_key)
 
     return {
       status: 'success',
@@ -816,6 +970,21 @@ export class MediaService {
   async listMonthlyCollages(userId: string): Promise<MonthlyCollageListResponse> {
     const coupleCtx = await this.requireCoupleContext(userId)
     const now = this.nowProvider()
+
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `media:collages:list:${coupleCtx.coupleId}`,
+      maxAttempts: COLLAGES_LIST_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: COLLAGES_LIST_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: COLLAGES_LIST_RATE_LIMIT_WINDOW_SECONDS,
+      now,
+    })
+    if (!rateLimit.allowed) {
+      throw new MediaRateLimitError(
+        'Demasiadas consultas de collages. Intenta de nuevo en unos minutos.',
+        rateLimit.retryAfterSeconds
+      )
+    }
+
     const { logicalDate } = computeLogicalDateParts(coupleCtx.timezone, now)
     const lockInfo = computeMonthlyLockInfo(logicalDate)
 
@@ -842,6 +1011,22 @@ export class MediaService {
     input: SaveRenderedCollageInput
   ): Promise<SaveRenderedMonthlyCollageResponse> {
     const coupleCtx = await this.requireCoupleContext(userId)
+    const now = this.nowProvider()
+
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `media:collages:render:${coupleCtx.coupleId}`,
+      maxAttempts: COLLAGES_RENDER_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: COLLAGES_RENDER_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: COLLAGES_RENDER_RATE_LIMIT_WINDOW_SECONDS,
+      now,
+    })
+    if (!rateLimit.allowed) {
+      throw new MediaRateLimitError(
+        'Demasiados guardados de collages. Intenta de nuevo en unos minutos.',
+        rateLimit.retryAfterSeconds
+      )
+    }
+
     this.assertKeyBelongsToCouple(input.media_key, coupleCtx.coupleId, 'collage')
 
     const existing = await this.repo.findMonthlyCollageById(collageId)
@@ -852,7 +1037,6 @@ export class MediaService {
       throw new MediaForbiddenError('No tienes permiso para actualizar este collage')
     }
 
-    const now = this.nowProvider()
     if (!isMonthlyCollageUnlocked(existing.photosCount)) {
       throw new MediaForbiddenError(
         `Necesitan al menos ${MIN_PHOTOS_TO_UNLOCK_MONTHLY_COLLAGE} fotos en el mural del mes para exportar el collage`
@@ -868,6 +1052,8 @@ export class MediaService {
         'El archivo del collage mensual no existe en el almacenamiento. Sube el collage antes de guardarlo.',
     })
 
+    const previousMediaKey = existing.mediaKey
+
     const updated = await this.repo.markMonthlyCollageRendered({
       collageId: existing.id,
       coupleId: coupleCtx.coupleId,
@@ -879,6 +1065,8 @@ export class MediaService {
       throw new MediaNotFoundError('El collage mensual no existe')
     }
 
+    await this.deleteSupersededCollageMedia(coupleCtx.coupleId, previousMediaKey, input.media_key)
+
     return {
       status: 'success',
       collage: this.mapMonthlyCollageRowForUser(updated, userId, true),
@@ -887,8 +1075,9 @@ export class MediaService {
 
   /**
    * Limpieza periódica de objetos huérfanos en R2 bajo `couples/` que fueron subidos
-   * pero nunca registrados en PostgreSQL (respeta ventana de gracia de 24h y nunca toca
-   * fotos referenciadas ni `assets/segmentation/`).
+   * pero nunca registrados en PostgreSQL (respeta ventana de gracia de 24h, persiste
+   * el cursor de paginación entre corridas en PostgreSQL y nunca toca fotos referenciadas
+   * ni `assets/segmentation/`).
    */
   async cleanupOrphanedR2Objects(
     bucket: Pick<R2Bucket, 'list' | 'delete'>,
@@ -904,7 +1093,9 @@ export class MediaService {
     const cutoffTime = now.getTime() - minAgeMs
 
     let scanned = 0
-    let cursor: string | undefined
+    let cursor: string | undefined =
+      (await this.repo.getMaintenanceCursor(R2_ORPHAN_CLEANUP_JOB_KEY)) ?? undefined
+    let nextCursor: string | null = null
     const agedKeys: string[] = []
 
     while (scanned < maxObjectsPerRun) {
@@ -922,28 +1113,37 @@ export class MediaService {
         }
       }
 
-      if (!page.truncated || !page.cursor) {
+      if (!page.truncated || !page.cursor || page.objects.length === 0) {
+        nextCursor = null
         break
       }
+
       cursor = page.cursor
+      nextCursor = page.cursor
     }
 
-    if (agedKeys.length === 0) {
-      return { scanned, candidates: 0, referenced: 0, deleted: 0 }
+    let referencedCount = 0
+    let deletedCount = 0
+
+    if (agedKeys.length > 0) {
+      const referencedSet = await this.repo.findReferencedMediaKeys(agedKeys)
+      const orphanKeys = agedKeys.filter((k) => !referencedSet.has(k))
+
+      if (orphanKeys.length > 0) {
+        await bucket.delete(orphanKeys)
+      }
+
+      referencedCount = agedKeys.length - orphanKeys.length
+      deletedCount = orphanKeys.length
     }
 
-    const referencedSet = await this.repo.findReferencedMediaKeys(agedKeys)
-    const orphanKeys = agedKeys.filter((k) => !referencedSet.has(k))
-
-    if (orphanKeys.length > 0) {
-      await bucket.delete(orphanKeys)
-    }
+    await this.repo.saveMaintenanceCursor(R2_ORPHAN_CLEANUP_JOB_KEY, nextCursor, now)
 
     return {
       scanned,
       candidates: agedKeys.length,
-      referenced: agedKeys.length - orphanKeys.length,
-      deleted: orphanKeys.length,
+      referenced: referencedCount,
+      deleted: deletedCount,
     }
   }
 }

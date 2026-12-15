@@ -250,8 +250,29 @@ export class R2SigV4Signer implements MediaStorageSigner {
     })
   }
 
+  async createDeleteUrl(params: {
+    key: string
+    expiresInSeconds?: number
+    now?: Date
+  }): Promise<string> {
+    assertValidKey(params.key)
+    const expiresIn = params.expiresInSeconds ?? 60
+    assertViewTtl(expiresIn)
+
+    const now = params.now ?? new Date()
+    return await this.signPresignedUrl({
+      method: 'DELETE',
+      key: params.key,
+      expiresIn,
+      now,
+      signedHeaders: {
+        host: this.host,
+      },
+    })
+  }
+
   private async signPresignedUrl(params: {
-    method: 'PUT' | 'GET' | 'HEAD'
+    method: 'PUT' | 'GET' | 'HEAD' | 'DELETE'
     key: string
     expiresIn: number
     now: Date
@@ -577,6 +598,7 @@ export interface StoredMediaHead {
 
 export interface MediaObjectInspector {
   head(key: string): Promise<StoredMediaHead | null>
+  delete?(key: string): Promise<void>
 }
 
 export function createMediaObjectInspector(
@@ -592,6 +614,11 @@ export function createMediaObjectInspector(
         return {
           size: obj.size,
           contentType: obj.httpMetadata?.contentType ?? null,
+        }
+      },
+      async delete(key: string): Promise<void> {
+        if (typeof bucket.delete === 'function') {
+          await bucket.delete(key)
         }
       },
     }
@@ -624,6 +651,13 @@ export function createMediaObjectInspector(
           contentType: res.headers.get('content-type'),
         }
       },
+      async delete(key: string): Promise<void> {
+        const deleteUrl = await signer.createDeleteUrl({ key, expiresInSeconds: 60 })
+        const res = await fetchImpl(deleteUrl, { method: 'DELETE' })
+        if (!res.ok && res.status !== 404) {
+          throw new Error(`Error eliminando objeto en R2 (${res.status})`)
+        }
+      },
     }
   }
 
@@ -649,6 +683,9 @@ export function createMediaObjectInspector(
         size: stored.body.byteLength,
         contentType: stored.contentType,
       }
+    },
+    async delete(key: string): Promise<void> {
+      localDevMediaStore.delete(key)
     },
   }
 }

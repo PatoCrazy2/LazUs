@@ -15,6 +15,7 @@ import {
 } from '../notifications/notifications.service'
 import { createRealtimePublisher, dispatchRealtimeTask } from '../realtime/realtime.publisher'
 import {
+  MediaConflictError,
   MediaForbiddenError,
   MediaNotFoundError,
   MediaRateLimitError,
@@ -65,6 +66,9 @@ function mapMediaError(c: any, error: unknown) {
       headers['Retry-After'] = String(error.retryAfterSeconds)
     }
     return c.json({ error: error.message }, 429, headers)
+  }
+  if (error instanceof MediaConflictError) {
+    return c.json({ error: error.message }, 409)
   }
   if (error instanceof MediaValidationError) {
     return c.json({ error: error.message }, 400)
