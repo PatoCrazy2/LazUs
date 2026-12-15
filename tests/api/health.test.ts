@@ -24,3 +24,28 @@ describe('GET /api/health', () => {
     expect(data.runtime).toBe('Cloudflare Workers (Hono)')
   })
 })
+
+describe('GET /api/health/live', () => {
+  it('debe responder 200 sin depender de PostgreSQL y con cabeceras de seguridad', async () => {
+    const res = await app.request('/api/health/live', {}, {
+      DATABASE_URL: 'postgresql://postgres:postgrespassword@127.0.0.1:1/lazus_db',
+      ENVIRONMENT: 'test',
+    })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+
+    const data = await res.json() as {
+      status: string
+      timestamp: string
+      runtime: string
+      environment: string
+    }
+
+    expect(data.status).toBe('alive')
+    expect(data.runtime).toBe('Cloudflare Workers (Hono)')
+    expect(data.environment).toBe('test')
+    expect(Number.isNaN(Date.parse(data.timestamp))).toBe(false)
+  })
+})

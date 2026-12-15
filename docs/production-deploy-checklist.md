@@ -4,12 +4,12 @@ Runbook operativo para el primer despliegue en Cloudflare Workers + Neon Postgre
 
 ---
 
-## 1. Base de datos Neon PostgreSQL — Migraciones hasta `0008` (4B.3)
+## 1. Base de datos Neon PostgreSQL — Migraciones hasta `0009` (4B.3)
 
 Sigue el runbook `/db-migrate` apuntando a la conexión directa (non-pooled) de Neon:
 
-1. **Verificar migración `0008_productive_namora.sql`:** crea la tabla `mural_photos` e índices de `(couple_id, month_key)` y `(couple_id, logical_date)` sin sentencias destructivas (`DROP TABLE`/`DROP COLUMN`).
-2. **Aplicar todas las migraciones (`0000` → `0008`) contra Neon:**
+1. **Verificar migraciones `0008_productive_namora.sql` y `0009_icy_starjammers.sql`:** `0008` crea la tabla `mural_photos` e índices de `(couple_id, month_key)` y `(couple_id, logical_date)`, y `0009` crea `couple_media_usage`, `maintenance_jobs_state` y añade `resource_id` a `idempotency_keys`, sin sentencias destructivas (`DROP TABLE`/`DROP COLUMN`).
+2. **Aplicar todas las migraciones (`0000` → `0009`) contra Neon:**
    ```powershell
    $env:DATABASE_URL="postgresql://<user>:<pass>@<neon-direct-host>/neondb?sslmode=require"
    pnpm run db:migrate
@@ -21,7 +21,7 @@ Sigue el runbook `/db-migrate` apuntando a la conexión directa (non-pooled) de 
    pnpm run db:seed
    Remove-Item Env:DATABASE_URL
    ```
-4. **Verificar tabla de migraciones en Neon:** confirmar que existen 9 filas (`0000`–`0008`) en `drizzle.__drizzle_migrations` y que `mural_photos` y `monthly_collages` existen.
+4. **Verificar tabla de migraciones en Neon:** confirmar que existen 10 filas (`0000`–`0009`) en `drizzle.__drizzle_migrations` y que `mural_photos`, `monthly_collages`, `couple_media_usage` y `maintenance_jobs_state` existen.
 5. **Configurar Cloudflare Hyperdrive:** crear el binding `HYPERDRIVE` apuntando a la conexión directa de Neon **con el caché de consultas desactivado (`--caching-disabled true`)** y agregarlo en `wrangler.jsonc` antes de desplegar. El modelo transaccional de LazUs (emparejamiento, Blind Reveal, sesiones y actividad diaria) exige consistencia *read-after-write*; mantener el query cache activo sirve lecturas vacías obsoletas tras un `INSERT`/`UPDATE`.
    ```powershell
    pnpm exec wrangler hyperdrive update <HYPERDRIVE_ID> --caching-disabled true
@@ -96,8 +96,10 @@ pnpm exec wrangler secret put TURNSTILE_SECRET_KEY
 
 ## 4. Auditoría de logs y privacidad (4B.6)
 
-- El middleware HTTP en `server/index.ts` registra únicamente `[HTTP] <METHOD> <pathname> <status> <latency>ms` sin query strings, cookies, `media_key`, captions ni URLs firmadas.
-- Los logs de `scheduledHandler` imprimen únicamente conteos técnicos (`couplesChecked`, `collagesCompiled`, `scanned`, `deleted`).
+- Los logs se emiten en **JSON estructurado** mediante `server/lib/logger.ts` (`ts`, `level`, `event` + allowlist estricta en `sanitizeLogMeta` y `extractErrorMeta`), descartando físicamente `error.message`, stack traces, query strings, cookies, tokens, captions y `media_key`.
+- El middleware HTTP en `server/index.ts` registra `event: "http_request"` usando `routePath` parametrizado (sin IDs ni query strings) y `status_code` / `latency_ms`.
+- `wrangler.jsonc` tiene `"observability": { "enabled": true, "head_sampling_rate": 1, "redact_query_string": true }`.
+- Los logs de `scheduledHandler` emiten únicamente metadatos y conteos técnicos (`cron`, `evaluated_count`, `sent_count`, `compiled_count`, `scanned_count`, `deleted_count`, etc.).
 
 ---
 
@@ -110,3 +112,5 @@ pnpm test
 pnpm run build
 pnpm run deploy
 ```
+
+- **Validación post-deploy:** comprobar `GET /api/health` (verifica PostgreSQL/Hyperdrive con `SELECT 1`) y `GET /api/health/live` (liveness sin DB para monitoreo continuo compatible con Neon *scale-to-zero*).
