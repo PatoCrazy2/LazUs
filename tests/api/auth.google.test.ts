@@ -3,9 +3,10 @@ import { getDb } from '../../server/db'
 import { users } from '../../server/db/schema'
 import app from '../../server/index'
 import { signOAuthState } from '../../server/features/auth/auth.crypto'
+import { OAUTH_STATE_COOKIE_NAME } from '../../server/features/auth/auth.routes'
 import { getTestEnv, truncateAuthTables } from '../helpers/db'
 
-describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
+describe('Google OAuth 2.0 Flow (PKCE, HttpOnly Cookie State & UserInfo)', () => {
   const env = getTestEnv()
   const db = getDb(env.DATABASE_URL)
 
@@ -17,7 +18,20 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     vi.restoreAllMocks()
   })
 
-  it('debe iniciar flujo OAuth redirigiendo a Google con PKCE y state firmado', async () => {
+  async function buildOAuthStatePair(payload: {
+    nonce: string
+    codeVerifier: string
+    timestamp: number
+    returnTo?: string
+  }) {
+    const cookieValue = await signOAuthState(payload, env.AUTH_SECRET)
+    return {
+      state: payload.nonce,
+      cookieHeader: `${OAUTH_STATE_COOKIE_NAME}=${cookieValue}`,
+    }
+  }
+
+  it('debe iniciar flujo OAuth redirigiendo a Google con PKCE, state aleatorio en URL y cookie HttpOnly', async () => {
     const res = await app.request('/api/auth/google', {}, env)
     expect(res.status).toBe(302)
 
@@ -29,10 +43,19 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     expect(url.searchParams.get('client_id')).toBe(env.GOOGLE_CLIENT_ID)
     expect(url.searchParams.get('code_challenge')).toBeTruthy()
     expect(url.searchParams.get('code_challenge_method')).toBe('S256')
-    expect(url.searchParams.get('state')).toContain('.')
+
+    const stateParam = url.searchParams.get('state') || ''
+    expect(stateParam).toMatch(/^[a-f0-9]{64}$/)
+    expect(stateParam).not.toContain('.')
+
+    const setCookie = res.headers.get('set-cookie') || ''
+    expect(setCookie).toContain(`${OAUTH_STATE_COOKIE_NAME}=`)
+    expect(setCookie).toContain('HttpOnly')
+    expect(setCookie).toContain('SameSite=Lax')
+    expect(setCookie).toContain('Max-Age=600')
   })
 
-  it('debe rechazar el callback si el state ha sido alterado o la firma HMAC es inválida', async () => {
+  it('debe rechazar el callback si falta la cookie HttpOnly o el state no coincide', async () => {
     const res = await app.request(
       '/api/auth/google/callback?code=mock_code&state=invalid_tampered_state',
       {},
@@ -44,14 +67,11 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
   })
 
   it('debe rechazar si Google retorna un usuario con email no verificado', async () => {
-    const validState = await signOAuthState(
-      {
-        codeVerifier: 'mock_code_verifier_123',
-        nonce: 'nonce_123',
-        timestamp: Date.now(),
-      },
-      env.AUTH_SECRET
-    )
+    const { state, cookieHeader } = await buildOAuthStatePair({
+      codeVerifier: 'mock_code_verifier_123',
+      nonce: 'nonce_123_abcdef0123456789abcdef0123456789',
+      timestamp: Date.now(),
+    })
 
     // Mock de las llamadas a Google APIs
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
@@ -74,8 +94,8 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     })
 
     const res = await app.request(
-      `/api/auth/google/callback?code=mock_code&state=${encodeURIComponent(validState)}`,
-      {},
+      `/api/auth/google/callback?code=mock_code&state=${encodeURIComponent(state)}`,
+      { headers: { Cookie: cookieHeader } },
       env
     )
 
@@ -84,15 +104,12 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     expect(data.error).toContain('correo electrónico verificado')
   })
 
-  it('debe autenticar, crear usuario verificado y emitir cookie ante callback exitoso de Google', async () => {
-    const validState = await signOAuthState(
-      {
-        codeVerifier: 'mock_code_verifier_abc',
-        nonce: 'nonce_abc',
-        timestamp: Date.now(),
-      },
-      env.AUTH_SECRET
-    )
+  it('debe autenticar, crear usuario verificado, borrar cookie OAuth y emitir cookie de sesión ante callback exitoso', async () => {
+    const { state, cookieHeader } = await buildOAuthStatePair({
+      codeVerifier: 'mock_code_verifier_abc',
+      nonce: 'nonce_abc_0123456789abcdef0123456789abcdef',
+      timestamp: Date.now(),
+    })
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
       const urlStr = String(url)
@@ -115,14 +132,15 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     })
 
     const res = await app.request(
-      `/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(validState)}`,
-      {},
+      `/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(state)}`,
+      { headers: { Cookie: cookieHeader } },
       env
     )
 
     expect(res.status).toBe(302)
-    const setCookie = res.headers.get('set-cookie')
+    const setCookie = res.headers.get('set-cookie') || ''
     expect(setCookie).toContain('lazus_session=')
+    expect(setCookie).toContain(`${OAUTH_STATE_COOKIE_NAME}=;`)
 
     // Verificar en BD
     const [dbUser] = await db.select().from(users)
@@ -160,15 +178,12 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
   })
 
   it('debe bloquear open redirect (//evil.com) en returnTo tras callback exitoso', async () => {
-    const validState = await signOAuthState(
-      {
-        codeVerifier: 'mock_code_verifier_open_redirect',
-        nonce: 'nonce_open_redirect',
-        timestamp: Date.now(),
-        returnTo: '//evil.com/phish',
-      },
-      env.AUTH_SECRET
-    )
+    const { state, cookieHeader } = await buildOAuthStatePair({
+      codeVerifier: 'mock_code_verifier_open_redirect',
+      nonce: 'nonce_open_redirect_0123456789abcdef01234567',
+      timestamp: Date.now(),
+      returnTo: '//evil.com/phish',
+    })
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
       const urlStr = String(url)
@@ -190,8 +205,8 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     })
 
     const res = await app.request(
-      `/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(validState)}`,
-      {},
+      `/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(state)}`,
+      { headers: { Cookie: cookieHeader } },
       env
     )
 
@@ -200,15 +215,12 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
   })
 
   it('debe bloquear open redirect con barra invertida (/\\evil.com) en returnTo', async () => {
-    const validState = await signOAuthState(
-      {
-        codeVerifier: 'mock_code_verifier_backslash_redirect',
-        nonce: 'nonce_backslash_redirect',
-        timestamp: Date.now(),
-        returnTo: '/\\evil.com/phish',
-      },
-      env.AUTH_SECRET
-    )
+    const { state, cookieHeader } = await buildOAuthStatePair({
+      codeVerifier: 'mock_code_verifier_backslash_redirect',
+      nonce: 'nonce_backslash_redirect_0123456789abcdef012',
+      timestamp: Date.now(),
+      returnTo: '/\\evil.com/phish',
+    })
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
       const urlStr = String(url)
@@ -230,8 +242,8 @@ describe('Google OAuth 2.0 Flow (PKCE, State HMAC & UserInfo)', () => {
     })
 
     const res = await app.request(
-      `/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(validState)}`,
-      {},
+      `/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(state)}`,
+      { headers: { Cookie: cookieHeader } },
       env
     )
 

@@ -495,6 +495,14 @@ describe('Feature Media - Hito 6 (R2 Direct Upload, Zero-Leak View & Weekly Coll
           httpMetadata: { contentType: entry.contentType },
         }
       },
+      async head(key: string) {
+        const entry = backingDisk.get(key)
+        if (!entry) return null
+        return {
+          size: entry.bytes.byteLength,
+          httpMetadata: { contentType: entry.contentType },
+        }
+      },
     }
 
     const envWithBucket = {
@@ -536,6 +544,21 @@ describe('Feature Media - Hito 6 (R2 Direct Upload, Zero-Leak View & Weekly Coll
       envWithBucket
     )
     expect(putRes.status).toBe(200)
+
+    // Registrar la foto en el mural para cumplir el requisito de clave persistida en BD (M3)
+    const registerMuralRes = await app.request(
+      'http://localhost:5173/api/media/mural-photos',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userA.cookie },
+        body: JSON.stringify({
+          media_key: uploadData.media_key,
+          client_mutation_id: crypto.randomUUID(),
+        }),
+      },
+      envWithBucket
+    )
+    expect(registerMuralRes.status).toBe(201)
 
     // Simular reinicio de memoria en proceso: el mapa en RAM se vacía, pero MEDIA_BUCKET conserva el objeto
     localDevMediaStore.clear()
