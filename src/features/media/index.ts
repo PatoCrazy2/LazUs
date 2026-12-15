@@ -61,11 +61,50 @@ export {
 } from './components/LazUsModeOverlay'
 export { AlbumScrapbookBoard, type ScrapbookPhotoItem } from './components/AlbumScrapbookBoard'
 export {
+  MuralBlockCanvas,
+  MuralPhotoErrorFallback,
+  type MuralBlockCanvasProps,
+  type MuralBlockLiveHandle,
+  type MuralBlockRenderState,
+} from './components/MuralBlockCanvas'
+export {
   MonthlyYopeWall,
   type MonthlyWallMonthOption,
   type MonthlyYopePhotoItem,
   type MonthlyYopeWallProps,
 } from './components/MonthlyYopeWall'
+export {
+  computeActiveMuralBlockIndices,
+  computeMuralBlockSignatureHash,
+  computePhotosSignature,
+  DEFAULT_MURAL_BLOCK_SIZE,
+  formatMuralBlockDateRange,
+  MAX_ACTIVE_MURAL_BLOCKS,
+  MAX_MURAL_BLOCK_SIZE,
+  MIN_MURAL_BLOCK_SIZE,
+  MURAL_BLOCK_BAKE_VERSION,
+  partitionPhotosIntoMuralBlocks,
+  type MuralBlock,
+  type MuralBlockSignatureOptions,
+  type MuralBlockSurface,
+  type PartitionMuralBlocksOptions,
+} from './utils/mural-blocks'
+export {
+  BAKED_BLOCK_HEIGHT,
+  BAKED_BLOCK_WEBP_QUALITY,
+  BAKED_BLOCK_WIDTH,
+  bakeOrLoadMuralBlock,
+  buildBakedBlockKey,
+  clearInFlightMuralBakes,
+  getBakedMuralBlock,
+  invalidateBakedMuralBlock,
+  MAX_BAKED_BLOCKS,
+  pruneBakedMuralBlocks,
+  saveBakedMuralBlock,
+  type BakeCanvasTarget,
+  type BakedBlockLoadResult,
+  type BakeMuralBlockParams,
+} from './utils/mural-block-baker'
 export {
   computeAdaptiveDensityScale,
   computeBalancedModeToggle,

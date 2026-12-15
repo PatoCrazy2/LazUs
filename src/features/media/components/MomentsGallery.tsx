@@ -282,6 +282,7 @@ export function MomentsGalleryView({
                     id: p.id ?? `${activeMonthlyEntry.monthKey}-${p.media_key}`,
                     mediaKey: p.media_key,
                     dateLabel: formatShortDateLabel(p.logical_date),
+                    logicalDate: p.logical_date,
                   }))
 
                   return (
