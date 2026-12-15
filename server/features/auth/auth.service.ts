@@ -7,12 +7,14 @@ import type {
   UpdateProfileInput,
 } from '../../../shared'
 import type { DbClient } from '../../db'
+import { consumeRateLimit } from '../../lib/rate-limit'
 import {
   generatePkcePair,
   generateRandomToken,
   hashPassword,
   sha256Hash,
   signOAuthState,
+  timingSafeEqual,
   verifyOAuthState,
   verifyPassword,
 } from './auth.crypto'
@@ -29,6 +31,18 @@ export interface AuthServiceEnv {
   APP_BASE_URL?: string
   ENVIRONMENT?: string
   TURNSTILE_SECRET_KEY?: string
+}
+
+export const OAUTH_STATE_MAX_AGE_SECONDS = 10 * 60
+export const SET_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS = 5
+export const SET_PASSWORD_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+export const SET_PASSWORD_RATE_LIMIT_LOCKOUT_SECONDS = 15 * 60
+
+interface OAuthStateCookiePayload {
+  nonce: string
+  codeVerifier: string
+  timestamp: number
+  returnTo?: string
 }
 
 type OAuthErrorCode = 'not_configured' | 'invalid_state' | 'expired' | 'unverified_email' | 'failed'
@@ -295,8 +309,13 @@ export class AuthService {
     return { message: 'Correo electrónico verificado con éxito' }
   }
 
-  // --- Reenvío de Verificación (Silencioso si ya verificado §2.7) ---
-  async resendVerification(email: string, ip: string, env: AuthServiceEnv) {
+  // --- Reenvío de Verificación (Silencioso si ya verificado §2.7 + Turnstile anti-spam) ---
+  async resendVerification(
+    email: string,
+    ip: string,
+    env: AuthServiceEnv,
+    turnstileToken?: string
+  ) {
     const ipKey = `ip:resend:${ip}`
     const rateCheck = await this.repository.checkRateLimit(ipKey)
     if (!rateCheck.allowed) {
@@ -310,6 +329,12 @@ export class AuthService {
     }
 
     await this.repository.recordFailedAttempt(ipKey, 5, 900, 900)
+
+    await verifyTurnstileToken({
+      secretKey: env.TURNSTILE_SECRET_KEY,
+      token: turnstileToken,
+      remoteIp: ip,
+    })
 
     const user = await this.repository.findUserByEmail(email)
 
@@ -454,8 +479,26 @@ export class AuthService {
     }
   }
 
-  // --- Set Password (Asignación o Cambio de Contraseña) ---
+  // --- Set Password (Asignación o Cambio de Contraseña con rate limit por userId) ---
   async setPassword(userId: string, input: SetPasswordInput, currentSessionIdHash: string) {
+    const rateLimit = await consumeRateLimit(this.db, {
+      identifier: `auth:set_password:user:${userId}`,
+      maxAttempts: SET_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS,
+      windowSeconds: SET_PASSWORD_RATE_LIMIT_WINDOW_SECONDS,
+      lockoutSeconds: SET_PASSWORD_RATE_LIMIT_LOCKOUT_SECONDS,
+    })
+    if (!rateLimit.allowed) {
+      const err = new Error(
+        'Demasiados intentos de cambio de contraseña. Intenta de nuevo más tarde.'
+      ) as Error & {
+        status?: number
+        retryAfter?: number
+      }
+      err.status = 429
+      err.retryAfter = rateLimit.retryAfterSeconds
+      throw err
+    }
+
     const user = await this.repository.findUserById(userId)
     if (!user) {
       const err = new Error('Usuario no encontrado') as Error & { status?: number }
@@ -489,7 +532,7 @@ export class AuthService {
     return { message: 'Contraseña asignada exitosamente' }
   }
 
-  // --- Google OAuth 2.0 PKCE & State ---
+  // --- Google OAuth 2.0 PKCE & State (Cookie HttpOnly + state opaco en URL) ---
   async getGoogleAuthUrl(env: AuthServiceEnv, redirectUri: string, returnTo?: string) {
     if (
       !env.GOOGLE_CLIENT_ID ||
@@ -500,14 +543,18 @@ export class AuthService {
     }
 
     const { codeVerifier, codeChallenge } = await generatePkcePair()
-    const statePayload = {
+    const state = generateRandomToken(32)
+    const cookiePayload: OAuthStateCookiePayload = {
+      nonce: state,
       codeVerifier,
-      nonce: generateRandomToken(16),
       timestamp: Date.now(),
       returnTo: returnTo || undefined,
     }
 
-    const signedState = await signOAuthState(statePayload, env.AUTH_SECRET)
+    const cookieValue = await signOAuthState(
+      cookiePayload as unknown as Record<string, unknown>,
+      env.AUTH_SECRET
+    )
 
     const googleAuthUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth')
     googleAuthUrl.searchParams.set('client_id', env.GOOGLE_CLIENT_ID)
@@ -516,18 +563,21 @@ export class AuthService {
     googleAuthUrl.searchParams.set('scope', 'openid email profile')
     googleAuthUrl.searchParams.set('code_challenge', codeChallenge)
     googleAuthUrl.searchParams.set('code_challenge_method', 'S256')
-    googleAuthUrl.searchParams.set('state', signedState)
+    googleAuthUrl.searchParams.set('state', state)
     googleAuthUrl.searchParams.set('prompt', 'select_account')
 
     return {
       authUrl: googleAuthUrl.toString(),
-      state: signedState,
+      state,
+      cookieValue,
+      cookieMaxAge: OAUTH_STATE_MAX_AGE_SECONDS,
     }
   }
 
   async handleGoogleCallback(
     code: string,
     state: string,
+    oauthStateCookie: string | undefined,
     redirectUri: string,
     env: AuthServiceEnv
   ) {
@@ -542,19 +592,30 @@ export class AuthService {
       throw createOAuthError('Google OAuth credentials no configuradas', 500, 'not_configured')
     }
 
-    // 1. Validar firma del state y caducidad (10 minutos)
-    const stateData = await verifyOAuthState<{
-      codeVerifier: string
-      nonce: string
-      timestamp: number
-      returnTo?: string
-    }>(state, env.AUTH_SECRET)
-
-    if (!stateData) {
+    if (!oauthStateCookie) {
       throw createOAuthError('Estado de OAuth inválido o alterado', 400, 'invalid_state')
     }
 
-    if (Date.now() - stateData.timestamp > 10 * 60 * 1000) {
+    // 1. Validar firma HMAC de la cookie HttpOnly, comparar state vs nonce en tiempo constante y validar caducidad
+    const stateData = await verifyOAuthState<OAuthStateCookiePayload>(
+      oauthStateCookie,
+      env.AUTH_SECRET
+    )
+
+    if (
+      !stateData ||
+      typeof stateData.nonce !== 'string' ||
+      stateData.nonce.length === 0 ||
+      typeof stateData.codeVerifier !== 'string' ||
+      stateData.codeVerifier.length === 0 ||
+      typeof stateData.timestamp !== 'number' ||
+      !Number.isFinite(stateData.timestamp) ||
+      !timingSafeEqual(state, stateData.nonce)
+    ) {
+      throw createOAuthError('Estado de OAuth inválido o alterado', 400, 'invalid_state')
+    }
+
+    if (Date.now() - stateData.timestamp > OAUTH_STATE_MAX_AGE_SECONDS * 1000) {
       throw createOAuthError('La solicitud de Google OAuth ha caducado', 400, 'expired')
     }
 

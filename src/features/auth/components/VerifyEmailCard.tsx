@@ -6,7 +6,9 @@ import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { VerifyEmailInputSchema } from '../../../../shared'
 import { AuthApiError, authApi } from '../api/auth.api'
 import { AUTH_QUERY_KEY, useAuth } from '../hooks/useAuth'
+import { isTurnstileEnabled } from '../lib/turnstile'
 import { authStore } from '../store/auth.store'
+import { TurnstileField } from './TurnstileField'
 
 const AUTO_REDIRECT_DELAY_MS = 2000
 
@@ -27,6 +29,9 @@ export function VerifyEmailCard() {
   const [isResending, setIsResending] = useState(false)
   const [resendSuccess, setResendSuccess] = useState(false)
   const [resendError, setResendError] = useState<string | null>(null)
+  const turnstileEnabled = isTurnstileEnabled()
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [turnstileResetSeq, setTurnstileResetSeq] = useState(0)
 
   const alreadyVerified = Boolean(isAuthenticated && user?.emailVerified)
 
@@ -119,13 +124,25 @@ export function VerifyEmailCard() {
     const targetEmail = isAuthenticated && user ? user.email : resendEmail
     if (!targetEmail || isResending) return
 
+    if (turnstileEnabled && !turnstileToken) {
+      setResendError('Completa la verificación de seguridad e intenta de nuevo.')
+      return
+    }
+
     setIsResending(true)
     setResendError(null)
 
     try {
-      await authApi.resendVerification({ email: targetEmail })
+      await authApi.resendVerification({
+        email: targetEmail,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      })
       setResendSuccess(true)
     } catch (err: unknown) {
+      if (turnstileEnabled) {
+        setTurnstileToken(null)
+        setTurnstileResetSeq((seq) => seq + 1)
+      }
       if (err instanceof AuthApiError) {
         setResendError(err.message)
       } else {
@@ -273,6 +290,7 @@ export function VerifyEmailCard() {
                       ¿Deseas que te enviemos un nuevo enlace a{' '}
                       <span className="font-semibold text-[#1F0F1E]">{user.email}</span>?
                     </p>
+                    <TurnstileField onToken={setTurnstileToken} resetSeq={turnstileResetSeq} />
                     <button
                       type="button"
                       onClick={handleResend}
@@ -330,6 +348,7 @@ export function VerifyEmailCard() {
                         className="w-full bg-transparent border-0 p-0 text-[14.5px] text-[#18181B] placeholder-[#A1A1AA] focus:ring-0 focus:outline-none"
                       />
                     </div>
+                    <TurnstileField onToken={setTurnstileToken} resetSeq={turnstileResetSeq} />
                     <button
                       type="submit"
                       disabled={isResending || !resendEmail}
