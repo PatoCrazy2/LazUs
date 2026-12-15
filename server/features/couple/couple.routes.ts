@@ -15,6 +15,7 @@ import {
 } from '../auth/auth.middleware'
 import {
   CoupleConflictError,
+  CoupleForbiddenError,
   CoupleTagConflictError,
   CoupleTagLimitError,
 } from './couple.errors'
@@ -209,6 +210,9 @@ coupleRouter.post(
       const response = await service.pairCouple(user.id, input, user.displayName)
       return c.json(response, 200)
     } catch (error: any) {
+      if (error instanceof CoupleForbiddenError) {
+        return c.json({ error: error.message }, 403)
+      }
       if (error instanceof CoupleConflictError) {
         return c.json({ error: error.message }, 409)
       }

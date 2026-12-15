@@ -5,6 +5,13 @@ export class CoupleConflictError extends Error {
   }
 }
 
+export class CoupleForbiddenError extends Error {
+  constructor(message: string = 'Forbidden: Operation not allowed') {
+    super(message)
+    this.name = 'CoupleForbiddenError'
+  }
+}
+
 export class CoupleTagConflictError extends Error {
   constructor(message: string = 'Tag already claimed by another user') {
     super(message)
