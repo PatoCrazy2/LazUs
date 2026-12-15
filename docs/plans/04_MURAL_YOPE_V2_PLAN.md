@@ -20,8 +20,9 @@
 
 | Fase | Alcance principal | Modelo recomendado | Cuándo iniciar nueva conversación |
 | :--- | :--- | :--- | :--- |
-| **Fase 1** | Recorte HD (`cutout-canvas.ts`, `cutout.worker.ts`, `cutout-cache.service.ts`) + Dexie v7 (`src/db/index.ts`) | **Gemini 4 Neon (High)** | **Conversación nueva #1** (empezar limpio ahora, referenciando este plan). |
-| **Fase 2** | Motor anti-colisión (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes y persistencia de prefs (`MonthlyYopeWall.tsx`) | **Gemini 4 Neon (High)** | **Conversación nueva #2** tras validar y commitear Fase 1. |
+| **Fase 1** *(completada)* | Recorte HD (`cutout-canvas.ts`, `cutout.worker.ts`, `cutout-cache.service.ts`) + Dexie v7 (`src/db/index.ts`) | **Gemini 4 Neon (High)** | Ya completada y commiteada (`cc19ef3`, `69f7f3f`, `b13a81a`). |
+| **Fase 1.5 (Cierre Fase 1)** | Filtro de calidad/compacidad de máscara (`uncertainRatio`, `perimeterRatio`, `qualityScore`), ajuste de presupuesto (`cutout-budget.ts` 8s / 8 fotos) + Dexie v8 | **Gemini 4 Neon (Medium)** *(o High si se afina calibración con fotos reales)* | **Aquí mismo o conversación nueva corta** antes de abrir Fase 2. |
+| **Fase 2** | Motor anti-colisión + ranking por `qualityScore` (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes reales, swap de equilibrio y persistencia de prefs (`MonthlyYopeWall.tsx`) | **Gemini 4 Neon (High)** | **Conversación nueva #2** tras validar y commitear Fase 1.5. |
 | **Fase 3** | Mural continuo por bloques (`mural-blocks.ts`), Baking WebP (`mural-block-baker.ts`) y Virtualización $O(1)$ en `MonthlyYopeWall.tsx` | **Gemini 4 Neon (High)** | **Conversación nueva #3** (obligatorio contexto fresco por complejidad de RAM/scroll/lifecycle). |
 | **Fase 4** | Exportación 9:16 por bloque (`collage-renderer.ts`) + Unificación a Álbum Único (`MomentsGallery.tsx`, retiro limpio de UI semanal redundante) + QA integral | **Gemini 4 Neon (Medium)** *(subir a High solo si hay bug de paridad Canvas)* | **Conversación nueva #4** tras cerrar y commitear Fase 3. |
 
@@ -65,9 +66,45 @@
    - Registrar tablas nuevas `mural_wall_prefs` (`key`, `monthKey`, `updatedAt`) y `mural_baked_blocks` (`key`, `monthKey`, `updatedAt`) y agregarlas a `clearLocalSessionData()`.
 
 #### Criterios de aceptación (Fase 1)
-- [ ] Máscaras con manchas aisladas en esquinas se limpian antes de calcular bounding box y `touchesEdges`.
-- [ ] Fotos que tocan los 4 bordes o superan 82% de cobertura degradan a `backdrop` limpio.
-- [ ] `fullBlob` y siluetas finales se almacenan hasta `1080 px` mientras ONNX sigue corriendo a `600 px`.
+- [x] Máscaras con manchas aisladas en esquinas se limpian antes de calcular bounding box y `touchesEdges`.
+- [x] Fotos que tocan los 4 bordes o superan 82% de cobertura degradan a `backdrop` limpio.
+- [x] `fullBlob` y siluetas finales se almacenan hasta `1080 px` mientras ONNX sigue corriendo a `600 px`.
+- [x] `pnpm exec vitest run tests/unit/media.cutout.test.ts`, `pnpm run lint` y `pnpm run build` en verde.
+
+---
+
+### Fase 1.5 (Cierre Fino de Fase 1): Filtro de Calidad de Máscara y Presupuesto por Bloque
+
+**Objetivo:** Evitar falsos positivos en escenas complejas/interiores (ej. objetos con moños translúcidos, flores o fondos recargados que generan máscaras indecisas/dentadas) y evitar que el presupuesto adaptativo aborte prematuramente el recorte de sujetos limpios dentro de un bloque de 8–10 fotos.
+
+#### Archivos a modificar
+- `src/features/media/cutout/cutout-canvas.ts`
+- `src/features/media/cutout/subject-cutout.types.ts`
+- `src/features/media/cutout/cutout.worker.ts`
+- `src/features/media/cutout/web-subject-cutout.provider.ts`
+- `src/features/media/cutout/cutout-cache.service.ts`
+- `src/features/media/cutout/cutout-budget.ts`
+- `src/db/index.ts`
+- `tests/unit/media.cutout.test.ts`
+
+#### Tareas específicas
+1. **Métricas geométricas de calidad de máscara en `processCutoutMaskPixels` (`cutout-canvas.ts`):**
+   - Calcular **`uncertainRatio`**: proporción de píxeles semitransparentes indecisos (`rawAlpha ∈ [35, 215]`) sobre el total de píxeles activos (`rawAlpha >= 35`) de los componentes conservados. Rechazar a `backdrop` si supera `MAX_MASK_UNCERTAIN_RATIO = 0.42`.
+   - Calcular **`perimeterComplexity`** (compacidad isoperimétrica): contar píxeles de frontera interior (opacos `>= 128` con al menos un 4-vecino `< 128`) y evaluar `boundaryPixels / (4 * Math.sqrt(opaqueCount))`. Rechazar a `backdrop` si supera `MAX_PERIMETER_COMPLEXITY = 3.8` (delata recortes con agujeros, encaje o bordes muy dentados).
+   - Calcular **`qualityScore` (`0..1`)** combinando baja indecisión, buena compacidad, cobertura equilibrada (`0.12–0.65`) y penalización por número de bordes tocados (`0` bordes = máxima prioridad frontal).
+   - Propagar `qualityScore` en `CutoutMaskProcessingResult`, `CutoutMaskEvaluation`, `CutoutExtractionResult`, `SubjectCutoutResult` y persistirlo en `LocalSubjectCutout`.
+2. **Ajuste de presupuesto adaptativo (`cutout-budget.ts`):**
+   - Subir `SLOW_DEVICE_INFERENCE_MS` de `4_500` a `8_000` ms y `SLOW_DEVICE_MAX_AUTO_SILHOUETTES` de `4` a `8` para cubrir un bloque completo de 8–10 fotos sin dejar sujetos claros sin procesar cuando el Worker corre a `600 px` en segundo plano.
+3. **Invalidación limpia en Dexie (`src/db/index.ts`):**
+   - Agregar `qualityScore?: number` a `LocalSubjectCutout` y subir a `db.version(8)` limpiando `subject_cutouts` para regenerar la caché con el filtro de calidad y poblar `qualityScore` listo para Fase 2.
+4. **Pruebas unitarias (`tests/unit/media.cutout.test.ts`):**
+   - Verificar rechazo a `backdrop` ante máscaras indecisas (`uncertainRatio > 0.42`) o muy dentadas/agujereadas (`perimeterComplexity > 3.8`).
+   - Verificar `qualityScore` alto (`> 0.75`) para siluetas limpias sin bordes tocados frente a siluetas cortadas.
+   - Actualizar tests de `createCutoutSessionBudget` a los nuevos umbrales (`8_000 ms` / `8` siluetas).
+
+#### Criterios de aceptación (Fase 1.5)
+- [ ] Escenas interiores/paisajes con recortes indecisos o dentados degradan automáticamente a `backdrop`.
+- [ ] Sujetos limpios y compactos (personas/mascotas) siempre se intentan recortar dentro de un bloque de 8 fotos y guardan su `qualityScore` en Dexie v8.
 - [ ] `pnpm exec vitest run tests/unit/media.cutout.test.ts`, `pnpm run lint` y `pnpm run build` en verde.
 
 ---
@@ -87,14 +124,15 @@
 1. **Escala adaptativa y partición por celdas en `yope-layout.ts`:**
    - Definir `MAX_PHOTOS_PER_MURAL_BLOCK = 10` (óptimo visual: 3–4 `backdrop` + 4–6 `foreground` por bloque).
    - A partir de `N >= 6`, reducir progresivamente `widthPct` / `maxHeightPct` proporcionalmente a `1 / √N` y usar piezas de `backdrop` más compactas (30%–52% de ancho en mosaico denso estilo Yope).
-   - Incorporar `aspectRatio` real (`width / height`) del cutout en `YopePhotoMetaInput` para ajustar la caja del slot al sujeto real.
+   - Incorporar `aspectRatio` real (`width / height`) y `qualityScore` del cutout en `YopePhotoMetaInput` para ajustar la caja del slot al sujeto real y priorizar en `foreground` las siluetas más limpias (0 bordes tocados + mayor `qualityScore`), sacrificando al `backdrop` primero paisajes y luego siluetas cortadas en bordes o de menor calidad.
 2. **Relajación anti-colisión (Collision Avoidance):**
    - Tras emparejar siluetas con sus anclajes de borde (`touchesEdges`), ejecutar 8–12 iteraciones ligeras de repulsión entre siluetas `foreground` respetando los límites del lienzo y anclajes de borde.
    - Proteger con peso doble el **tercio superior** de cada silueta (zona habitual de rostros) para que ninguna pieza tape la cara de otra, acotando el solapamiento entre siluetas a un máximo objetivo de `~15–20%`.
 3. **Encuadre inteligente en `backdrop`:**
    - Aplicar sesgo vertical superior (`object-[50%_22%]` en DOM y parámetro `focalY = 0.24` en `drawCoverImage` de `collage-stickers.ts`) cuando una foto vertical se dibuja en un slot más ancho que alto.
-4. **Hitbox real y control de profundidad/escala:**
+4. **Hitbox real, swap de equilibrio y control de profundidad/escala:**
    - Ajustar el contenedor `<button>` de cada silueta a las dimensiones proporcionales del cutout (usando `aspect-ratio` o dimensiones reales) para eliminar áreas muertas transparentes que bloquean clics a fotos de atrás.
+   - Implementar **swap inteligente de equilibrio** en `handleTogglePhotoMode`: al bajar una silueta frontal a `full` (`backdrop`), promover automáticamente al frente la mejor silueta guardada en `backdrop`; y al subir una foto del fondo a `silhouette`, bajar al fondo la silueta frontal más cortada/de menor `qualityScore` si se necesita cubrir el tapiz base sin huecos.
    - Guardar orden de elevación manual (`zOrderOverrides` opcional en `MonthlyWallLayoutPrefs`) para que al arrastrar una silueta no salte bruscamente hacia atrás al subirla un poco.
    - Agregar control discreto de escala (ej. ciclo S / M / L o botón al mantener seleccionada la silueta).
 5. **Persistencia de preferencias en Dexie (`mural-prefs.store.ts`):**
