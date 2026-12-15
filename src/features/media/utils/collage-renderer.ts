@@ -22,6 +22,7 @@ import {
   drawDieCutPillSticker,
   drawDieCutSilhouette,
   drawGlossyPolaroid,
+  drawObsidianSilkBackdrop,
   drawSparkleSticker,
   drawWrappedText,
   getCollagePalette,
@@ -490,39 +491,6 @@ export async function renderWeeklyCollageCanvas(
     throw new Error('No se pudo exportar la imagen PNG del collage semanal')
   }
   return blob
-}
-
-/**
- * Dibuja el fondo Seda Obsidiana (negro profundo con resplandor tenue del tema activo)
- * para el póster 9:16 del Modo LazUs.
- */
-function drawObsidianSilkBackdrop(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  palette: CollagePalette
-): void {
-  ctx.fillStyle = '#07080D'
-  ctx.fillRect(0, 0, width, height)
-
-  const glowTop = ctx.createRadialGradient(width * 0.18, height * 0.12, 0, width * 0.18, height * 0.12, width * 0.85)
-  glowTop.addColorStop(0, `${palette.silk.brandMagenta}2A`)
-  glowTop.addColorStop(1, 'rgba(7, 8, 13, 0)')
-  ctx.fillStyle = glowTop
-  ctx.fillRect(0, 0, width, height)
-
-  const glowBottom = ctx.createRadialGradient(width * 0.86, height * 0.84, 0, width * 0.86, height * 0.84, width * 0.8)
-  glowBottom.addColorStop(0, `${palette.silk.brandPink}22`)
-  glowBottom.addColorStop(1, 'rgba(7, 8, 13, 0)')
-  ctx.fillStyle = glowBottom
-  ctx.fillRect(0, 0, width, height)
-
-  const silkFold = ctx.createLinearGradient(0, 0, width, height)
-  silkFold.addColorStop(0, 'rgba(255, 255, 255, 0.04)')
-  silkFold.addColorStop(0.45, 'rgba(255, 255, 255, 0)')
-  silkFold.addColorStop(1, 'rgba(255, 255, 255, 0.025)')
-  ctx.fillStyle = silkFold
-  ctx.fillRect(0, 0, width, height)
 }
 
 /**
