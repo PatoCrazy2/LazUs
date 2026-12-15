@@ -1,13 +1,12 @@
+import { extractFirstName as extractSharedFirstName } from '../../../lib/displayName'
+
 export type OnboardingStep = 'welcome' | 'step_bracelet' | 'step_partner'
 
 /**
  * Extracts a clean, friendly first name for the welcome liquid-chrome hero.
  */
 export function extractFirstName(displayName?: string | null): string {
-  const trimmed = displayName?.trim()
-  if (!trimmed) return 'Amor'
-  const first = trimmed.split(/\s+/)[0]
-  return first || 'Amor'
+  return extractSharedFirstName(displayName, 'Amor')
 }
 
 /**

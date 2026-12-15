@@ -35,6 +35,7 @@ import { useCoupleRealtime } from './features/realtime/hooks/useCoupleRealtime'
 import type { AffectionPulse } from './features/realtime/realtime.context'
 import { RealtimeProvider } from './features/realtime/RealtimeProvider'
 import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
+import { extractFirstName } from './lib/displayName'
 import { MomentsPage } from './pages/MomentsPage'
 import { TodayPage } from './pages/TodayPage'
 import { UsPage } from './pages/UsPage'
@@ -355,15 +356,19 @@ function PairedAppShellContent({
     ]
   )
 
+  const partnerFirstName = partner?.display_name
+    ? extractFirstName(partner.display_name, '') || undefined
+    : undefined
+
   return (
     <AppShellContext.Provider value={shellContextValue}>
       <div className="relative z-10 min-h-[100dvh] w-full pt-safe flex flex-col overflow-x-hidden bg-transparent text-[var(--brand-text)]">
         <LiquidSilkBackground />
         <AffectionHeartOverlay
           pulse={effectiveAffectionPulse}
-          partnerName={partner?.display_name}
+          partnerName={partnerFirstName}
         />
-        <FloatingHeartBurst burstId={sentBurstId} partnerName={partner?.display_name} />
+        <FloatingHeartBurst burstId={sentBurstId} partnerName={partnerFirstName} />
 
         {/* Top Banner if email is not yet verified */}
         <UnverifiedEmailBanner />
@@ -401,7 +406,7 @@ function PairedAppShellContent({
         <PushSettingsModal
           isOpen={isPushModalOpen}
           onClose={() => setIsPushModalOpen(false)}
-          partnerName={partner?.display_name}
+          partnerName={partnerFirstName}
         />
       </div>
     </AppShellContext.Provider>

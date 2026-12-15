@@ -1,6 +1,7 @@
 import { BookHeart } from 'lucide-react'
 import { ACTIVITY_CATEGORY_META } from '../../../../shared'
 import { GlassPanel } from '../../../components/ui'
+import { extractFirstName } from '../../../lib/displayName'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useActivityHistory } from '../hooks/useActivityHistory'
 import { CategoryBadge } from './CategoryBadge'
@@ -9,7 +10,7 @@ import { RevealedSubmissionsPair } from './RevealedSubmissionsPair'
 export function ActivityHistoryList() {
   const { partner } = useCouple()
   const { items, isLoading } = useActivityHistory()
-  const partnerName = partner?.display_name || 'Tu pareja'
+  const partnerName = extractFirstName(partner?.display_name, 'Tu pareja')
 
   return (
     <section className="w-full space-y-3 text-left">

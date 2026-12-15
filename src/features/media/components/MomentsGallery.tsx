@@ -8,6 +8,7 @@ import type {
   WeeklyCollageItem,
 } from '../../../../shared'
 import { CrystalPillButton, GlassPanel } from '../../../components/ui'
+import { extractFirstName } from '../../../lib/displayName'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useMonthlyCollages } from '../hooks/useMonthlyCollages'
@@ -491,8 +492,10 @@ export function MomentsGallery({
 
     try {
       const blob = await renderWeeklyCollageCanvas(collage, {
-        myName: user?.displayName,
-        partnerName: partner?.display_name,
+        myName: user?.displayName ? extractFirstName(user.displayName, '') || undefined : undefined,
+        partnerName: partner?.display_name
+          ? extractFirstName(partner.display_name, '') || undefined
+          : undefined,
       })
       const outcome = await shareOrDownloadCollageImage({
         blob,
@@ -523,8 +526,10 @@ export function MomentsGallery({
     try {
       const label = formatMonthLabel(collage.month_key)
       const blob = await renderMonthlyCollageCanvas(collage, {
-        myName: user?.displayName,
-        partnerName: partner?.display_name,
+        myName: user?.displayName ? extractFirstName(user.displayName, '') || undefined : undefined,
+        partnerName: partner?.display_name
+          ? extractFirstName(partner.display_name, '') || undefined
+          : undefined,
         layoutPrefs,
       })
       const outcome = await shareOrDownloadCollageImage({
