@@ -310,8 +310,8 @@ export class MediaService {
     const coupleCtx = await this.requireCoupleContext(userId)
     this.assertKeyBelongsToCouple(mediaKey, coupleCtx.coupleId)
 
-    // Invariante Zero-Leak: verificar en PostgreSQL si el archivo pertenece a una submission
-    const ownership = await this.repo.findSubmissionByMediaKey(mediaKey)
+    // Invariante Zero-Leak: verificar en PostgreSQL si el archivo pertenece a una submission de la pareja
+    const ownership = await this.repo.findSubmissionByMediaKey(mediaKey, coupleCtx.coupleId)
     if (ownership) {
       if (ownership.coupleId !== coupleCtx.coupleId) {
         throw new MediaForbiddenError('No tienes permiso para acceder a este archivo')
@@ -361,7 +361,7 @@ export class MediaService {
 
     // 2. Verificación Zero-Leak y propiedad en PostgreSQL (en lote)
     const [submissionsByKey, muralByKey] = await Promise.all([
-      this.repo.findSubmissionsByMediaKeys(uniqueKeys),
+      this.repo.findSubmissionsByMediaKeys(uniqueKeys, coupleCtx.coupleId),
       this.repo.findMuralPhotosByMediaKeys(uniqueKeys),
     ])
 
@@ -596,7 +596,10 @@ export class MediaService {
     this.assertKeyBelongsToCouple(input.media_key, coupleCtx.coupleId, 'photo')
 
     // Garantía Zero-Leak: impedir registrar como foto espontánea un archivo ya vinculado a una submission
-    const submissionOwnership = await this.repo.findSubmissionByMediaKey(input.media_key)
+    const submissionOwnership = await this.repo.findSubmissionByMediaKey(
+      input.media_key,
+      coupleCtx.coupleId
+    )
     if (submissionOwnership) {
       throw new MediaForbiddenError(
         'Esta imagen pertenece a una actividad diaria y no puede registrarse en el mural'

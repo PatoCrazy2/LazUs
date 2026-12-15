@@ -71,7 +71,14 @@ export class MediaRepository {
     return row ?? null
   }
 
-  async findSubmissionByMediaKey(mediaKey: string): Promise<SubmissionMediaOwnership | null> {
+  async findSubmissionByMediaKey(
+    mediaKey: string,
+    coupleId?: string
+  ): Promise<SubmissionMediaOwnership | null> {
+    const condition = coupleId
+      ? and(eq(submissions.mediaKey, mediaKey), eq(dailyActivities.coupleId, coupleId))
+      : eq(submissions.mediaKey, mediaKey)
+
     const [row] = await this.db
       .select({
         submissionId: submissions.id,
@@ -82,17 +89,22 @@ export class MediaRepository {
       })
       .from(submissions)
       .innerJoin(dailyActivities, eq(submissions.activityId, dailyActivities.id))
-      .where(eq(submissions.mediaKey, mediaKey))
+      .where(condition)
       .limit(1)
 
     return row ?? null
   }
 
   async findSubmissionsByMediaKeys(
-    mediaKeys: string[]
+    mediaKeys: string[],
+    coupleId?: string
   ): Promise<Map<string, SubmissionMediaOwnership>> {
     const map = new Map<string, SubmissionMediaOwnership>()
     if (mediaKeys.length === 0) return map
+
+    const condition = coupleId
+      ? and(inArray(submissions.mediaKey, mediaKeys), eq(dailyActivities.coupleId, coupleId))
+      : inArray(submissions.mediaKey, mediaKeys)
 
     const rows = await this.db
       .select({
@@ -105,7 +117,7 @@ export class MediaRepository {
       })
       .from(submissions)
       .innerJoin(dailyActivities, eq(submissions.activityId, dailyActivities.id))
-      .where(inArray(submissions.mediaKey, mediaKeys))
+      .where(condition)
 
     for (const row of rows) {
       if (!row.mediaKey) continue

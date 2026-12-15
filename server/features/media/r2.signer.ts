@@ -475,7 +475,22 @@ export class LocalDevMediaSigner implements MediaStorageSigner {
 }
 
 export function resolveLocalDevMediaSecret(env?: MediaSignerEnv): string {
-  return env?.AUTH_SECRET || process.env.AUTH_SECRET || 'lazus-local-dev-media-secret'
+  const explicitSecret = env?.AUTH_SECRET || process.env.AUTH_SECRET
+  if (explicitSecret) {
+    return explicitSecret
+  }
+
+  const environment = (
+    env?.ENVIRONMENT ||
+    process.env.ENVIRONMENT ||
+    process.env.NODE_ENV ||
+    ''
+  ).toLowerCase()
+  if (environment === 'development' || environment === 'test') {
+    return 'lazus-local-dev-media-secret'
+  }
+
+  throw new Error('AUTH_SECRET es obligatorio fuera de entornos de desarrollo o test.')
 }
 
 export interface CreateMediaSignerOptions {
@@ -533,7 +548,12 @@ export function createMediaSigner(
     })
   }
 
-  const environment = (env?.ENVIRONMENT || process.env.ENVIRONMENT || process.env.NODE_ENV || 'development').toLowerCase()
+  const environment = (
+    env?.ENVIRONMENT ||
+    process.env.ENVIRONMENT ||
+    process.env.NODE_ENV ||
+    ''
+  ).toLowerCase()
   const isDevOrTest = environment === 'development' || environment === 'test'
 
   if (!isDevOrTest) {
