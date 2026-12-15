@@ -10,7 +10,12 @@ import type {
   UpdateAnniversaryResponse,
 } from '../../../shared'
 import { CoupleRepository } from './couple.repository'
-import { CoupleConflictError, IdempotencyConflictError } from './couple.errors'
+import {
+  CoupleConflictError,
+  CoupleTagConflictError,
+  CoupleTagLimitError,
+  IdempotencyConflictError,
+} from './couple.errors'
 import type { CouplePushNotifier } from '../notifications/notifications.service'
 import {
   getUserWaitingRoomKey,
@@ -20,6 +25,7 @@ import {
 const INVITE_CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ' // Crockford Base32 (5 bits/char)
 const INVITE_CODE_LENGTH = 8 // 40 bits de entropía (~1.1 billones de combinaciones)
 const DIGITAL_INVITE_CODE_REGEX = /^LZ-[A-Z0-9]{4,12}$/i
+export const MAX_NFC_TAGS_PER_USER = 5
 
 export class CoupleService {
   private repo: CoupleRepository
@@ -80,11 +86,7 @@ export class CoupleService {
           identifier,
           type: 'digital_invite',
           state: 'already_paired',
-          owner: {
-            id: invite.inviterUserId,
-            display_name: invite.inviterDisplayName || '',
-            avatar_url: invite.inviterAvatarUrl || null,
-          },
+          owner: null,
         }
       }
 
@@ -92,11 +94,13 @@ export class CoupleService {
         identifier,
         type: 'digital_invite',
         state: 'ready_to_pair',
-        owner: {
-          id: invite.inviterUserId,
-          display_name: invite.inviterDisplayName || '',
-          avatar_url: invite.inviterAvatarUrl || null,
-        },
+        owner: currentUserId
+          ? {
+              id: invite.inviterUserId,
+              display_name: invite.inviterDisplayName || '',
+              avatar_url: invite.inviterAvatarUrl || null,
+            }
+          : null,
       }
     }
 
@@ -130,41 +134,41 @@ export class CoupleService {
         identifier,
         type: 'nfc_tag',
         state: 'already_paired',
-        owner: {
-          id: tag.ownerUserId,
-          display_name: tag.ownerDisplayName || '',
-          avatar_url: tag.ownerAvatarUrl || null,
-        },
+        owner: null,
       }
     }
-    
-    // Tag has an owner but no couple ID -> ready to pair
+
+    // Tag has an owner but no couple ID -> ready to pair (omitir PII a peticiones no autenticadas)
     return {
       identifier,
       type: 'nfc_tag',
       state: 'ready_to_pair',
-      owner: {
-        id: tag.ownerUserId,
-        display_name: tag.ownerDisplayName || '',
-        avatar_url: tag.ownerAvatarUrl || null,
-      },
+      owner: currentUserId
+        ? {
+            id: tag.ownerUserId,
+            display_name: tag.ownerDisplayName || '',
+            avatar_url: tag.ownerAvatarUrl || null,
+          }
+        : null,
     }
   }
 
   async claimTag(userId: string, input: ClaimTagInput): Promise<void> {
-    const tag = await this.repo.findTagByIdentifier(input.tag_identifier)
-    
-    // Already claimed by this user?
-    if (tag && tag.ownerUserId === userId) {
-      return // Idempotent success
+    const outcome = await this.repo.claimTagForUser(
+      input.tag_identifier,
+      userId,
+      MAX_NFC_TAGS_PER_USER
+    )
+
+    if (outcome === 'owned_by_other') {
+      throw new CoupleTagConflictError('Tag already claimed by another user')
     }
 
-    // Already claimed by someone else?
-    if (tag && tag.ownerUserId) {
-      throw new Error('Tag already claimed by another user') // Or maybe 403 Forbidden
+    if (outcome === 'limit_reached') {
+      throw new CoupleTagLimitError(
+        `Has alcanzado el límite máximo de ${MAX_NFC_TAGS_PER_USER} pulseras vinculadas a tu cuenta`
+      )
     }
-
-    await this.repo.claimTagForUser(input.tag_identifier, userId)
   }
 
   async pairCouple(

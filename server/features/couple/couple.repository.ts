@@ -34,17 +34,69 @@ export class CoupleRepository {
     return result[0] || null
   }
 
-  async claimTagForUser(tagIdentifier: string, userId: string) {
-    await this.db
-      .insert(nfcTags)
-      .values({
-        tagIdentifier,
-        ownerUserId: userId,
-      })
-      .onConflictDoUpdate({
-        target: nfcTags.tagIdentifier,
-        set: { ownerUserId: userId },
-      })
+  async claimTagForUser(
+    tagIdentifier: string,
+    userId: string,
+    maxTagsPerUser: number
+  ): Promise<'claimed' | 'already_owned' | 'owned_by_other' | 'limit_reached'> {
+    return await this.db.transaction(async (tx) => {
+      // Bloquear fila del usuario para evitar carreras contra el límite de tags por usuario
+      await tx.execute(sql`SELECT id FROM ${users} WHERE id = ${userId} FOR UPDATE`)
+
+      const [existing] = await tx
+        .select({ ownerUserId: nfcTags.ownerUserId })
+        .from(nfcTags)
+        .where(eq(nfcTags.tagIdentifier, tagIdentifier))
+        .limit(1)
+
+      if (existing?.ownerUserId === userId) {
+        return 'already_owned'
+      }
+      if (existing && existing.ownerUserId !== null) {
+        return 'owned_by_other'
+      }
+
+      const [countRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(nfcTags)
+        .where(eq(nfcTags.ownerUserId, userId))
+
+      if (Number(countRow?.count ?? 0) >= maxTagsPerUser) {
+        return 'limit_reached'
+      }
+
+      const [claimed] = await tx
+        .insert(nfcTags)
+        .values({
+          tagIdentifier,
+          ownerUserId: userId,
+        })
+        .onConflictDoUpdate({
+          target: nfcTags.tagIdentifier,
+          set: { ownerUserId: userId },
+          setWhere: sql`${nfcTags.ownerUserId} IS NULL`,
+        })
+        .returning({
+          ownerUserId: nfcTags.ownerUserId,
+        })
+
+      if (claimed && claimed.ownerUserId === userId) {
+        return 'claimed'
+      }
+
+      // En caso de conflicto concurrente donde owner_user_id ya no era NULL, comprobar titularidad final
+      const [afterConflict] = await tx
+        .select({ ownerUserId: nfcTags.ownerUserId })
+        .from(nfcTags)
+        .where(eq(nfcTags.tagIdentifier, tagIdentifier))
+        .limit(1)
+
+      if (afterConflict?.ownerUserId === userId) {
+        return 'already_owned'
+      }
+
+      return 'owned_by_other'
+    })
   }
 
   async findUserMembership(userId: string) {

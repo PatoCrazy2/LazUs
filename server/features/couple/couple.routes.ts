@@ -13,7 +13,11 @@ import {
   type AuthContextVariables,
   type OptionalAuthContextVariables,
 } from '../auth/auth.middleware'
-import { CoupleConflictError } from './couple.errors'
+import {
+  CoupleConflictError,
+  CoupleTagConflictError,
+  CoupleTagLimitError,
+} from './couple.errors'
 import { CoupleService } from './couple.service'
 import {
   createNotificationsService,
@@ -79,7 +83,11 @@ coupleRouter.get('/resolve/:identifier', optionalAuthMiddleware, async (c) => {
   return c.json(result, 200)
 })
 
-// 2. POST /api/couple/claim-tag (Auth obligatorio)
+export const COUPLE_CLAIM_TAG_USER_RATE_LIMIT_MAX_ATTEMPTS = 15
+export const COUPLE_CLAIM_TAG_IP_RATE_LIMIT_MAX_ATTEMPTS = 30
+export const COUPLE_CLAIM_TAG_RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+
+// 2. POST /api/couple/claim-tag (Auth obligatorio + rate limit + upsert atómico + tope por usuario)
 coupleRouter.post(
   '/claim-tag',
   authMiddleware,
@@ -88,6 +96,35 @@ coupleRouter.post(
     const user = c.get('user')
     if (!user) {
       return c.json({ error: 'No autenticado' }, 401)
+    }
+
+    const db: DbClient = c.get('db') || getDb(c.env?.DATABASE_URL || process.env.DATABASE_URL)
+    const clientIp = getClientIp(c)
+    const [userLimit, ipLimit] = await Promise.all([
+      consumeRateLimit(db, {
+        identifier: `couple:claim-tag:user:${user.id}`,
+        maxAttempts: COUPLE_CLAIM_TAG_USER_RATE_LIMIT_MAX_ATTEMPTS,
+        windowSeconds: COUPLE_CLAIM_TAG_RATE_LIMIT_WINDOW_SECONDS,
+        lockoutSeconds: COUPLE_CLAIM_TAG_RATE_LIMIT_WINDOW_SECONDS,
+      }),
+      consumeRateLimit(db, {
+        identifier: `couple:claim-tag:ip:${clientIp}`,
+        maxAttempts: COUPLE_CLAIM_TAG_IP_RATE_LIMIT_MAX_ATTEMPTS,
+        windowSeconds: COUPLE_CLAIM_TAG_RATE_LIMIT_WINDOW_SECONDS,
+        lockoutSeconds: COUPLE_CLAIM_TAG_RATE_LIMIT_WINDOW_SECONDS,
+      }),
+    ])
+    if (!userLimit.allowed || !ipLimit.allowed) {
+      const retryAfter = Math.max(
+        userLimit.retryAfterSeconds ?? 0,
+        ipLimit.retryAfterSeconds ?? 0,
+        1
+      )
+      return c.json(
+        { error: 'Demasiados intentos de registro de pulsera. Intenta de nuevo en unos minutos.' },
+        429,
+        { 'Retry-After': String(retryAfter) }
+      )
     }
 
     const input = c.req.valid('json')
@@ -103,6 +140,12 @@ coupleRouter.post(
         200
       )
     } catch (error: any) {
+      if (error instanceof CoupleTagConflictError) {
+        return c.json({ error: error.message }, 409)
+      }
+      if (error instanceof CoupleTagLimitError) {
+        return c.json({ error: error.message }, 400)
+      }
       return c.json(
         {
           error: error.message || 'Error al asignar la pulsera',
