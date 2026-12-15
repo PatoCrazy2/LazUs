@@ -23,7 +23,7 @@
 | **Fase 1** *(completada)* | Recorte HD (`cutout-canvas.ts`, `cutout.worker.ts`, `cutout-cache.service.ts`) + Dexie v7 (`src/db/index.ts`) | **Gemini 4 Neon (High)** | Ya completada y commiteada (`cc19ef3`, `69f7f3f`, `b13a81a`). |
 | **Fase 1.5 (Cierre Fase 1)** *(completada)* | Filtro de calidad/compacidad de máscara (`uncertainRatio`, `perimeterComplexity`, `qualityScore`), ajuste de presupuesto (`cutout-budget.ts` 8s / 8 fotos) + Dexie v8 | **Gemini 4 Neon (Medium)** | Ya completada y commiteada (`d6ba6cc`, `b3056a2`, `9cc37ac`). |
 | **Fase 2** *(completada)* | Motor anti-colisión + ranking por `qualityScore` (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes reales, swap de equilibrio y persistencia de prefs (`MonthlyYopeWall.tsx`, `mural-prefs.store.ts`) | **Gemini 4 Neon (High)** | Ya completada en esta conversación. |
-| **Fase 2.5 (Afinación)** | Distinción `transient_error` vs `no_subject` (no envenenar Dexie), recalibración de filtros (`touchesAllFourEdges` + esquinas, `uncertainRatio`, `perimeterComplexity`), flood-fill por fondo uniforme (CD/stickers 2D), retícula `backdrop` sin rectángulos centrales flotantes, margen superior anti-corte de cabezas + Dexie v9 | **Gemini 4 Neon (Medium)** *(subir a High solo si el flood-fill/alpha requiere ajuste complejo)* | **Opcional en conversación actual** tras commitear Fase 2, o **Conversación nueva #2.5** antes de Fase 3. |
+| **Fase 2.5 (Afinación)** *(completada)* | Distinción `transient_error` vs `no_subject` (no envenenar Dexie), recalibración de filtros (`touchesAllFourEdges` + esquinas, `uncertainRatio`, `perimeterComplexity`), flood-fill por fondo uniforme (CD/stickers 2D), retícula `backdrop` sin rectángulos centrales flotantes, margen superior anti-corte de cabezas + Dexie v9 | **Gemini 4 Neon (Medium)** *(subir a High solo si el flood-fill/alpha requiere ajuste complejo)* | Ya completada y commiteada antes de Fase 3. |
 | **Fase 3** | Mural continuo por bloques (`mural-blocks.ts`), Baking WebP (`mural-block-baker.ts`) y Virtualización $O(1)$ en `MonthlyYopeWall.tsx` | **Gemini 4 Neon (High)** | **Conversación nueva #3** (obligatorio contexto fresco por complejidad de RAM/scroll/lifecycle). |
 | **Fase 4** | Exportación 9:16 por bloque (`collage-renderer.ts`) + Unificación a Álbum Único (`MomentsGallery.tsx`, retiro limpio de UI semanal redundante) + QA integral | **Gemini 4 Neon (Medium)** *(subir a High solo si hay bug de paridad Canvas)* | **Conversación nueva #4** tras cerrar y commitear Fase 3. |
 
@@ -179,10 +179,10 @@
    - Subir a `db.version(9)` limpiando exclusivamente `subject_cutouts` (preservando `mural_wall_prefs` y `mural_baked_blocks`) para regenerar los recortes existentes automáticamente.
 
 #### Criterios de aceptación (Fase 2.5)
-- [ ] Un timeout o error transitorio del Worker no persiste `organic_fallback` en Dexie y deja la foto reintentable (`deferred: true`).
-- [ ] Gráficos 2D sobre fondo uniforme (ej. CD sobre blanco) y objetos luminosos sobre negro (ej. estrella) se recortan como `silhouette`.
-- [ ] Con 6–10 fotos en `backdrop`, ninguna pieza queda flotando como rectángulo suelto en el centro y las siluetas libres no cortan cabezas en el borde superior.
-- [ ] `pnpm exec vitest run tests/unit/media.cutout.test.ts tests/frontend/media.collage.test.tsx`, `pnpm run lint` y `pnpm run build` en verde.
+- [x] Un timeout o error transitorio del Worker no persiste `organic_fallback` en Dexie y deja la foto reintentable (`deferred: true`).
+- [x] Gráficos 2D sobre fondo uniforme (ej. CD sobre blanco) y objetos luminosos sobre negro (ej. estrella) se recortan como `silhouette`.
+- [x] Con 6–10 fotos en `backdrop`, ninguna pieza queda flotando como rectángulo suelto en el centro y las siluetas libres no cortan cabezas en el borde superior.
+- [x] `pnpm exec vitest run tests/unit/media.cutout.test.ts tests/frontend/media.collage.test.tsx`, `pnpm run lint` y `pnpm run build` en verde.
 
 ---
 
