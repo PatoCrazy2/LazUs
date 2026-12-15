@@ -179,13 +179,15 @@ describe('UsPage & Modales Liquid Crystal - UI', () => {
         isOpen={true}
         onClose={() => undefined}
         currentAnniversaryDate="2025-02-14"
-        partnerName="Sofía"
+        partnerName="Sofía Núñez"
         onSave={async () => undefined}
         isSaving={false}
       />
     )
     expect(anniversaryHtml).toContain('Nuestra fecha')
-    expect(anniversaryHtml).toContain('Quitar fecha')
+    expect(anniversaryHtml).toContain('Sofía Núñez')
+    expect(anniversaryHtml).not.toContain('Quitar fecha')
+    expect(anniversaryHtml).not.toContain('Guardar fecha')
     expect(anniversaryHtml).toContain('2025')
 
     const emptyAnniversaryHtml = renderToStaticMarkup(
@@ -193,12 +195,14 @@ describe('UsPage & Modales Liquid Crystal - UI', () => {
         isOpen={true}
         onClose={() => undefined}
         currentAnniversaryDate={null}
-        partnerName="Sofía"
+        partnerName="Sofía Núñez"
         onSave={async () => undefined}
         isSaving={false}
       />
     )
     expect(emptyAnniversaryHtml).toContain('Toca para elegir la fecha')
+    expect(emptyAnniversaryHtml).toContain('Guardar fecha')
+    expect(emptyAnniversaryHtml).not.toContain('Quitar fecha')
 
     const nfcHtml = renderToStaticMarkup(
       <NfcTagsModal
