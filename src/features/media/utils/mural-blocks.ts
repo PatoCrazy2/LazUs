@@ -263,6 +263,49 @@ export function partitionPhotosIntoMuralBlocks(
   }))
 }
 
+export interface MuralBlockRectLike {
+  displayIndex: number
+  top: number
+  height: number
+}
+
+/**
+ * Calcula qué bloque del mural tiene su centro vertical (`top + height / 2`)
+ * más cercano al centro vertical del viewport (`viewportTop + viewportHeight / 2`).
+ * Se usa tanto en scroll pasivo (vía `rAF`) como en verificación síncrona al pulsar Compartir.
+ */
+export function findCenteredMuralBlockIndex(
+  blockRects: readonly MuralBlockRectLike[],
+  viewportTop: number,
+  viewportHeight: number
+): number | null {
+  if (blockRects.length === 0 || !Number.isFinite(viewportHeight) || viewportHeight <= 0) {
+    return null
+  }
+
+  const viewportCenterY = viewportTop + viewportHeight / 2
+  let bestIndex: number | null = null
+  let bestDistance = Number.POSITIVE_INFINITY
+
+  for (const item of blockRects) {
+    if (!Number.isFinite(item.top) || !Number.isFinite(item.height) || item.height <= 0) {
+      continue
+    }
+    const blockCenterY = item.top + item.height / 2
+    const distance = Math.abs(blockCenterY - viewportCenterY)
+    if (
+      distance < bestDistance - 0.5 ||
+      (Math.abs(distance - bestDistance) <= 0.5 &&
+        (bestIndex === null || item.displayIndex < bestIndex))
+    ) {
+      bestDistance = distance
+      bestIndex = item.displayIndex
+    }
+  }
+
+  return bestIndex
+}
+
 /**
  * Ventana deslizante de virtualización por viewport ($O(1)$ RAM):
  * mantiene activos como máximo `maxActive` bloques (por defecto 3: bloque visible + 1 arriba + 1 abajo).

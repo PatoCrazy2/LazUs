@@ -19,9 +19,11 @@ import { bakeOrLoadMuralBlock } from '../utils/mural-block-baker'
 import {
   MAX_ACTIVE_MURAL_BLOCKS,
   computeActiveMuralBlockIndices,
+  findCenteredMuralBlockIndex,
   partitionPhotosIntoMuralBlocks,
   type MonthlyYopePhotoItem,
   type MuralBlock,
+  type MuralBlockRectLike,
 } from '../utils/mural-blocks'
 import type { MonthlyWallLayoutPrefs } from '../utils/yope-layout'
 import {
@@ -62,7 +64,7 @@ export interface MonthlyYopeWallProps {
   isClosing?: boolean
   suctionTarget?: { x: number; y: number } | null
   isExporting?: boolean
-  onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs) => Promise<void>
+  onExportPng?: (layoutPrefs?: MonthlyWallLayoutPrefs, block?: MuralBlock) => Promise<void>
   isUploadingPhoto?: boolean
   onUploadPhoto?: (file: File) => Promise<void>
   /** Solo para pruebas/SSR: marca claves inicialmente fallidas en el bloque más reciente */
@@ -215,79 +217,169 @@ export function MonthlyYopeWall({
     }
   }, [editingBlockId, effectiveEditingBlockId, blocks, triggerBackgroundRebake])
 
-  // Virtualización por Viewport (O(1) RAM): observar visibilidad de bloques con IntersectionObserver
+  // Calcular de forma síncrona qué bloque tiene su centro vertical más cercano al centro del viewport
+  const computeCenteredBlockIndexSync = useCallback((): number | null => {
+    if (blocksRef.current.length <= 1) {
+      return blocksRef.current.length === 1 ? 0 : null
+    }
+
+    let viewportTop = 0
+    let viewportHeight = 0
+
+    if (isFullScreen && scrollContainerRef.current) {
+      const containerRect = scrollContainerRef.current.getBoundingClientRect()
+      viewportTop = containerRect.top
+      viewportHeight = containerRect.height
+    } else if (typeof window !== 'undefined') {
+      viewportTop = 0
+      viewportHeight = window.innerHeight
+    }
+
+    if (viewportHeight <= 0) return null
+
+    const rects: MuralBlockRectLike[] = []
+    for (const [displayIndex, wrapperEl] of blockRefsMap.current.entries()) {
+      const blockEl = wrapperEl.querySelector('[data-mural-block="true"]') ?? wrapperEl
+      const rect = blockEl.getBoundingClientRect()
+      if (rect.height > 0) {
+        rects.push({ displayIndex, top: rect.top, height: rect.height })
+      }
+    }
+
+    return findCenteredMuralBlockIndex(rects, viewportTop, viewportHeight)
+  }, [isFullScreen])
+
+  const syncActiveBlockIndex = useCallback(
+    (nextIdx: number) => {
+      setActiveBlockIndex((prev) => (prev === nextIdx ? prev : nextIdx))
+      const currentEditingId = editingBlockIdRef.current
+      if (currentEditingId) {
+        const nextActive = computeActiveMuralBlockIndices(
+          blocksRef.current.length,
+          nextIdx,
+          MAX_ACTIVE_MURAL_BLOCKS
+        )
+        const editedBlock = blocksRef.current.find((b) => b.blockId === currentEditingId)
+        if (!editedBlock || !nextActive.includes(editedBlock.displayIndex)) {
+          setEditingBlockId(null)
+          if (editedBlock && !editedBlock.isLatest) {
+            triggerBackgroundRebake(editedBlock)
+          }
+        }
+      }
+    },
+    [triggerBackgroundRebake]
+  )
+
+  // Virtualización por Viewport (O(1) RAM) + detección del bloque centrado (scroll pasivo con rAF)
   const blocksStructureKey = blocks.map((b) => `${b.displayIndex}:${b.blockId}`).join('|')
   useEffect(() => {
-    if (blocks.length <= 1 || typeof IntersectionObserver === 'undefined') {
+    if (blocks.length <= 1) {
       return
     }
 
+    let rafId = 0
+    const scheduleCenteredUpdate = () => {
+      if (rafId !== 0) return
+      rafId = requestAnimationFrame(() => {
+        rafId = 0
+        const centeredIdx = computeCenteredBlockIndexSync()
+        if (centeredIdx !== null) {
+          syncActiveBlockIndex(centeredIdx)
+        }
+      })
+    }
+
+    const scrollTarget: HTMLElement | Window | null = isFullScreen
+      ? scrollContainerRef.current
+      : typeof window !== 'undefined'
+        ? window
+        : null
+
+    scrollTarget?.addEventListener('scroll', scheduleCenteredUpdate, { passive: true })
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', scheduleCenteredUpdate, { passive: true })
+    }
+
+    let observer: IntersectionObserver | null = null
     const ratios = intersectionRatiosRef.current
     ratios.clear()
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const idxAttr = (entry.target as HTMLElement).dataset.blockDisplayIndex
-          const idx = idxAttr !== undefined ? Number(idxAttr) : NaN
-          if (!Number.isFinite(idx)) continue
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const idxAttr = (entry.target as HTMLElement).dataset.blockDisplayIndex
+            const idx = idxAttr !== undefined ? Number(idxAttr) : NaN
+            if (!Number.isFinite(idx)) continue
 
-          if (entry.isIntersecting) {
-            ratios.set(idx, Math.max(0.01, entry.intersectionRatio))
-          } else {
-            ratios.delete(idx)
-            // Si el bloque antiguo actualmente en edición sale del viewport, congelarlo y volver a hornearlo
-            const currentEditingId = editingBlockIdRef.current
-            if (currentEditingId) {
-              const targetBlock = blocksRef.current.find((b) => b.displayIndex === idx)
-              if (targetBlock && targetBlock.blockId === currentEditingId && !targetBlock.isLatest) {
-                setEditingBlockId(null)
-                triggerBackgroundRebake(targetBlock)
+            if (entry.isIntersecting) {
+              ratios.set(idx, Math.max(0.01, entry.intersectionRatio))
+            } else {
+              ratios.delete(idx)
+              // Si el bloque antiguo actualmente en edición sale del viewport, congelarlo y volver a hornearlo
+              const currentEditingId = editingBlockIdRef.current
+              if (currentEditingId) {
+                const targetBlock = blocksRef.current.find((b) => b.displayIndex === idx)
+                if (targetBlock && targetBlock.blockId === currentEditingId && !targetBlock.isLatest) {
+                  setEditingBlockId(null)
+                  triggerBackgroundRebake(targetBlock)
+                }
               }
             }
           }
-        }
 
-        let bestIdx = -1
-        let bestRatio = -1
-        for (const [idx, ratio] of ratios.entries()) {
-          if (ratio > bestRatio || (ratio === bestRatio && idx < bestIdx)) {
-            bestRatio = ratio
-            bestIdx = idx
+          // Preferir distancia al centro del viewport cuando el DOM tiene medidas reales;
+          // caer a intersectionRatio en entornos sin layout (ej. jsdom)
+          const centeredIdx = computeCenteredBlockIndexSync()
+          if (centeredIdx !== null) {
+            syncActiveBlockIndex(centeredIdx)
+            return
           }
-        }
-        if (bestIdx >= 0) {
-          setActiveBlockIndex((prev) => (prev === bestIdx ? prev : bestIdx))
-          const currentEditingId = editingBlockIdRef.current
-          if (currentEditingId) {
-            const nextActive = computeActiveMuralBlockIndices(
-              blocksRef.current.length,
-              bestIdx,
-              MAX_ACTIVE_MURAL_BLOCKS
-            )
-            const editedBlock = blocksRef.current.find((b) => b.blockId === currentEditingId)
-            if (!editedBlock || !nextActive.includes(editedBlock.displayIndex)) {
-              setEditingBlockId(null)
+
+          let bestIdx = -1
+          let bestRatio = -1
+          for (const [idx, ratio] of ratios.entries()) {
+            if (ratio > bestRatio || (ratio === bestRatio && idx < bestIdx)) {
+              bestRatio = ratio
+              bestIdx = idx
             }
           }
+          if (bestIdx >= 0) {
+            syncActiveBlockIndex(bestIdx)
+          }
+        },
+        {
+          root: isFullScreen ? scrollContainerRef.current : null,
+          rootMargin: '120px 0px 120px 0px',
+          threshold: [0, 0.15, 0.35, 0.55, 0.75, 1],
         }
-      },
-      {
-        root: isFullScreen ? scrollContainerRef.current : null,
-        rootMargin: '120px 0px 120px 0px',
-        threshold: [0, 0.15, 0.35, 0.55, 0.75, 1],
-      }
-    )
+      )
 
-    for (const el of blockRefsMap.current.values()) {
-      observer.observe(el)
+      for (const el of blockRefsMap.current.values()) {
+        observer.observe(el)
+      }
     }
 
     return () => {
-      observer.disconnect()
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId)
+      }
+      scrollTarget?.removeEventListener('scroll', scheduleCenteredUpdate)
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', scheduleCenteredUpdate)
+      }
+      observer?.disconnect()
       ratios.clear()
     }
-  }, [blocks.length, blocksStructureKey, isFullScreen, triggerBackgroundRebake])
+  }, [
+    blocks.length,
+    blocksStructureKey,
+    isFullScreen,
+    computeCenteredBlockIndexSync,
+    syncActiveBlockIndex,
+    triggerBackgroundRebake,
+  ])
 
   // Cerrar popovers del HUD al tocar fuera o presionar Escape
   useEffect(() => {
@@ -383,11 +475,21 @@ export function MonthlyYopeWall({
 
   const handleExportActiveBlock = async () => {
     if (!onExportPng) return
-    const targetBlock = activeBlock
+    // Verificación síncrona del bloque centrado al pulsar Compartir para evitar desfases tras scroll rápido
+    const centeredIdx = computeCenteredBlockIndexSync()
+    const targetIdx =
+      centeredIdx !== null && centeredIdx >= 0 && centeredIdx < blocks.length
+        ? centeredIdx
+        : activeBlockIndex
+    if (targetIdx !== activeBlockIndex) {
+      setActiveBlockIndex(targetIdx)
+    }
+    const targetBlock = blocks[targetIdx] ?? latestBlock
     if (!targetBlock) {
-      await onExportPng(undefined)
+      await onExportPng(undefined, undefined)
       return
     }
+    await muralPrefsStore.flushPendingSaves(storageKey, targetBlock.blockId)
     const prefs =
       (targetBlock.isLatest
         ? latestBlockHandleRef.current?.getLayoutPrefs()
@@ -398,8 +500,17 @@ export function MonthlyYopeWall({
       muralPrefsStore.getCachedPrefs(storageKey, targetBlock.blockId) ??
       (await muralPrefsStore.loadPrefs(storageKey, targetBlock.blockId)) ??
       undefined
-    await onExportPng(prefs)
+    await onExportPng(prefs, targetBlock)
   }
+
+  const activeBlockRangeLabel =
+    hasMultipleBlocks && activeBlock?.dateRangeLabel ? activeBlock.dateRangeLabel : null
+  const shareButtonLabel = activeBlockRangeLabel
+    ? `Compartir · ${activeBlockRangeLabel}`
+    : 'Compartir'
+  const shareButtonAriaLabel = activeBlockRangeLabel
+    ? `Descargar / Compartir PNG 9:16 (${activeBlockRangeLabel})`
+    : 'Descargar / Compartir PNG 9:16'
 
   const photosNeeded = Math.max(0, 2 - effectivePhotosCount)
   const progressPct = Math.min(
@@ -478,7 +589,7 @@ export function MonthlyYopeWall({
         className={
           isFullScreen
             ? hasMultipleBlocks
-              ? 'relative w-full h-full overflow-y-auto overscroll-y-contain'
+              ? 'relative w-full h-full overflow-y-auto overscroll-y-none'
               : 'relative w-full h-full overflow-hidden'
             : 'relative -mx-5 w-[calc(100%+2.5rem)]'
         }
@@ -541,9 +652,7 @@ export function MonthlyYopeWall({
             className={
               isFullScreen && !hasMultipleBlocks
                 ? 'w-full h-full'
-                : isFullScreen && hasMultipleBlocks
-                  ? 'w-full flex flex-col pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]'
-                  : 'w-full flex flex-col'
+                : 'w-full flex flex-col pb-0'
             }
           >
             {blocks.map((block) => {
@@ -868,8 +977,9 @@ export function MonthlyYopeWall({
           type="button"
           disabled={isExporting}
           onClick={() => void handleExportActiveBlock()}
-          aria-label="Descargar / Compartir PNG 9:16"
-          className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all active:scale-95 disabled:opacity-70 cursor-pointer ${
+          data-export-block-id={activeBlock?.blockId ?? ''}
+          aria-label={shareButtonAriaLabel}
+          className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] max-w-[calc(100%-2rem)] whitespace-nowrap px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all active:scale-95 disabled:opacity-70 cursor-pointer ${
             isClosing
               ? 'opacity-0 translate-y-2 pointer-events-none duration-150'
               : effectiveRevealReady
@@ -897,7 +1007,7 @@ export function MonthlyYopeWall({
                   isFullScreen ? 'text-white' : 'text-[var(--brand-magenta)]'
                 }`}
               />
-              <span>Compartir</span>
+              <span className="truncate">{shareButtonLabel}</span>
             </>
           )}
         </button>
