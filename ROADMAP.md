@@ -43,11 +43,11 @@
 - [x] **Criptografía Web Crypto Estándar:** PBKDF2 (100k iteraciones) con tolerancia a `password_hash = NULL`, PKCE (RFC 7636), firmas HMAC-SHA256 y hashing SHA-256 de tokens.
 - [x] **Invariante Crítica de Seguridad (Anti-Squatting Caso B):** Transferencia atómica de titularidad al vincular Google, anulación de `password_hash = NULL`, revocación de todas las sesiones y purga total de `auth_tokens` pendientes.
 - [x] **Anti-Prefetching de Escáneres:** Verificación mutante vía `POST /api/auth/verify-email` con cabecera `Referrer-Policy: no-referrer`.
-- [x] **Rate Limiting Dual Atómico en PostgreSQL:** Límite local (`ip:login:email`, 5 intentos / 15 min) y global anti-botnet (`email:login:<email>`, 20 intentos / 1h).
-- [x] **Recuperación y Reseteo con Orden Estricto:** Soporte de cuentas Google con `password_hash = NULL` y secuencia estricta: validar $\rightarrow$ hashear $\rightarrow$ consumir token $\rightarrow$ purgar sesiones previas $\rightarrow$ emitir nueva sesión.
+- [x] **Rate Limiting Triple Atómico en PostgreSQL:** Límite global por IP (`ip:login_global:<ip>`, 25/15m), local (`ip:login:<ip>:<email>`, 5/15m) y global anti-botnet (`email:login:<email>`, 30/15m con cooldown acotado de 5 min para evitar DoS prolongado), más defensa anti-enumeración en `/register` (respuesta genérica `400`, PBKDF2 constante y rate limit por email/IP).
+- [x] **Recuperación y Reseteo con Orden Estricto:** Soporte de cuentas Google con `password_hash = NULL` y consumo atómico de `auth_tokens` (`UPDATE ... WHERE used_at IS NULL AND expires_at > NOW() RETURNING`) seguido de actualización de contraseña, purga de sesiones previas y emisión de nueva sesión.
 - [x] **Resiliencia de Correo con Resend:** Envíos no bloqueantes envueltos en `try/catch` con fallback a consola en desarrollo.
-- [x] **Mantenimiento Periódico:** Tarea `cleanupExpiredAuthData` expuesta para Cloudflare Cron Trigger (`0 3 * * *`).
-- [x] **Middleware de Sesión:** `authMiddleware` con sesiones hasheadas en BD y sliding expiration (+30 días si restan $<7$ días).
+- [x] **Mantenimiento Periódico:** Tarea `cleanupExpiredAuthData` expuesta para Cloudflare Cron Trigger (`0 4 * * *`), purgando sesiones vencidas por `expires_at` o por límite absoluto de 90 días.
+- [x] **Middleware de Sesión y CSRF:** `authMiddleware` con sesiones hasheadas en BD, sliding expiration (+30 días si restan $<7$ días) acotada a expiración absoluta máxima de 90 días, `deleteCookie` con flags completas en `/logout` y middleware CSRF (`Origin` / `Sec-Fetch-Site`) en rutas mutantes `/api/*`.
 - [x] **Persistencia Offline (Dexie):** Tabla local `profile` sincronizada vía `authStore` y hook reactivo `useAuth`.
 - [x] **Suite Exhaustiva de Pruebas Automatizadas:** 17 suites y 64 tests pasando (100% éxito) con Vitest en modo secuencial (`fileParallelism: false`) incluyendo pruebas de aislamiento ante `staleTime` y timeout de seguridad.
 
@@ -81,7 +81,7 @@
 - [x] **Middleware de Autenticación Opcional (`optionalAuthMiddleware`):** Permite inspeccionar tags y códigos de deep links anónimamente (sin exponer PII de `owner` ni en `already_paired`) o identificando al usuario actual sin emitir 401.
 - [x] **Auto-asignación JIT y Detección de Formato:** Inferencia inteligente en backend (`/^LZ-[A-Z0-9]{4,12}$/i`) para tags físicos vírgenes vs códigos digitales de respaldo sin pre-registro, con `claimTag` atómico (`WHERE owner_user_id IS NULL`), rate limit y tope de 5 pulseras por usuario.
 - [x] **Transacción Atómica de Vinculación con Bloqueo Concurrente:** Bloqueo `FOR UPDATE` en PostgreSQL, prevención de doble pareja (mapeo del error PG `23505` a `CoupleConflictError` $\rightarrow$ 409 Conflict), inserción de 2 miembros (`partner_a`, `partner_b`) y asociación de pulseras `nfc_tags`.
-- [x] **Idempotencia en el Borde:** Registro de `client_mutation_id` en `idempotency_keys` para reintentos transparentes sin duplicación de parejas.
+- [x] **Idempotencia en el Borde:** Registro de `client_mutation_id` en `idempotency_keys` (consultado tras `FOR UPDATE` con validación estricta de `userId`, `operationType` y `resource_id`) para reintentos transparentes sin duplicación de parejas ni colisiones entre usuarios.
 - [x] **Rutas Edge Hono (`/api/couple`):** Endpoints `/resolve/:identifier`, `/claim-tag`, `/pair`, `/current` y `/invite-code` montados y validados.
 - [x] **Suite Exhaustiva de Tests de Integración:** 12 casos de prueba cubriendo auto-discovery, auto-claim, vinculación atómica, 409 Conflict, idempotencia, códigos digitales y purga en `tests/api/couple.pairing.test.ts`.
 
@@ -130,7 +130,7 @@
 #### ✅ Criterios de Aceptación (COMPLETADA):
 - [x] **Durable Object por Pareja:**
   - 1 instancia de `CoupleDurableObject` por cada `couple_id`.
-  - Implementación obligatoria de la **WebSocket Hibernation API** de Cloudflare para no consumir memoria mientras los sockets estén inactivos (`acceptWebSocket`, `serializeAttachment`, `setWebSocketAutoResponse('ping', 'pong')`, migración `new_sqlite_classes`).
+  - Implementación obligatoria de la **WebSocket Hibernation API** de Cloudflare para no consumir memoria mientras los sockets estén inactivos (`acceptWebSocket`, `serializeAttachment`, `setWebSocketAutoResponse('ping', 'pong')`, migración `new_sqlite_classes`), con validación estricta de `Origin` en `/api/realtime/ws` y límite de 5 sockets simultáneos por `userId`.
 - [x] **Eventos Seguros en Tiempo Real:**
   - Emisión de `partner_submission_completed`: actualiza la pantalla del compañero al instante sin exponer el contenido.
   - Emisión de `activity_ready_to_reveal`: desbloquea la animación de revelación en ambos móviles simultáneamente.
