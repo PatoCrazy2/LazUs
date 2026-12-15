@@ -20,15 +20,15 @@
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",
     "@imgly/background-removal": "^1.7.0",
-    "@tailwindcss/vite": "^4.3.3",
+    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.103.1",
-    "@tanstack/react-router": "^1.170.38",
+    "@tanstack/react-router": "^1.171.0",
     "clsx": "^2.1.1",
     "dexie": "^4.4.6",
     "dexie-react-hooks": "^4.4.0",
     "drizzle-orm": "^0.45.2",
     "framer-motion": "^13.4.0",
-    "hono": "^4.13.8",
+    "hono": "^4.13.27",
     "lucide-react": "^1.47.0",
     "perfect-freehand": "^1.2.3",
     "pg": "^8.23.0",
@@ -36,13 +36,13 @@
     "react-dom": "^19.2.8",
     "resend": "^6.28.1",
     "tailwind-merge": "^3.7.0",
-    "tailwindcss": "^4.3.3",
+    "tailwindcss": "^4.3.5",
     "vite-plugin-pwa": "^1.3.0",
     "workbox-window": "^7.4.1",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.56.0",
+    "@cloudflare/vite-plugin": "^1.72.2",
     "@cloudflare/workers-types": "^5.20260918.1",
     "@types/node": "^24.13.3",
     "@types/pg": "^8.23.1",
@@ -54,10 +54,10 @@
     "fake-indexeddb": "^6.2.5",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
-    "vite": "^8.3.0",
-    "vitest": "^5.0.1",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2",
     "workbox-core": "^7.4.1",
     "workbox-precaching": "^7.4.1",
-    "wrangler": "^4.135.0"
+    "wrangler": "^4.173.1"
   }
 }
