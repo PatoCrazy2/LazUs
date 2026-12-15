@@ -1,23 +1,30 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MonthlyCollageItem } from '../../shared'
 import { clearLocalSessionData, db } from '../../src/db'
 import {
   BAKED_BLOCK_HEIGHT,
   BAKED_BLOCK_WEBP_QUALITY,
   BAKED_BLOCK_WIDTH,
+  COLLAGE_HEIGHT,
+  COLLAGE_WIDTH,
   MAX_ACTIVE_MURAL_BLOCKS,
   MAX_BAKED_BLOCKS,
+  PORTRAIT_BACKDROP_FOCAL_Y,
   bakeOrLoadMuralBlock,
   buildBakedBlockKey,
   clearInFlightMuralBakes,
   computeActiveMuralBlockIndices,
   computeMuralBlockSignatureHash,
+  findCenteredMuralBlockIndex,
   formatMuralBlockDateRange,
   getBakedMuralBlock,
   partitionPhotosIntoMuralBlocks,
   pruneBakedMuralBlocks,
+  renderMonthlyCollageCanvas,
   saveBakedMuralBlock,
   type BakeCanvasTarget,
+  type ExportCanvasTarget,
   type MonthlyYopePhotoItem,
   type SubjectCutoutResult,
 } from '../../src/features/media'
@@ -422,5 +429,233 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
     const pruned = await pruneBakedMuralBlocks(20)
     expect(pruned).toBe(4)
     expect(await db.mural_baked_blocks.count()).toBe(20)
+  })
+
+  it('Fase 4: findCenteredMuralBlockIndex detecta el bloque cuyo centro vertical está más cerca del centro del viewport', () => {
+    expect(findCenteredMuralBlockIndex([], 0, 800)).toBeNull()
+    expect(findCenteredMuralBlockIndex([{ displayIndex: 0, top: 0, height: 0 }], 0, 800)).toBeNull()
+
+    // Viewport: top=0, height=800 => centerY=400. Cada bloque mide 700px de alto.
+    // 1. Bloque 0 centrado (centerY = 350 vs Bloque 1 centerY = 1070)
+    expect(
+      findCenteredMuralBlockIndex(
+        [
+          { displayIndex: 0, top: 0, height: 700 },
+          { displayIndex: 1, top: 720, height: 700 },
+          { displayIndex: 2, top: 1440, height: 700 },
+        ],
+        0,
+        800
+      )
+    ).toBe(0)
+
+    // 2. Scroll hacia abajo: Bloque 1 centrado (centerY = 390 vs Bloque 0 centerY = -330, Bloque 2 centerY = 1110)
+    expect(
+      findCenteredMuralBlockIndex(
+        [
+          { displayIndex: 0, top: -680, height: 700 },
+          { displayIndex: 1, top: 40, height: 700 },
+          { displayIndex: 2, top: 760, height: 700 },
+        ],
+        0,
+        800
+      )
+    ).toBe(1)
+
+    // 3. Scroll al fondo: Bloque 2 centrado (centerY = 430 vs Bloque 1 centerY = -290)
+    expect(
+      findCenteredMuralBlockIndex(
+        [
+          { displayIndex: 0, top: -1360, height: 700 },
+          { displayIndex: 1, top: -640, height: 700 },
+          { displayIndex: 2, top: 80, height: 700 },
+        ],
+        0,
+        800
+      )
+    ).toBe(2)
+
+    // 4. Empate exacto de distancia al centro: prioriza el índice menor
+    expect(
+      findCenteredMuralBlockIndex(
+        [
+          { displayIndex: 0, top: -100, height: 500 }, // centerY = 150 (dist 250)
+          { displayIndex: 1, top: 400, height: 500 }, // centerY = 650 (dist 250)
+        ],
+        0,
+        800
+      )
+    ).toBe(0)
+  })
+
+  it('Fase 4: renderMonthlyCollageCanvas exporta solo el bloque centrado en 1080×1920, firma en lote las fotos no cacheadas, respeta focalY/layoutPrefs y libera Canvas', async () => {
+    const twentyPhotos = makePhotosNewestFirst(20)
+    const blocks = partitionPhotosIntoMuralBlocks(twentyPhotos)
+    expect(blocks).toHaveLength(2)
+    const blockLatest = blocks[0]! // block-1 (fotos 11..20)
+    const blockOlder = blocks[1]! // block-0 (fotos 1..10)
+
+    const collage: MonthlyCollageItem = {
+      id: '99999999-9999-4999-8999-999999999999',
+      couple_id: '22222222-2222-4222-8222-222222222222',
+      month_key: '2026-12',
+      month_start_date: '2026-12-01',
+      month_end_date: '2026-12-31',
+      status: 'ready',
+      media_key: null,
+      highlights: [],
+      photos: twentyPhotos.map((p) => ({
+        id: p.id,
+        media_key: p.mediaKey,
+        logical_date: p.logicalDate!,
+        source: 'mural_photo' as const,
+      })),
+      activities_count: 10,
+      photos_count: 20,
+      top_categories: [],
+      is_unlocked: true,
+      rendered_at: null,
+      created_at: '2026-12-20T12:00:00.000Z',
+    }
+
+    // 4 fotos ya en Dexie, 6 sin cachear dentro de blockOlder -> 1 sola llamada batch a requestViewUrls con esas 6
+    const cachedKeys = new Set(blockOlder.photos.slice(0, 4).map((p) => p.mediaKey))
+    const getCachedCutout = vi.fn(async (mediaKey: string) =>
+      cachedKeys.has(mediaKey) ? createFakeCutout(mediaKey, true) : null
+    )
+    const requestViewUrls = vi.fn(async (mediaKeys: string[]) => ({
+      items: mediaKeys.map((key) => ({
+        media_key: key,
+        view_url: `https://signed.r2.local/${encodeURIComponent(key)}`,
+      })),
+    }))
+    const receivedUrls = new Map<string, string | null | undefined>()
+    const resolveCutout = vi.fn(async (mediaKey: string, knownSignedUrl?: string | null) => {
+      receivedUrls.set(mediaKey, knownSignedUrl)
+      // Hacer las 4 primeras sin silueta (backdrop) para comprobar focalY de retrato vertical
+      const idx = blockOlder.photos.findIndex((p) => p.mediaKey === mediaKey)
+      return createFakeCutout(mediaKey, idx >= 4)
+    })
+
+    const drawImageCalls: Array<unknown[]> = []
+    const createMockExportCanvas = (failEncode = false) => {
+      let width = COLLAGE_WIDTH
+      let height = COLLAGE_HEIGHT
+      let released = false
+      const ctx = {
+        ...createFake2dContext(),
+        drawImage: (...args: unknown[]) => {
+          drawImageCalls.push(args)
+        },
+      } as unknown as CanvasRenderingContext2D
+      const target: ExportCanvasTarget = {
+        get width() {
+          return width
+        },
+        set width(v: number) {
+          width = v
+        },
+        get height() {
+          return height
+        },
+        set height(v: number) {
+          height = v
+        },
+        getContext: () => ctx,
+        encodePng: async () => {
+          if (failEncode) throw new Error('Simulated PNG encode failure')
+          return new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+        },
+        release() {
+          width = 0
+          height = 0
+          released = true
+        },
+      }
+      return { target, isReleased: () => released && width === 0 && height === 0 }
+    }
+
+    const portraitImg = {
+      width: 900,
+      height: 1600,
+      naturalWidth: 900,
+      naturalHeight: 1600,
+    } as HTMLImageElement
+    const loadImageFromBlob = vi.fn(async () => portraitImg)
+    const loadLayoutPrefs = vi.fn(async () => ({
+      shuffleSeed: 2,
+      modeOverrides: {},
+      positionOffsets: {
+        [blockOlder.photos[5]!.mediaKey]: { dxPct: 6, dyPct: -4 },
+      },
+    }))
+
+    const mockCanvas = createMockExportCanvas(false)
+    const createCanvas = vi.fn((w: number, h: number) => {
+      expect(w).toBe(COLLAGE_WIDTH)
+      expect(h).toBe(COLLAGE_HEIGHT)
+      return mockCanvas.target
+    })
+
+    const pngBlob = await renderMonthlyCollageCanvas(collage, {
+      block: blockOlder,
+      deps: {
+        getCachedCutout,
+        requestViewUrls,
+        resolveCutout,
+        loadImageFromBlob,
+        createCanvas,
+        loadLayoutPrefs,
+      },
+    })
+
+    expect(pngBlob.type).toBe('image/png')
+    expect(mockCanvas.isReleased()).toBe(true)
+    // Carga prefs persistidas del bloque específico (block-0) desde Dexie cuando no se pasan explícitamente
+    expect(loadLayoutPrefs).toHaveBeenCalledWith('2026-12', blockOlder.blockId)
+    // Firma en lote ÚNICAMENTE las 6 fotos no cacheadas de blockOlder (0 firmas individuales)
+    expect(requestViewUrls).toHaveBeenCalledTimes(1)
+    expect(requestViewUrls).toHaveBeenCalledWith(
+      blockOlder.photos.slice(4).map((p) => p.mediaKey)
+    )
+    // Solo resolvió las 10 fotos de blockOlder (ninguna de blockLatest)
+    expect(resolveCutout).toHaveBeenCalledTimes(10)
+    for (const p of blockLatest.photos) {
+      expect(receivedUrls.has(p.mediaKey)).toBe(false)
+    }
+    for (const p of blockOlder.photos.slice(4)) {
+      expect(receivedUrls.get(p.mediaKey)).toBe(
+        `https://signed.r2.local/${encodeURIComponent(p.mediaKey)}`
+      )
+    }
+
+    // Al menos una foto vertical en backdrop panorámico aplicó focalY superior (sy = (1600 - sh) * 0.24)
+    const coverDraws = drawImageCalls.filter((args) => args.length === 9)
+    expect(coverDraws.length).toBeGreaterThanOrEqual(4)
+    const usedUpperFocal = coverDraws.some((args) => {
+      const sy = Number(args[2])
+      const sh = Number(args[4])
+      return sh < 1600 && Math.abs(sy - (1600 - sh) * PORTRAIT_BACKDROP_FOCAL_Y) < 1
+    })
+    expect(usedUpperFocal).toBe(true)
+
+    // Si falla la codificación PNG, el canvas igualmente se libera en finally
+    const failingCanvas = createMockExportCanvas(true)
+    await expect(
+      renderMonthlyCollageCanvas(collage, {
+        block: blockLatest,
+        layoutPrefs: { shuffleSeed: 0, modeOverrides: {} },
+        deps: {
+          getCachedCutout: async (k) => createFakeCutout(k, true),
+          requestViewUrls,
+          resolveCutout: async (k) => createFakeCutout(k, true),
+          loadImageFromBlob,
+          createCanvas: () => failingCanvas.target,
+        },
+      })
+    ).rejects.toThrow('Simulated PNG encode failure')
+    expect(failingCanvas.isReleased()).toBe(true)
+    // Con todas las fotos en caché Dexie para blockLatest, no se volvió a invocar requestViewUrls
+    expect(requestViewUrls).toHaveBeenCalledTimes(1)
   })
 })

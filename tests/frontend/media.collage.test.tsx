@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'framer-motion'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MonthlyCollageItem, MonthlyCollageLockInfo, WeeklyCollageItem } from '../../shared'
+import type { MonthlyCollageItem, MonthlyCollageLockInfo } from '../../shared'
 import { clearLocalSessionData, db } from '../../src/db'
 import {
   LazUsModeOverlayContent,
@@ -20,31 +20,20 @@ import {
   computeMonthlyWallRevealDelays,
   computeMonthlyYopeSlots,
   computeMonthlyYopeWallSlots,
-  extractFeaturedMusicHighlight,
-  extractStickerCategories,
-  extractWeeklyPhotoEntries,
   fitSlotDimensionsToAspectRatio,
   FOREGROUND_SAFE_TOP_MARGIN_PCT,
   formatMonthLabel,
   formatMonthStampParts,
-  formatWeekRangeLabel,
   getNextScalePreset,
-  getSignedMediaQueryKey,
   muralPrefsStore,
   planMonthlyYopeComposition,
   shareOrDownloadCollageImage,
 } from '../../src/features/media'
 
-describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16', () => {
+describe('Mural LazUs (Álbum Único Unificado) + Exportación PNG 9:16 por bloque', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-  })
-
-  it('formatea correctamente el rango semanal YYYY-MM-DD', () => {
-    const label = formatWeekRangeLabel('2026-11-23', '2026-11-29')
-    expect(label).toContain('23')
-    expect(label).toContain('29')
   })
 
   it('usa Web Share API Level 2 (navigator.share con files) cuando el dispositivo lo soporta', async () => {
@@ -58,7 +47,7 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
     const result = await shareOrDownloadCollageImage({
       blob,
-      filename: 'lazus-semana-2026-11-23.png',
+      filename: 'lazus-mes-2026-12.png',
     })
 
     expect(result).toBe('shared')
@@ -77,107 +66,13 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
     const result = await shareOrDownloadCollageImage({
       blob,
-      filename: 'lazus-semana-2026-11-23.png',
+      filename: 'lazus-mes-2026-12.png',
     })
 
     expect(result).toBe('cancelled')
   })
 
-  it('renderiza MomentsGalleryView en vivo con Polaroids, sello de fecha y sin textos de respuestas', () => {
-    const queryClient = new QueryClient()
-    const noop = async () => undefined
-
-    const emptyHtml = renderToStaticMarkup(
-      <QueryClientProvider client={queryClient}>
-        <MomentsGalleryView
-          collages={[]}
-          isLoading={false}
-          onExportWeekly={noop}
-          exportingId={null}
-          feedbackMessage={null}
-          errorMessage={null}
-        />
-      </QueryClientProvider>
-    )
-    expect(emptyHtml).toContain('Nuestros Momentos')
-    expect(emptyHtml).toContain('Tu álbum semanal te espera')
-    expect(emptyHtml).not.toContain('Periodo del álbum')
-
-    const photoKey = 'couples/c1/photo/polaroid-1.webp'
-    queryClient.setQueryData(
-      getSignedMediaQueryKey(photoKey),
-      'https://acc.r2.cloudflarestorage.com/lazus-media/couples/c1/photo/polaroid-1.webp?sig=ok'
-    )
-
-    const weeklyCollage: WeeklyCollageItem = {
-      id: '11111111-1111-4111-8111-111111111111',
-      couple_id: '22222222-2222-4222-8222-222222222222',
-      week_start_date: '2026-11-23',
-      week_end_date: '2026-11-29',
-      status: 'ready',
-      media_key: null,
-      highlights: [
-        {
-          activity_id: '33333333-3333-4333-8333-333333333333',
-          logical_date: '2026-11-25',
-          prompt: 'Prompt secreto que no debe mostrarse',
-          category: 'memories',
-          response_type: 'both',
-          my_content: 'Texto que no debe aparecer en el álbum',
-          my_media_key: photoKey,
-          my_name: 'Sofía',
-        },
-      ],
-      activities_count: 4,
-      rendered_at: null,
-      created_at: '2026-11-26T19:00:00.000Z',
-    }
-
-    const liveHtml = renderToStaticMarkup(
-      <QueryClientProvider client={queryClient}>
-        <MomentsGalleryView
-          collages={[weeklyCollage]}
-          isLoading={false}
-          onExportWeekly={noop}
-          exportingId={null}
-          feedbackMessage={null}
-          errorMessage={null}
-        />
-      </QueryClientProvider>
-    )
-
-    expect(liveHtml).toContain('4 recuerdos revelados')
-    expect(liveHtml).toContain('SEMANA')
-    expect(liveHtml).toContain('polaroid-1.webp')
-    expect(liveHtml).toContain('Descargar / Compartir PNG')
-    expect(liveHtml).not.toContain('Toca las fotos para descargarlas en PNG con stickers')
-    expect(liveHtml).not.toContain('Prompt secreto que no debe mostrarse')
-    expect(liveHtml).not.toContain('Texto que no debe aparecer en el álbum')
-
-    // Con más de 3 semanas: difiere el montaje de las antiguas bajo demanda
-    const fiveWeeks: WeeklyCollageItem[] = Array.from({ length: 5 }, (_, idx) => ({
-      ...weeklyCollage,
-      id: `11111111-1111-4111-8111-11111111111${idx}`,
-      week_start_date: `2026-11-0${idx + 1}`,
-      week_end_date: `2026-11-0${idx + 7}`,
-    }))
-    const paginatedHtml = renderToStaticMarkup(
-      <QueryClientProvider client={queryClient}>
-        <MomentsGalleryView
-          collages={fiveWeeks}
-          isLoading={false}
-          onExportWeekly={noop}
-          exportingId={null}
-          feedbackMessage={null}
-          errorMessage={null}
-        />
-      </QueryClientProvider>
-    )
-    expect(paginatedHtml.match(/Descargar \/ Compartir PNG/g)).toHaveLength(3)
-    expect(paginatedHtml).toContain('Ver semanas anteriores (2)')
-  })
-
-  it('calcula slots tipo Yope para 1 a 12 fotos y extrae música, fotos y categorías de stickers', () => {
+  it('calcula slots tipo Yope y formatea etiquetas mensuales correctamente', () => {
     expect(computeMonthlyYopeSlots(0)).toHaveLength(0)
     expect(computeMonthlyYopeSlots(1)).toHaveLength(1)
     expect(computeMonthlyYopeSlots(5)).toHaveLength(5)
@@ -190,60 +85,31 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     const stamp = formatMonthStampParts('2026-12')
     expect(stamp.year).toBe('2026')
     expect(stamp.monthShort.length).toBeGreaterThanOrEqual(3)
-
-    const mockWeekly: WeeklyCollageItem = {
-      id: '11111111-1111-4111-8111-111111111111',
-      couple_id: '22222222-2222-4222-8222-222222222222',
-      week_start_date: '2026-12-01',
-      week_end_date: '2026-12-07',
-      status: 'ready',
-      media_key: null,
-      activities_count: 2,
-      rendered_at: null,
-      created_at: '2026-12-06T12:00:00.000Z',
-      highlights: [
-        {
-          activity_id: '33333333-3333-4333-8333-333333333333',
-          logical_date: '2026-12-03',
-          prompt: 'Foto del día',
-          category: 'memories',
-          response_type: 'both',
-          my_media_key: 'couples/c1/photo/a.webp',
-          partner_media_key: 'couples/c1/photo/b.webp',
-          my_name: 'Ana',
-          partner_name: 'Luis',
-        },
-        {
-          activity_id: '44444444-4444-4444-8444-444444444444',
-          logical_date: '2026-12-04',
-          prompt: 'Canción de hoy',
-          category: 'music',
-          response_type: 'music',
-          my_music_track: {
-            title: 'Golden Hour',
-            artist: 'JVKE',
-            artwork_url: 'https://example.com/art.jpg',
-          },
-          my_name: 'Ana',
-        },
-      ],
-    }
-
-    const photos = extractWeeklyPhotoEntries(mockWeekly)
-    expect(photos).toHaveLength(2)
-    expect(photos[0]!.ownerName).toBe('Ana')
-
-    const music = extractFeaturedMusicHighlight(mockWeekly.highlights)
-    expect(music?.track.title).toBe('Golden Hour')
-    expect(music?.ownerName).toBe('Ana')
-
-    const categories = extractStickerCategories(mockWeekly.highlights)
-    expect(categories).toEqual(['memories', 'music'])
   })
 
-  it('renderiza MomentsGalleryView en pestaña Mensual con estado bloqueado y desbloqueado en vivo', () => {
+  it('Fase 4: MomentsGalleryView opera exclusivamente como Álbum Único (Mural LazUs) sin UI semanal redundante', () => {
     const queryClient = new QueryClient()
     const noop = async () => undefined
+
+    const emptyHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MomentsGalleryView
+          monthlyCollages={[]}
+          isLoading={false}
+          isFullScreen={true}
+          onUploadMuralPhoto={async () => undefined}
+          exportingId={null}
+          feedbackMessage={null}
+          errorMessage={null}
+        />
+      </QueryClientProvider>
+    )
+    expect(emptyHtml).toContain('Mural LazUs')
+    expect(emptyHtml).toContain('Tu mural LazUs te espera')
+    expect(emptyHtml).toContain('Capturar momento')
+    expect(emptyHtml).not.toContain('Tu álbum semanal te espera')
+    expect(emptyHtml).not.toContain('Periodo del álbum')
+    expect(emptyHtml).not.toContain('Ver semanas anteriores')
 
     const lockInfo: MonthlyCollageLockInfo = {
       month_key: '2026-12',
@@ -257,12 +123,9 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     const lockedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MomentsGalleryView
-          collages={[]}
-          isLoading={false}
-          onExportWeekly={noop}
           monthlyCollages={[]}
           currentMonthLock={lockInfo}
-          mode="monthly"
+          isLoading={false}
           exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
@@ -276,6 +139,7 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(lockedHtml).toContain('data-yope-state="in-progress"')
     expect(lockedHtml).not.toContain('Descargar / Compartir PNG 9:16')
 
+    // Álbum único reúne fotos de retos revelados (submission) y fotos espontáneas (mural_photo)
     const unlockedMonthly: MonthlyCollageItem = {
       id: '55555555-5555-4555-8555-555555555555',
       couple_id: '22222222-2222-4222-8222-222222222222',
@@ -285,7 +149,20 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
       status: 'ready',
       media_key: null,
       highlights: [],
-      photos: [],
+      photos: [
+        {
+          id: 'sub-1',
+          media_key: 'couples/c1/photo/challenge-1.webp',
+          logical_date: '2026-11-12',
+          source: 'submission',
+        },
+        {
+          id: 'mural-1',
+          media_key: 'couples/c1/photo/spontaneous-1.webp',
+          logical_date: '2026-11-14',
+          source: 'mural_photo',
+        },
+      ],
       activities_count: 14,
       photos_count: 8,
       top_categories: [{ category: 'romance', count: 5 }],
@@ -297,13 +174,9 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     const unlockedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MomentsGalleryView
-          collages={[]}
-          isLoading={false}
-          onExportWeekly={noop}
           monthlyCollages={[unlockedMonthly]}
           currentMonthLock={{ ...lockInfo, is_unlocked: true, days_remaining: 0 }}
           onExportMonthly={noop}
-          initialPeriod="monthly"
           exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
@@ -315,18 +188,15 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(unlockedHtml).toContain('data-yope-state="unlocked"')
     expect(unlockedHtml).toContain('Descargar / Compartir PNG 9:16')
     expect(unlockedHtml).toContain('Compartir')
+    expect(unlockedHtml).not.toContain('SEMANA')
 
-    // Con mes actual bloqueado + mes pasado desbloqueado: usa dropdown único en HUD y 1 solo mural
+    // Con mes actual en progreso + mes pasado desbloqueado: dropdown único en HUD y 1 solo mural
     const combinedHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <MomentsGalleryView
-          collages={[]}
-          isLoading={false}
-          onExportWeekly={noop}
           monthlyCollages={[unlockedMonthly]}
           currentMonthLock={lockInfo}
           onExportMonthly={noop}
-          initialPeriod="monthly"
           exportingId={null}
           feedbackMessage={null}
           errorMessage={null}
@@ -1220,5 +1090,100 @@ describe('Álbum Semanal y Mensual en vivo sobre la app + Exportación PNG 9:16'
     expect(editingOldBlockHtml).toContain('data-mural-block-edit-bar="true"')
     expect(editingOldBlockHtml).toContain('data-mural-block-done-btn="true"')
     expect(editingOldBlockHtml).toContain('Listo')
+  })
+
+  it('Fase 4: tope de scroll al ras (pb-0 + overscroll-y-none) y etiqueta dinámica "Compartir · <rango>" según el bloque centrado', () => {
+    const queryClient = new QueryClient()
+    const noop = async () => undefined
+
+    const seventeenPhotos = Array.from({ length: 17 }, (_, idx) => {
+      const day = 17 - idx
+      return {
+        id: `p4-${day}`,
+        mediaKey: `couples/c1/photo/p4-${day}.webp`,
+        dateLabel: `${day} dic`,
+        logicalDate: `2026-12-${String(day).padStart(2, '0')}`,
+      }
+    })
+
+    // 1. Con bloque 0 centrado (11 – 17 Dic): botón muestra "Compartir · 11 – 17 Dic", pb-0 y overscroll-y-none
+    const block0Html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={seventeenPhotos}
+            activitiesCount={8}
+            photosCount={17}
+            isUnlocked={true}
+            isFullScreen={true}
+            initialActiveBlockIndex={0}
+            onExportPng={noop}
+            initialBakedBlockUrls={{ 'block-0': 'blob:baked-block-0' }}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+
+    expect(block0Html).toContain('overscroll-y-none')
+    expect(block0Html).not.toContain('overscroll-y-contain')
+    expect(block0Html).toContain('data-mural-block-stack="true" class="w-full flex flex-col pb-0"')
+    expect(block0Html).not.toContain('pb-[calc(5.5rem')
+    expect(block0Html).toContain('data-export-block-id="block-1"')
+    expect(block0Html).toContain('Compartir · 11 – 17 Dic')
+    expect(block0Html).toContain('aria-label="Descargar / Compartir PNG 9:16 (11 – 17 Dic)"')
+
+    // 2. Con bloque 1 centrado (1 – 10 Dic): botón cambia a "Compartir · 1 – 10 Dic" y apunta a block-0
+    const block1Html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={seventeenPhotos}
+            activitiesCount={8}
+            photosCount={17}
+            isUnlocked={true}
+            isFullScreen={true}
+            initialActiveBlockIndex={1}
+            onExportPng={noop}
+            initialBakedBlockUrls={{ 'block-0': 'blob:baked-block-0' }}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+
+    expect(block1Html).toContain('data-export-block-id="block-0"')
+    expect(block1Html).toContain('Compartir · 1 – 10 Dic')
+    expect(block1Html).toContain('aria-label="Descargar / Compartir PNG 9:16 (1 – 10 Dic)"')
+
+    // 3. Con 1 solo bloque (<= 10 fotos): botón mantiene texto limpio "Compartir" sin rango redundante
+    const singleBlockHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="always">
+          <MonthlyYopeWall
+            monthKey="2026-12"
+            monthTitle="Diciembre de 2026"
+            stampTop="DIC"
+            stampBottom="2026"
+            photos={seventeenPhotos.slice(0, 6)}
+            activitiesCount={4}
+            photosCount={6}
+            isUnlocked={true}
+            isFullScreen={true}
+            onExportPng={noop}
+          />
+        </MotionConfig>
+      </QueryClientProvider>
+    )
+
+    expect(singleBlockHtml).toContain('aria-label="Descargar / Compartir PNG 9:16"')
+    expect(singleBlockHtml).toContain('>Compartir<')
+    expect(singleBlockHtml).not.toContain('Compartir · ')
   })
 })
