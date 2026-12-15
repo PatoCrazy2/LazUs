@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { getDb, type DbClient } from '../../db'
 import { coupleMembers, couples } from '../../db/schema'
+import { isProductionEnv, resolveAllowedOrigin } from '../../lib/origin'
 import { authMiddleware, type AuthContextVariables } from '../auth/auth.middleware'
 import {
   INTERNAL_COUPLE_ID_HEADER,
@@ -23,6 +24,7 @@ export const realtimeRouter = new Hono<{
   Bindings: {
     DATABASE_URL?: string
     ENVIRONMENT?: string
+    APP_BASE_URL?: string
     COUPLE_ROOM?: DurableObjectNamespace
   }
   Variables: AuthContextVariables & { db: DbClient }
@@ -31,6 +33,7 @@ export const realtimeRouter = new Hono<{
 /**
  * GET /api/realtime/ws
  * Punto de entrada autenticado al Durable Object:
+ * - Valida cabecera Origin con la misma política estricta por entorno que CORS (B1).
  * - Si el usuario tiene pareja activa en PostgreSQL -> enruta a idFromName(coupleId) (scope: 'couple').
  * - Si aún no tiene pareja activa -> enruta a su sala de espera hibernada user:<userId> (scope: 'user')
  *   para recibir 'couple_paired' al instante sin polling contra PostgreSQL.
@@ -42,6 +45,15 @@ realtimeRouter.get('/ws', authMiddleware, async (c) => {
   const upgradeHeader = c.req.header('upgrade')
   if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
     return c.json({ error: 'Se requiere cabecera Upgrade: websocket' }, 426)
+  }
+
+  const originHeader = c.req.header('origin')
+  if (originHeader !== undefined) {
+    if (!resolveAllowedOrigin(originHeader, c.env)) {
+      return c.json({ error: 'Origen no permitido para conexión en tiempo real' }, 403)
+    }
+  } else if (isProductionEnv(c.env)) {
+    return c.json({ error: 'Cabecera Origin requerida para conexión en tiempo real' }, 403)
   }
 
   const namespace = c.env?.COUPLE_ROOM
