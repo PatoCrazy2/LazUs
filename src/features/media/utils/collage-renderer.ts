@@ -1,34 +1,30 @@
-import type {
-  ActivityCategory,
-  CollageMusicTrack,
-  MonthlyCollageItem,
-  WeeklyCollageHighlight,
-  WeeklyCollageItem,
-} from '../../../../shared'
+import type { MonthlyCollageItem } from '../../../../shared'
 import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
 import { mediaApi } from '../api/media.api'
 import {
   fetchPrivatePhotoBlob,
+  getCachedSubjectCutout,
   getOrCreateSubjectCutout,
+  runWithBoundedConcurrency,
   type CutoutEdgeTouch,
+  type SubjectCutoutResult,
 } from '../cutout'
+import { muralPrefsStore } from '../store/mural-prefs.store'
 import {
-  drawCategoryIconSticker,
-  drawChromeHeartSticker,
-  drawCollageBackdrop,
+  PORTRAIT_BACKDROP_FOCAL_Y,
   drawCoverImage,
-  drawDateStampSticker,
-  drawDieCutPillSticker,
   drawDieCutSilhouette,
-  drawGlossyPolaroid,
-  drawSparkleSticker,
-  drawWrappedText,
+  drawObsidianSilkBackdrop,
   getCollagePalette,
-  type CollagePalette,
+  shouldUseUpperBackdropFocal,
   type CollageTheme,
 } from './collage-stickers'
 import {
-  MAX_MONTHLY_COLLAGE_PHOTOS,
+  partitionPhotosIntoMuralBlocks,
+  type MonthlyYopePhotoItem,
+  type MuralBlock,
+} from './mural-blocks'
+import {
   computeMonthlyYopeWallSlots,
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,
@@ -39,12 +35,35 @@ export type { CollageTheme }
 export const COLLAGE_WIDTH = 1080
 export const COLLAGE_HEIGHT = 1920
 
+const MAX_PARALLEL_EXPORT_DOWNLOADS = 3
+
+export interface ExportCanvasTarget {
+  width: number
+  height: number
+  getContext(contextId: '2d'): CanvasRenderingContext2D | null
+  encodePng(): Promise<Blob | null>
+  release(): void
+}
+
+export interface CollageRenderDeps {
+  getCachedCutout?: (mediaKey: string) => Promise<SubjectCutoutResult | null>
+  requestViewUrls?: (mediaKeys: string[]) => Promise<{ items: Array<{ media_key: string; view_url: string }> }>
+  resolveCutout?: (mediaKey: string, knownSignedUrl?: string | null) => Promise<SubjectCutoutResult>
+  loadImageFromBlob?: (blob: Blob) => Promise<HTMLImageElement | null>
+  createCanvas?: (width: number, height: number) => ExportCanvasTarget
+  loadLayoutPrefs?: (monthKey: string, blockId: string) => Promise<MonthlyWallLayoutPrefs | null>
+}
+
 export interface CollageRenderOptions {
   myName?: string
   partnerName?: string
   theme?: CollageTheme
   silkPalette?: SilkThemePalette
   layoutPrefs?: MonthlyWallLayoutPrefs
+  /** Bloque específico del mural continuo a exportar (8–10 fotos HD). Si se omite, exporta el bloque más reciente. */
+  block?: Pick<MuralBlock, 'blockId' | 'photos' | 'dateRangeLabel'>
+  /** Inyección opcional para pruebas unitarias sin DOM ni red */
+  deps?: CollageRenderDeps
 }
 
 export interface PolaroidSlot {
@@ -55,35 +74,6 @@ export interface PolaroidSlot {
   angleDeg: number
   showTape: boolean
   zOrder: number
-}
-
-export interface ExtractedPhotoEntry {
-  mediaKey: string
-  dateLabel: string
-  ownerName?: string
-  caption?: string | null
-  category?: ActivityCategory
-}
-
-export interface FeaturedMusicEntry {
-  track: CollageMusicTrack
-  ownerName?: string
-  prompt: string
-  dateLabel: string
-}
-
-export function formatWeekRangeLabel(weekStartDate: string, weekEndDate: string): string {
-  const fmt = (iso: string) => {
-    const [y, m, d] = iso.split('-').map(Number)
-    if (!y || !m || !d) return iso
-    const dt = new Date(Date.UTC(y, m - 1, d))
-    return new Intl.DateTimeFormat('es-MX', {
-      day: 'numeric',
-      month: 'short',
-      timeZone: 'UTC',
-    }).format(dt)
-  }
-  return `${fmt(weekStartDate)} – ${fmt(weekEndDate)}`
 }
 
 export function formatShortDateLabel(isoDate: string): string {
@@ -124,97 +114,7 @@ export function formatMonthStampParts(monthKey: string): { monthShort: string; y
 }
 
 /**
- * Extrae hasta 4 entradas de foto de los highlights semanales con metadatos de fecha.
- */
-export function extractWeeklyPhotoEntries(collage: WeeklyCollageItem): ExtractedPhotoEntry[] {
-  const entries: ExtractedPhotoEntry[] = []
-  for (const h of collage.highlights) {
-    const dateLabel = formatShortDateLabel(h.logical_date)
-    if (h.my_media_key && h.my_media_key.includes('/photo/')) {
-      entries.push({
-        mediaKey: h.my_media_key,
-        dateLabel,
-        ownerName: h.my_name,
-        caption: null,
-        category: h.category,
-      })
-    }
-    if (entries.length >= 4) break
-    if (h.partner_media_key && h.partner_media_key.includes('/photo/')) {
-      entries.push({
-        mediaKey: h.partner_media_key,
-        dateLabel,
-        ownerName: h.partner_name,
-        caption: null,
-        category: h.category,
-      })
-    }
-    if (entries.length >= 4) break
-  }
-  return entries
-}
-
-/**
- * Extrae el primer reto de música revelado con track disponible.
- */
-export function extractFeaturedMusicHighlight(
-  highlights: WeeklyCollageHighlight[]
-): FeaturedMusicEntry | null {
-  for (const h of highlights) {
-    if (h.my_music_track) {
-      return {
-        track: h.my_music_track,
-        ownerName: h.my_name,
-        prompt: h.prompt,
-        dateLabel: formatShortDateLabel(h.logical_date),
-      }
-    }
-    if (h.partner_music_track) {
-      return {
-        track: h.partner_music_track,
-        ownerName: h.partner_name,
-        prompt: h.prompt,
-        dateLabel: formatShortDateLabel(h.logical_date),
-      }
-    }
-  }
-  return null
-}
-
-/**
- * Extrae hasta `maxCount` categorías únicas presentes en la semana/mes para stickers de ícono.
- */
-export function extractStickerCategories(
-  highlights: WeeklyCollageHighlight[],
-  topCategories?: Array<{ category: ActivityCategory; count: number }>,
-  maxCount = 5
-): ActivityCategory[] {
-  const seen = new Set<ActivityCategory>()
-  const result: ActivityCategory[] = []
-
-  if (topCategories) {
-    for (const stat of topCategories) {
-      if (!seen.has(stat.category)) {
-        seen.add(stat.category)
-        result.push(stat.category)
-      }
-      if (result.length >= maxCount) return result
-    }
-  }
-
-  for (const h of highlights) {
-    if (!seen.has(h.category)) {
-      seen.add(h.category)
-      result.push(h.category)
-    }
-    if (result.length >= maxCount) return result
-  }
-
-  return result
-}
-
-/**
- * Calcula los slots curados edge-to-edge estilo Yope para el Mural Mensual (1 a 12 siluetas)
+ * Calcula los slots curados edge-to-edge estilo Yope para el Mural LazUs (1 a 14 siluetas)
  * dentro del lienzo 1080×1920, garantizando superposición armónica a pantalla completa.
  */
 export function computeMonthlyYopeSlots(photoCount: number): PolaroidSlot[] {
@@ -233,7 +133,7 @@ export function computeMonthlyYopeSlots(photoCount: number): PolaroidSlot[] {
   }))
 }
 
-async function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement | null> {
+async function defaultLoadImageFromBlob(blob: Blob): Promise<HTMLImageElement | null> {
   if (typeof URL === 'undefined' || !URL.createObjectURL || typeof Image === 'undefined') {
     return null
   }
@@ -252,280 +152,54 @@ async function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement | null> {
   })
 }
 
-async function loadImageFromSignedMediaKey(mediaKey: string): Promise<HTMLImageElement | null> {
-  try {
-    const { view_url } = await mediaApi.requestViewUrl(mediaKey)
-    const isSameOrigin =
-      typeof window !== 'undefined' && view_url.startsWith(window.location.origin)
-    const res = await fetch(view_url, {
-      credentials: isSameOrigin ? 'include' : 'omit',
-    })
-    if (!res.ok) return null
-    const blob = await res.blob()
-    const objectUrl = URL.createObjectURL(blob)
-
-    return await new Promise<HTMLImageElement | null>((resolve) => {
-      const img = new Image()
-      img.onload = () => {
-        URL.revokeObjectURL(objectUrl)
-        resolve(img)
-      }
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl)
-        resolve(null)
-      }
-      img.src = objectUrl
-    })
-  } catch {
-    return null
-  }
-}
-
-function drawCategoryIconRow(
-  ctx: CanvasRenderingContext2D,
-  categories: ActivityCategory[],
-  centerY: number,
-  radius: number,
-  isNight: boolean
-): void {
-  if (categories.length === 0) return
-  const spacing = Math.min(165, Math.floor(760 / Math.max(1, categories.length)))
-  const startX = COLLAGE_WIDTH / 2 - ((categories.length - 1) * spacing) / 2
-  const angles = [-8, 6, -5, 9, -7]
-
-  categories.forEach((category, idx) => {
-    const cx = startX + idx * spacing
-    const cy = centerY + (idx % 2 === 0 ? -12 : 14)
-    drawCategoryIconSticker(ctx, {
-      cx,
-      cy,
-      category,
-      radius,
-      angleDeg: angles[idx % angles.length]!,
-      isNight,
-    })
-  })
-}
-
-function drawFooter(ctx: CanvasRenderingContext2D, label: string, palette: CollagePalette): void {
-  ctx.save()
-  ctx.fillStyle = palette.mutedText
-  ctx.font = '600 23px system-ui, -apple-system, sans-serif'
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.fillText(label, 76, COLLAGE_HEIGHT - 58)
-
-  ctx.fillStyle = palette.accent
-  ctx.textAlign = 'right'
-  ctx.font = '800 23px system-ui, -apple-system, sans-serif'
-  ctx.fillText('lazus.app', COLLAGE_WIDTH - 76, COLLAGE_HEIGHT - 58)
-  ctx.restore()
-}
-
-/**
- * Renderiza el PNG 9:16 (1080×1920) del Álbum Semanal:
- * Polaroids brillantes juntas + stickers die-cut de ícono de categoría + sello de fecha + corazón cromado.
- * Sin respuestas de prompts ni bloques de texto largos.
- */
-export async function renderWeeklyCollageCanvas(
-  collage: WeeklyCollageItem,
-  options: CollageRenderOptions = {}
-): Promise<Blob> {
-  const palette = getCollagePalette(options.silkPalette ?? silkThemeStore.getPalette())
-
+function createDefaultExportCanvas(width: number, height: number): ExportCanvasTarget {
   const canvas = document.createElement('canvas')
-  canvas.width = COLLAGE_WIDTH
-  canvas.height = COLLAGE_HEIGHT
-  const ctx = canvas.getContext('2d')
-  if (!ctx) {
-    throw new Error('No se pudo inicializar Canvas 2D para generar el collage')
+  canvas.width = width
+  canvas.height = height
+  return {
+    get width() {
+      return canvas.width
+    },
+    set width(v: number) {
+      canvas.width = v
+    },
+    get height() {
+      return canvas.height
+    },
+    set height(v: number) {
+      canvas.height = v
+    },
+    getContext(contextId: '2d') {
+      return canvas.getContext(contextId)
+    },
+    async encodePng() {
+      return await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((out) => resolve(out), 'image/png')
+      )
+    },
+    release() {
+      canvas.width = 0
+      canvas.height = 0
+    },
   }
+}
 
-  // 1. Fondo editorial Liquid Crystal
-  drawCollageBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
-
-  // 2. Cabecera minimalista + sello de fecha
-  const padX = 76
-  ctx.fillStyle = palette.accent
-  ctx.font = '700 24px system-ui, -apple-system, sans-serif'
-  ctx.fillText('LAZUS · ÁLBUM SEMANAL', padX, 118)
-
-  const coupleTitle =
-    options.myName && options.partnerName
-      ? `${options.myName} & ${options.partnerName}`
-      : 'Nuestra Semana'
-  ctx.fillStyle = palette.primaryText
-  ctx.font = '800 58px system-ui, -apple-system, sans-serif'
-  drawWrappedText(ctx, coupleTitle, padX, 190, 680, 64, 1)
-
-  const rangeLabel = formatWeekRangeLabel(collage.week_start_date, collage.week_end_date)
-  ctx.fillStyle = palette.mutedText
-  ctx.font = '600 28px system-ui, -apple-system, sans-serif'
-  ctx.fillText(rangeLabel, padX, 240)
-
-  drawDateStampSticker(
-    ctx,
-    COLLAGE_WIDTH - 178,
-    152,
-    'SEMANA',
-    formatShortDateLabel(collage.week_start_date).toUpperCase(),
-    6,
-    false,
-    palette.accent,
-    palette.blushBg
-  )
-
-  // 3. Cargar fotos privadas de R2
-  const photoEntries = extractWeeklyPhotoEntries(collage)
-  const loadedPhotoImages = await Promise.all(
-    photoEntries.map((entry) => loadImageFromSignedMediaKey(entry.mediaKey))
-  )
-  const loadedPhotos = photoEntries
-    .map((entry, idx) => ({ entry, image: loadedPhotoImages[idx] }))
-    .filter((item): item is { entry: ExtractedPhotoEntry; image: HTMLImageElement } =>
-      Boolean(item.image)
-    )
-
-  const categories = extractStickerCategories(collage.highlights, undefined, 5)
-
-  // 4. Composición 100% visual (Polaroids + stickers die-cut de ícono de categoría)
-  if (loadedPhotos.length === 0) {
-    // Sin fotos: composición de stickers de íconos de categoría alrededor del corazón cromado
-    drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 760, 145, -6, palette.isNight)
-    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 + 230, 560, 56, 15, palette.isNight)
-    drawSparkleSticker(ctx, COLLAGE_WIDTH / 2 - 235, 920, 44, -12, palette.isNight)
-    drawCategoryIconRow(ctx, categories, 1160, 64, palette.isNight)
-  } else if (loadedPhotos.length === 1) {
-    const p = loadedPhotos[0]!
-    drawGlossyPolaroid(ctx, {
-      cx: COLLAGE_WIDTH / 2,
-      cy: 845,
-      width: 700,
-      height: 840,
-      angleDeg: -2.2,
-      image: p.image,
-      dateLabel: p.entry.dateLabel,
-      showTape: true,
-      tapeAngleDeg: 3.5,
-      isNight: palette.isNight,
-    })
-    drawChromeHeartSticker(ctx, 175, 455, 74, -12, palette.isNight)
-    drawSparkleSticker(ctx, COLLAGE_WIDTH - 165, 470, 46, 14, palette.isNight)
-    drawCategoryIconRow(ctx, categories, 1470, 56, palette.isNight)
-  } else if (loadedPhotos.length === 2) {
-    const [p1, p2] = loadedPhotos
-    drawGlossyPolaroid(ctx, {
-      cx: 348,
-      cy: 695,
-      width: 495,
-      height: 595,
-      angleDeg: -5.0,
-      image: p1!.image,
-      dateLabel: p1!.entry.dateLabel,
-      showTape: true,
-      tapeAngleDeg: 4,
-      isNight: palette.isNight,
-    })
-    drawGlossyPolaroid(ctx, {
-      cx: 735,
-      cy: 1030,
-      width: 495,
-      height: 595,
-      angleDeg: 4.5,
-      image: p2!.image,
-      dateLabel: p2!.entry.dateLabel,
-      showTape: true,
-      tapeAngleDeg: -5,
-      isNight: palette.isNight,
-    })
-    drawChromeHeartSticker(ctx, 845, 510, 74, 10, palette.isNight)
-    drawSparkleSticker(ctx, 210, 1140, 46, -10, palette.isNight)
-    drawCategoryIconRow(ctx, categories, 1520, 54, palette.isNight)
-  } else {
-    const slots = [
-      { cx: 315, cy: 590, angleDeg: -4.8, showTape: true },
-      { cx: 760, cy: 620, angleDeg: 4.2, showTape: true },
-      { cx: 325, cy: 1110, angleDeg: 3.4, showTape: false },
-      { cx: 755, cy: 1090, angleDeg: -4.0, showTape: true },
-    ]
-    loadedPhotos.slice(0, 4).forEach((p, idx) => {
-      const slot = slots[idx]!
-      drawGlossyPolaroid(ctx, {
-        cx: slot.cx,
-        cy: slot.cy,
-        width: 445,
-        height: 534,
-        angleDeg: slot.angleDeg,
-        image: p.image,
-        dateLabel: p.entry.dateLabel,
-        showTape: slot.showTape,
-        isNight: palette.isNight,
-      })
-    })
-    drawChromeHeartSticker(ctx, COLLAGE_WIDTH / 2, 855, 68, -8, palette.isNight)
-    drawSparkleSticker(ctx, COLLAGE_WIDTH - 110, 345, 42, 14, palette.isNight)
-    drawCategoryIconRow(ctx, categories, 1545, 52, palette.isNight)
-  }
-
-  // 5. Pill discreto de conteo y pie
-  drawDieCutPillSticker(ctx, {
-    cx: COLLAGE_WIDTH / 2,
-    cy: 1715,
-    text: `♥ ${collage.activities_count} ${collage.activities_count === 1 ? 'recuerdo' : 'recuerdos'}`,
-    angleDeg: -1.8,
-    bgStart: palette.silk.brandMagenta,
-    bgEnd: palette.silk.brandPink,
-    fontSize: 24,
-    isNight: false,
-  })
-
-  drawFooter(ctx, 'Guardado en privado · Álbum semanal', palette)
-
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob((out) => resolve(out), 'image/png')
-  )
-  if (!blob) {
-    throw new Error('No se pudo exportar la imagen PNG del collage semanal')
-  }
-  return blob
+function mapCollagePhotosToWallItems(collage: MonthlyCollageItem): MonthlyYopePhotoItem[] {
+  return collage.photos.map((p) => ({
+    id: p.id ?? `${collage.month_key}-${p.media_key}`,
+    mediaKey: p.media_key,
+    dateLabel: formatShortDateLabel(p.logical_date),
+    logicalDate: p.logical_date,
+  }))
 }
 
 /**
- * Dibuja el fondo Seda Obsidiana (negro profundo con resplandor tenue del tema activo)
- * para el póster 9:16 del Modo LazUs.
- */
-function drawObsidianSilkBackdrop(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  palette: CollagePalette
-): void {
-  ctx.fillStyle = '#07080D'
-  ctx.fillRect(0, 0, width, height)
-
-  const glowTop = ctx.createRadialGradient(width * 0.18, height * 0.12, 0, width * 0.18, height * 0.12, width * 0.85)
-  glowTop.addColorStop(0, `${palette.silk.brandMagenta}2A`)
-  glowTop.addColorStop(1, 'rgba(7, 8, 13, 0)')
-  ctx.fillStyle = glowTop
-  ctx.fillRect(0, 0, width, height)
-
-  const glowBottom = ctx.createRadialGradient(width * 0.86, height * 0.84, 0, width * 0.86, height * 0.84, width * 0.8)
-  glowBottom.addColorStop(0, `${palette.silk.brandPink}22`)
-  glowBottom.addColorStop(1, 'rgba(7, 8, 13, 0)')
-  ctx.fillStyle = glowBottom
-  ctx.fillRect(0, 0, width, height)
-
-  const silkFold = ctx.createLinearGradient(0, 0, width, height)
-  silkFold.addColorStop(0, 'rgba(255, 255, 255, 0.04)')
-  silkFold.addColorStop(0.45, 'rgba(255, 255, 255, 0)')
-  silkFold.addColorStop(1, 'rgba(255, 255, 255, 0.025)')
-  ctx.fillStyle = silkFold
-  ctx.fillRect(0, 0, width, height)
-}
-
-/**
- * Renderiza el PNG 9:16 (1080×1920) puro del Mural Mensual (Modo LazUs):
- * únicamente las fotos y siluetas acomodadas sobre Seda Obsidiana, sin fechas ni textos.
+ * Renderiza el PNG 9:16 HD (1080×1920) del bloque seleccionado del Mural LazUs:
+ * - Usa las 8–10 fotos HD del bloque centrado (o el bloque más reciente si no se indica `options.block`).
+ * - Firma en un solo lote (`mediaApi.requestViewUrls`) cualquier foto que aún no esté cacheada en Dexie.
+ * - Aplica las `layoutPrefs` persistidas del bloque (`mural_wall_prefs`) y el mismo `focalY` de `backdrop`
+ *   para lograr paridad visual 1:1 con el lienzo en pantalla.
+ * - Libera el backing store del Canvas (`width = 0; height = 0`) en `finally` (protección iOS Safari Jetsam).
  */
 export async function renderMonthlyCollageCanvas(
   collage: MonthlyCollageItem,
@@ -533,154 +207,238 @@ export async function renderMonthlyCollageCanvas(
 ): Promise<Blob> {
   const palette = getCollagePalette(options.silkPalette ?? silkThemeStore.getPalette())
 
-  const canvas = document.createElement('canvas')
-  canvas.width = COLLAGE_WIDTH
-  canvas.height = COLLAGE_HEIGHT
-  const ctx = canvas.getContext('2d')
-  if (!ctx) {
-    throw new Error('No se pudo inicializar Canvas 2D para generar el collage mensual')
+  const getCachedCutout = options.deps?.getCachedCutout ?? getCachedSubjectCutout
+  const requestViewUrls =
+    options.deps?.requestViewUrls ?? ((keys: string[]) => mediaApi.requestViewUrls(keys))
+  const resolveCutout =
+    options.deps?.resolveCutout ??
+    ((mediaKey: string, knownSignedUrl?: string | null) =>
+      getOrCreateSubjectCutout({
+        mediaKey,
+        loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey, knownSignedUrl),
+      }))
+  const loadImageFromBlob = options.deps?.loadImageFromBlob ?? defaultLoadImageFromBlob
+  const createCanvas = options.deps?.createCanvas ?? createDefaultExportCanvas
+  const loadLayoutPrefs =
+    options.deps?.loadLayoutPrefs ??
+    ((monthKey: string, blockId: string) => muralPrefsStore.loadPrefs(monthKey, blockId))
+
+  // 1. Determinar el bloque objetivo (8–10 fotos HD) y sus layoutPrefs persistidas
+  let targetBlockId: string | null = options.block?.blockId ?? null
+  let targetPhotos: MonthlyYopePhotoItem[]
+
+  if (options.block) {
+    targetPhotos = [...options.block.photos]
+  } else {
+    const partitioned = partitionPhotosIntoMuralBlocks(mapCollagePhotosToWallItems(collage))
+    const latestBlock = partitioned[0]
+    targetBlockId = latestBlock?.blockId ?? null
+    targetPhotos = latestBlock ? [...latestBlock.photos] : []
   }
 
-  // 1. Fondo Seda Obsidiana sincronizado con el Modo LazUs
-  drawObsidianSilkBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
+  let effectiveLayoutPrefs: MonthlyWallLayoutPrefs | undefined = options.layoutPrefs
+  if (!effectiveLayoutPrefs && targetBlockId) {
+    effectiveLayoutPrefs = (await loadLayoutPrefs(collage.month_key, targetBlockId)) ?? undefined
+  }
 
-  // 2. Resolver como máximo las 14 fotos más recientes desde Dexie / cola secuencial (protección de memoria iOS Safari)
-  const photoItems = collage.photos.slice(0, MAX_MONTHLY_COLLAGE_PHOTOS)
+  // 2. Firmar en un solo lote las fotos del bloque que aún no estén en Dexie (0 firmas 1-a-1 secuenciales)
+  const batchSignedUrls = new Map<string, string>()
+  if (targetPhotos.length > 0) {
+    const uncachedKeysSet = new Set<string>()
+    for (const photo of targetPhotos) {
+      const cachedCutout = await getCachedCutout(photo.mediaKey)
+      if (!cachedCutout) {
+        uncachedKeysSet.add(photo.mediaKey)
+      }
+    }
+    const uncachedKeys = Array.from(uncachedKeysSet)
+    if (uncachedKeys.length > 0) {
+      try {
+        const batch = await requestViewUrls(uncachedKeys)
+        for (const item of batch.items) {
+          batchSignedUrls.set(item.media_key, item.view_url)
+        }
+      } catch {
+        // Si falla el lote, fetchPrivatePhotoBlob hará fallback individual
+      }
+    }
+  }
+
+  // 3. Resolver recortes HD del bloque con concurrencia de descarga acotada (= 3); ONNX permanece secuencial (= 1)
+  const cutoutsByKey = new Map<string, SubjectCutoutResult>()
+  await runWithBoundedConcurrency(
+    targetPhotos,
+    MAX_PARALLEL_EXPORT_DOWNLOADS,
+    async (photo) => {
+      try {
+        const cutout = await resolveCutout(photo.mediaKey, batchSignedUrls.get(photo.mediaKey))
+        cutoutsByKey.set(photo.mediaKey, cutout)
+      } catch {
+        // Si una foto privada falla al descargarse, continuar con el resto del bloque
+      }
+    }
+  )
+
   const loadedEntries: Array<{
     id: string
-    photo: MonthlyCollageItem['photos'][number]
+    mediaKey: string
     cutoutImage: HTMLImageElement
     fullImage: HTMLImageElement
     hasSilhouette: boolean
     coverage?: number
+    qualityScore?: number
+    aspectRatio: number | null
     touchesEdges: CutoutEdgeTouch
   }> = []
 
-  for (let i = 0; i < photoItems.length; i++) {
-    const photo = photoItems[i]!
-    try {
-      const cutout = await getOrCreateSubjectCutout({
-        mediaKey: photo.media_key,
-        loadSourceBlob: () => fetchPrivatePhotoBlob(photo.media_key),
-      })
-      const cutoutImage = await loadImageFromBlob(cutout.blob)
-      if (!cutoutImage) continue
+  for (const photo of targetPhotos) {
+    const cutout = cutoutsByKey.get(photo.mediaKey)
+    if (!cutout) continue
 
-      const fullImage =
-        cutout.fullBlob && cutout.fullBlob !== cutout.blob
-          ? (await loadImageFromBlob(cutout.fullBlob)) ?? cutoutImage
-          : cutoutImage
+    const cutoutImage = await loadImageFromBlob(cutout.blob)
+    if (!cutoutImage) continue
 
-      loadedEntries.push({
-        id: `${collage.id}-${i}-${photo.media_key}`,
-        photo,
-        cutoutImage,
-        fullImage,
-        hasSilhouette: cutout.mode === 'silhouette',
-        coverage: cutout.coverage,
-        touchesEdges: cutout.touchesEdges,
-      })
-    } catch {
-      // Si una foto privada falla al descargarse, continuar con el resto del mural
-    }
+    const fullImage =
+      cutout.fullBlob && cutout.fullBlob !== cutout.blob
+        ? (await loadImageFromBlob(cutout.fullBlob)) ?? cutoutImage
+        : cutoutImage
+
+    const natW = cutout.width || cutoutImage.naturalWidth || cutoutImage.width
+    const natH = cutout.height || cutoutImage.naturalHeight || cutoutImage.height
+
+    loadedEntries.push({
+      id: photo.id,
+      mediaKey: photo.mediaKey,
+      cutoutImage,
+      fullImage,
+      hasSilhouette: cutout.mode === 'silhouette',
+      coverage: cutout.coverage,
+      qualityScore: cutout.qualityScore,
+      aspectRatio: natW > 0 && natH > 0 ? natW / natH : null,
+      touchesEdges: cutout.touchesEdges,
+    })
   }
 
-  // 3. Mosaico Yope a pantalla completa 9:16 tal cual lo acomodó el usuario (sin textos ni fechas)
-  if (loadedEntries.length > 0) {
-    const entryById = new Map(loadedEntries.map((e) => [e.id, e]))
-    const placements = planMonthlyYopeComposition(
-      loadedEntries.map((e) => ({
-        id: e.id,
-        mediaKey: e.photo.media_key,
-        hasSilhouette: e.hasSilhouette,
-        coverage: e.coverage ?? null,
-        touchesEdges: e.touchesEdges,
-      })),
-      options.layoutPrefs
-    )
+  // 4. Renderizar mosaico Yope 1080×1920 sobre Seda Obsidiana y liberar Canvas siempre en finally
+  const canvas = createCanvas(COLLAGE_WIDTH, COLLAGE_HEIGHT)
+  let blob: Blob | null = null
+  try {
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      throw new Error('No se pudo inicializar Canvas 2D para generar el collage mensual')
+    }
 
-    const wallTopY = 0
-    const wallHeight = COLLAGE_HEIGHT
-    const wallBottomY = COLLAGE_HEIGHT
+    drawObsidianSilkBackdrop(ctx, COLLAGE_WIDTH, COLLAGE_HEIGHT, palette)
 
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(0, wallTopY, COLLAGE_WIDTH, wallHeight)
-    ctx.clip()
+    if (loadedEntries.length > 0) {
+      const entryById = new Map(loadedEntries.map((e) => [e.id, e]))
+      const placements = planMonthlyYopeComposition(
+        loadedEntries.map((e) => ({
+          id: e.id,
+          mediaKey: e.mediaKey,
+          hasSilhouette: e.hasSilhouette,
+          coverage: e.coverage ?? null,
+          qualityScore: e.qualityScore ?? null,
+          aspectRatio: e.aspectRatio,
+          touchesEdges: e.touchesEdges,
+        })),
+        effectiveLayoutPrefs ?? { shuffleSeed: 0, modeOverrides: {} }
+      )
 
-    const ordered = [...placements].sort((a, b) => a.slot.zOrder - b.slot.zOrder)
+      const wallTopY = 0
+      const wallHeight = COLLAGE_HEIGHT
+      const wallBottomY = COLLAGE_HEIGHT
+      const edgeBleedPx = Math.round(COLLAGE_WIDTH * 0.008)
 
-    for (const placement of ordered) {
-      const entry = entryById.get(placement.id)
-      if (!entry) continue
-      const { slot } = placement
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(0, wallTopY, COLLAGE_WIDTH, wallHeight)
+      ctx.clip()
 
-      const boxW = Math.round((slot.widthPct / 100) * COLLAGE_WIDTH)
-      const boxH = Math.round((slot.maxHeightPct / 100) * wallHeight)
+      const ordered = [...placements].sort((a, b) => a.slot.zOrder - b.slot.zOrder)
 
-      if (placement.renderMode === 'full') {
-        const cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
-        const cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
-        ctx.save()
-        ctx.translate(cx, cy)
-        ctx.rotate((slot.angleDeg * Math.PI) / 180)
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'
-        ctx.shadowBlur = 18
-        ctx.shadowOffsetX = 0
-        ctx.shadowOffsetY = 8
-        drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 6)
-        ctx.restore()
-      } else {
-        const img = entry.cutoutImage
-        const natW = Math.max(1, img.naturalWidth || img.width)
-        const natH = Math.max(1, img.naturalHeight || img.height)
-        const scale = Math.min(boxW / natW, boxH / natH)
-        const drawW = Math.round(natW * scale)
-        const drawH = Math.round(natH * scale)
+      for (const placement of ordered) {
+        const entry = entryById.get(placement.id)
+        if (!entry) continue
+        const { slot } = placement
 
-        let cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
-        let cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
-        const hasManualOffset = Boolean(options.layoutPrefs?.positionOffsets?.[entry.photo.media_key])
+        const boxW = Math.round((slot.widthPct / 100) * COLLAGE_WIDTH)
+        const boxH = Math.round((slot.maxHeightPct / 100) * wallHeight)
 
-        // Mismo anclaje de bordes que MonthlyYopeWall para cero cortes flotando
-        if (!hasManualOffset) {
-          if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
-            cy = Math.round(wallBottomY - drawH / 2 + 8)
-          } else if (
-            slot.anchor === 'right-edge' &&
-            entry.touchesEdges.right &&
-            !entry.touchesEdges.left
-          ) {
-            cx = Math.round(COLLAGE_WIDTH - drawW / 2 + 8)
-          } else if (
-            slot.anchor === 'left-edge' &&
-            entry.touchesEdges.left &&
-            !entry.touchesEdges.right
-          ) {
-            cx = Math.round(drawW / 2 - 8)
+        if (placement.renderMode === 'full') {
+          const cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
+          const cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
+          const imgW = entry.fullImage.naturalWidth || entry.fullImage.width || 1
+          const imgH = entry.fullImage.naturalHeight || entry.fullImage.height || 1
+          const imgRatio = imgW / Math.max(1, imgH)
+          const boxRatio = boxW / Math.max(1, boxH)
+          const focalY = shouldUseUpperBackdropFocal(imgRatio, boxRatio)
+            ? PORTRAIT_BACKDROP_FOCAL_Y
+            : 0.5
+
+          ctx.save()
+          ctx.translate(cx, cy)
+          ctx.rotate((slot.angleDeg * Math.PI) / 180)
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'
+          ctx.shadowBlur = 18
+          ctx.shadowOffsetX = 0
+          ctx.shadowOffsetY = 8
+          drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 6, focalY)
+          ctx.restore()
+        } else {
+          const img = entry.cutoutImage
+          const natW = Math.max(1, img.naturalWidth || img.width)
+          const natH = Math.max(1, img.naturalHeight || img.height)
+          const scale = Math.min(boxW / natW, boxH / natH)
+          const drawW = Math.round(natW * scale)
+          const drawH = Math.round(natH * scale)
+
+          let cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
+          let cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
+          const hasManualOffset = Boolean(effectiveLayoutPrefs?.positionOffsets?.[entry.mediaKey])
+
+          // Mismo anclaje de bordes que MuralBlockCanvas y mural-block-baker para paridad 1:1
+          if (!hasManualOffset) {
+            if (slot.anchor === 'top-center' && entry.touchesEdges.top && !entry.touchesEdges.bottom) {
+              cy = Math.round(wallTopY + drawH / 2 - edgeBleedPx)
+            } else if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
+              cy = Math.round(wallBottomY - drawH / 2 + edgeBleedPx)
+            } else if (
+              slot.anchor === 'right-edge' &&
+              entry.touchesEdges.right &&
+              !entry.touchesEdges.left
+            ) {
+              cx = Math.round(COLLAGE_WIDTH - drawW / 2 + edgeBleedPx)
+            } else if (
+              slot.anchor === 'left-edge' &&
+              entry.touchesEdges.left &&
+              !entry.touchesEdges.right
+            ) {
+              cx = Math.round(drawW / 2 - edgeBleedPx)
+            }
           }
-        }
 
-        drawDieCutSilhouette(ctx, {
-          cx,
-          cy,
-          maxWidth: boxW,
-          maxHeight: boxH,
-          angleDeg: slot.angleDeg,
-          image: img,
-          borderWidth: 0,
-        })
+          drawDieCutSilhouette(ctx, {
+            cx,
+            cy,
+            maxWidth: boxW,
+            maxHeight: boxH,
+            angleDeg: slot.angleDeg,
+            image: img,
+            borderWidth: 0,
+            shadowColor: 'rgba(15, 23, 42, 0.30)',
+          })
+        }
       }
+
+      ctx.restore()
     }
 
-    ctx.restore()
+    blob = await canvas.encodePng()
+  } finally {
+    canvas.release()
   }
 
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob((out) => resolve(out), 'image/png')
-  )
-  canvas.width = 0
-  canvas.height = 0
   if (!blob) {
     throw new Error('No se pudo exportar la imagen PNG del collage mensual')
   }
@@ -708,7 +466,7 @@ export async function shareOrDownloadCollageImage(params: {
     try {
       await navigator.share({
         files: [file],
-        title: params.title ?? 'Nuestro Álbum · LazUs',
+        title: params.title ?? 'Nuestro Mural · LazUs',
         text: params.text ?? 'Nuestros mejores momentos juntos ❤️',
       })
       return 'shared'

@@ -10,7 +10,7 @@ import {
   markPairingCelebrationShown,
   useCouple,
 } from '../couple/hooks/useCouple'
-import { MONTHLY_COLLAGES_QUERY_KEY, WEEKLY_COLLAGES_QUERY_KEY } from '../media/query-keys'
+import { MONTHLY_COLLAGES_QUERY_KEY } from '../media/query-keys'
 import { CoupleRealtimeClient, type RealtimeConnectionStatus } from './realtime.client'
 import {
   type AffectionPulse,
@@ -195,7 +195,6 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
         invalidateActivityHistory: () => {
           void queryClient.invalidateQueries({ queryKey: ACTIVITY_HISTORY_QUERY_KEY })
           void queryClient.invalidateQueries({ queryKey: ACTIVITY_CALENDAR_QUERY_KEY })
-          void queryClient.invalidateQueries({ queryKey: WEEKLY_COLLAGES_QUERY_KEY })
           void queryClient.invalidateQueries({ queryKey: MONTHLY_COLLAGES_QUERY_KEY })
         },
         invalidateMonthlyCollages: () => {
@@ -250,7 +249,6 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
           invalidateActivityHistory: () => {
             void queryClient.invalidateQueries({ queryKey: ACTIVITY_HISTORY_QUERY_KEY })
             void queryClient.invalidateQueries({ queryKey: ACTIVITY_CALENDAR_QUERY_KEY })
-            void queryClient.invalidateQueries({ queryKey: WEEKLY_COLLAGES_QUERY_KEY })
             void queryClient.invalidateQueries({ queryKey: MONTHLY_COLLAGES_QUERY_KEY })
           },
           invalidateMonthlyCollages: () => {

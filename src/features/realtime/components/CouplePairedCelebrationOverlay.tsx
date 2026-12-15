@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { LiquidChromeAnchor } from '../../../components/ui/LiquidChromeBurstCanvas'
 import { PairingSuccessScene } from '../../../components/ui/PairingSuccessScene'
+import { extractFirstName } from '../../../lib/displayName'
 import type { PairingCelebration } from '../realtime.context'
 
 interface CouplePairedCelebrationOverlayProps {
@@ -9,12 +10,6 @@ interface CouplePairedCelebrationOverlayProps {
   onDismiss?: () => void
   /** Optional prop to skip the WebGL burst intro (useful for tests). */
   skipBurst?: boolean
-}
-
-function extractPartnerFirstName(displayName?: string | null): string {
-  const trimmed = (displayName ?? '').trim()
-  if (!trimmed) return 'Amor'
-  return trimmed.split(/\s+/)[0] || 'Amor'
 }
 
 export function CouplePairedCelebrationOverlay({
@@ -36,7 +31,7 @@ export function CouplePairedCelebrationOverlay({
   }, [])
 
   const isVisible = celebration !== null && celebration.id !== dismissedId
-  const partnerFirstName = extractPartnerFirstName(celebration?.partnerDisplayName)
+  const partnerFirstName = extractFirstName(celebration?.partnerDisplayName, 'Amor')
 
   const handleDismiss = () => {
     if (celebration) {

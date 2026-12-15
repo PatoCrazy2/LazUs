@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAppShell } from '../components/layout/AppShellContext'
 import { TabCascadeContainer, TabCascadeItem } from '../components/layout/TabCascade'
 import { ChromeButton, CrystalIconButton, CrystalPillButton, GlassPanel } from '../components/ui'
+import { extractFirstName } from '../lib/displayName'
 import { usePwaInstall } from '../lib/pwaInstallStore'
 import { TodayActivityCard } from '../features/activities/components'
 import { useTodayActivity } from '../features/activities/hooks/useTodayActivity'
@@ -130,7 +131,8 @@ export function TodayPage() {
     writeDismissedKey(ANDROID_INSTALL_TIP_STORAGE_KEY_PREFIX, user?.id)
   }
 
-  const firstName = (user?.displayName || 'Amor').trim().split(/\s+/)[0] || 'Amor'
+  const firstName = extractFirstName(user?.displayName, 'Amor')
+  const partnerFirstName = extractFirstName(partner?.display_name, 'tu pareja')
   const greeting = getTimeOfDayGreeting()
   const editorialDate = formatEditorialMonthDay(activity?.logical_date ?? getTodayLocalDate())
   const hasAnsweredToday = Boolean(activity?.my_submission)
@@ -188,7 +190,7 @@ export function TodayPage() {
             onSealed={handleActivitySealed}
             onSealingChange={setIsSealing}
             waitingFooterSlot={
-              <ContextualPushPrompt partnerName={partner.display_name} variant="post_submission" />
+              <ContextualPushPrompt partnerName={partnerFirstName} variant="post_submission" />
             }
           />
         </div>
@@ -204,7 +206,7 @@ export function TodayPage() {
           >
             {hasAnsweredToday && (
               <AffectionGestureCard
-                partnerName={partner.display_name}
+                partnerName={partnerFirstName}
                 disabled={isSendingAffection}
                 cooldownSeconds={affectionCooldownSeconds}
                 onSend={() => sendQuickAffection({ skipFloatingBurst: true })}
@@ -275,7 +277,7 @@ export function TodayPage() {
                   <p className="pr-2 text-[11.5px] font-ui-soft leading-relaxed text-[var(--brand-text-muted)]">
                     <strong className="text-[var(--brand-text)]">Tip de pulsera:</strong> al tocar tu
                     pulsera accedes directo a la actividad diaria; si ya contestaste y{' '}
-                    <strong className="text-[var(--brand-text)]">{partner.display_name}</strong> aún
+                    <strong className="text-[var(--brand-text)]">{partnerFirstName}</strong> aún
                     no, acercarla le enviará un latido.
                   </p>
                 </GlassPanel>

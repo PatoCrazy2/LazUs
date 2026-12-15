@@ -7,7 +7,7 @@ import { useCouple } from '../../couple/hooks/useCouple'
 import { ActivitiesApiError, activitiesApi } from '../api/activities.api'
 import { activitiesStore } from '../store/activities.store'
 import {
-  WEEKLY_COLLAGES_QUERY_KEY,
+  MONTHLY_COLLAGES_QUERY_KEY,
   mediaApi,
   pendingMediaStore,
   prewarmSubjectCutout,
@@ -105,7 +105,7 @@ export function useTodayActivity() {
         await queryClient.invalidateQueries({ queryKey: TODAY_ACTIVITY_QUERY_KEY })
         await queryClient.invalidateQueries({ queryKey: ACTIVITY_HISTORY_QUERY_KEY })
         await queryClient.invalidateQueries({ queryKey: ACTIVITY_CALENDAR_QUERY_KEY })
-        await queryClient.invalidateQueries({ queryKey: WEEKLY_COLLAGES_QUERY_KEY })
+        await queryClient.invalidateQueries({ queryKey: MONTHLY_COLLAGES_QUERY_KEY })
         return
       }
 
@@ -215,7 +215,7 @@ export function useTodayActivity() {
         await queryClient.invalidateQueries({ queryKey: TODAY_ACTIVITY_QUERY_KEY })
         await queryClient.invalidateQueries({ queryKey: ACTIVITY_HISTORY_QUERY_KEY })
         await queryClient.invalidateQueries({ queryKey: ACTIVITY_CALENDAR_QUERY_KEY })
-        await queryClient.invalidateQueries({ queryKey: WEEKLY_COLLAGES_QUERY_KEY })
+        await queryClient.invalidateQueries({ queryKey: MONTHLY_COLLAGES_QUERY_KEY })
       }
 
       return { clientMutationId: outboxItem.client_mutation_id }

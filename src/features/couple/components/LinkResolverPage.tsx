@@ -6,6 +6,7 @@ import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import lazusWordmark from '../../../assets/lazus-wordmark.webp'
 import { LiquidCrystalCard } from '../../../components/ui/LiquidCrystalCard'
 import { LiquidSilkBackground } from '../../../components/ui/LiquidSilkBackground'
+import { extractFirstName } from '../../../lib/displayName'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple, useResolveIdentifier } from '../hooks/useCouple'
 import { requestGyroscopePermissionFromGesture } from '../hooks/useViscousGyroscope'
@@ -351,7 +352,7 @@ export function LinkResolverPage() {
     return (
       <PairingRitualScreen
         identifier={tagData.identifier}
-        partnerName={tagData.owner?.display_name || 'tu pareja'}
+        partnerName={extractFirstName(tagData.owner?.display_name, 'tu pareja')}
         partnerAvatarUrl={tagData.owner?.avatar_url}
         onSuccess={() => void navigate({ to: '/', search: {} })}
         onCancel={() => void navigate({ to: '/', search: {} })}

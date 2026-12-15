@@ -1,0 +1,585 @@
+import { db, type LocalMuralBakedBlock } from '../../../db'
+import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
+import { mediaApi } from '../api/media.api'
+import {
+  fetchPrivatePhotoBlob,
+  getCachedSubjectCutout,
+  getOrCreateSubjectCutout,
+  runWithBoundedConcurrency,
+  type CutoutEdgeTouch,
+  type SubjectCutoutResult,
+} from '../cutout'
+import {
+  PORTRAIT_BACKDROP_FOCAL_Y,
+  drawCollageBackdrop,
+  drawCoverImage,
+  drawDieCutSilhouette,
+  drawObsidianSilkBackdrop,
+  getCollagePalette,
+  shouldUseUpperBackdropFocal,
+} from './collage-stickers'
+import {
+  computeMuralBlockSignatureHash,
+  type MonthlyYopePhotoItem,
+  type MuralBlockSurface,
+} from './mural-blocks'
+import {
+  MURAL_CANVAS_ASPECT_RATIO,
+  planMonthlyYopeComposition,
+  type MonthlyWallLayoutPrefs,
+} from './yope-layout'
+
+/** Ancho canónico del bloque horneado WebP (~780 px para nitidez retina 2x móvil y bajo consumo RAM) */
+export const BAKED_BLOCK_WIDTH = 780
+/** Alto exacto `9:15` del bloque horneado WebP (780 / (9/15) = 1300) */
+export const BAKED_BLOCK_HEIGHT = Math.round(BAKED_BLOCK_WIDTH / MURAL_CANVAS_ASPECT_RATIO)
+/** Calidad WebP equilibrada para bloques cerrados del mural */
+export const BAKED_BLOCK_WEBP_QUALITY = 0.82
+/** Límite máximo de bloques WebP retenidos en Dexie con política LRU */
+export const MAX_BAKED_BLOCKS = 24
+
+const MAX_PARALLEL_BAKE_DOWNLOADS = 3
+
+export interface BakeCanvasTarget {
+  width: number
+  height: number
+  getContext(contextId: '2d'): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
+  encodeWebP(quality: number): Promise<Blob | null>
+  release(): void
+}
+
+export interface BakedBlockLoadResult {
+  record: LocalMuralBakedBlock
+  fromCache: boolean
+}
+
+export interface BakeMuralBlockParams {
+  monthKey: string
+  blockId: string
+  photos: readonly MonthlyYopePhotoItem[]
+  layoutPrefs?: MonthlyWallLayoutPrefs | null
+  surface?: MuralBlockSurface
+  silkPalette?: SilkThemePalette
+  width?: number
+  height?: number
+  quality?: number
+  signal?: AbortSignal
+  /** Inyección opcional para tests unitarios sin DOM/red */
+  deps?: {
+    resolveCutout?: (mediaKey: string, knownSignedUrl?: string | null) => Promise<SubjectCutoutResult>
+    loadImageFromBlob?: (blob: Blob) => Promise<HTMLImageElement | null>
+    createCanvas?: (width: number, height: number) => BakeCanvasTarget
+    now?: () => number
+  }
+}
+
+function hasIndexedDbSupport(): boolean {
+  return typeof indexedDB !== 'undefined'
+}
+
+export function buildBakedBlockKey(monthKey: string, blockId: string): string {
+  return `${monthKey}:${blockId}`
+}
+
+/**
+ * Lee un bloque WebP horneado desde `db.mural_baked_blocks`.
+ * Si el `signatureHash` no coincide, lo considera obsoleto y devuelve `null` para disparar re-horneado.
+ * En acierto de caché actualiza `updatedAt` (LRU).
+ */
+export async function getBakedMuralBlock(
+  monthKey: string,
+  blockId: string,
+  expectedSignatureHash: string,
+  now: () => number = Date.now
+): Promise<LocalMuralBakedBlock | null> {
+  if (!hasIndexedDbSupport()) return null
+  const key = buildBakedBlockKey(monthKey, blockId)
+
+  try {
+    const existing = await db.mural_baked_blocks.get(key)
+    if (!existing) return null
+    if (existing.signatureHash !== expectedSignatureHash) {
+      return null
+    }
+    const touchedAt = now()
+    // Actualizar timestamp LRU en segundo plano sin bloquear el pintado
+    void db.mural_baked_blocks.update(key, { updatedAt: touchedAt }).catch(() => undefined)
+    return {
+      ...existing,
+      updatedAt: touchedAt,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Poda LRU de `db.mural_baked_blocks` conservando como máximo `maxEntries` bloques más recientes.
+ */
+export async function pruneBakedMuralBlocks(
+  maxEntries: number = MAX_BAKED_BLOCKS
+): Promise<number> {
+  if (!hasIndexedDbSupport()) return 0
+  const cap = Math.max(0, Math.floor(maxEntries))
+
+  try {
+    const all = await db.mural_baked_blocks.orderBy('updatedAt').toArray()
+    if (all.length <= cap) return 0
+    const excess = all.slice(0, all.length - cap)
+    const keysToDelete = excess.map((entry) => entry.key)
+    await db.mural_baked_blocks.bulkDelete(keysToDelete)
+    return keysToDelete.length
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * Persiste un bloque WebP horneado en `db.mural_baked_blocks` y aplica poda LRU (`MAX_BAKED_BLOCKS = 24`).
+ */
+export async function saveBakedMuralBlock(
+  entry: Omit<LocalMuralBakedBlock, 'key' | 'updatedAt'> & { updatedAt?: number },
+  maxEntries: number = MAX_BAKED_BLOCKS
+): Promise<LocalMuralBakedBlock> {
+  const record: LocalMuralBakedBlock = {
+    key: buildBakedBlockKey(entry.monthKey, entry.blockId),
+    monthKey: entry.monthKey,
+    blockId: entry.blockId,
+    signatureHash: entry.signatureHash,
+    blob: entry.blob,
+    width: entry.width,
+    height: entry.height,
+    updatedAt: entry.updatedAt ?? Date.now(),
+  }
+
+  if (hasIndexedDbSupport()) {
+    try {
+      await db.mural_baked_blocks.put(record)
+      await pruneBakedMuralBlocks(maxEntries)
+    } catch {
+      // Nunca interrumpir el render del mural si IndexedDB está restringida (ej. modo privado Safari)
+    }
+  }
+
+  return record
+}
+
+/**
+ * Elimina un bloque horneado puntual de Dexie (por ejemplo al invalidar manualmente).
+ */
+export async function invalidateBakedMuralBlock(
+  monthKey: string,
+  blockId: string
+): Promise<void> {
+  if (!hasIndexedDbSupport()) return
+  try {
+    await db.mural_baked_blocks.delete(buildBakedBlockKey(monthKey, blockId))
+  } catch {
+    // Ignorar errores de almacenamiento local
+  }
+}
+
+function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarget {
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    return {
+      get width() {
+        return canvas.width
+      },
+      set width(v: number) {
+        canvas.width = v
+      },
+      get height() {
+        return canvas.height
+      },
+      set height(v: number) {
+        canvas.height = v
+      },
+      getContext(contextId: '2d') {
+        return canvas.getContext(contextId)
+      },
+      async encodeWebP(quality: number) {
+        const webp = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((out) => resolve(out), 'image/webp', quality)
+        )
+        if (webp && webp.size > 0) return webp
+        // Fallback seguro si algún navegador legado no soporta codificación WebP en Canvas
+        return await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((out) => resolve(out), 'image/jpeg', Math.min(0.88, quality + 0.04))
+        )
+      },
+      release() {
+        canvas.width = 0
+        canvas.height = 0
+      },
+    }
+  }
+
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const canvas = new OffscreenCanvas(width, height)
+    return {
+      get width() {
+        return canvas.width
+      },
+      set width(v: number) {
+        canvas.width = v
+      },
+      get height() {
+        return canvas.height
+      },
+      set height(v: number) {
+        canvas.height = v
+      },
+      getContext(contextId: '2d') {
+        return canvas.getContext(contextId)
+      },
+      async encodeWebP(quality: number) {
+        try {
+          return await canvas.convertToBlob({ type: 'image/webp', quality })
+        } catch {
+          return await canvas.convertToBlob({
+            type: 'image/jpeg',
+            quality: Math.min(0.88, quality + 0.04),
+          })
+        }
+      },
+      release() {
+        canvas.width = 0
+        canvas.height = 0
+      },
+    }
+  }
+
+  throw new Error('No hay soporte de Canvas 2D ni OffscreenCanvas disponible para hornear bloques')
+}
+
+async function defaultLoadImageFromBlob(blob: Blob): Promise<HTMLImageElement | null> {
+  if (typeof URL === 'undefined' || !URL.createObjectURL || typeof Image === 'undefined') {
+    return null
+  }
+  const objectUrl = URL.createObjectURL(blob)
+  return await new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+      resolve(img)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      resolve(null)
+    }
+    img.src = objectUrl
+  })
+}
+
+const inFlightBakes = new Map<string, Promise<BakedBlockLoadResult>>()
+
+/**
+ * Resuelve un bloque cerrado del mural:
+ * 1. Busca primero en `db.mural_baked_blocks` por `monthKey:blockId` y `signatureHash` exacto
+ *    (0 llamadas ONNX, 0 descargas de red, 0 Canvas si coincide).
+ * 2. Si no existe o cambió `signatureHash`, resuelve los recortes bajo demanda (usando Dexie + lote
+ *    de firmas R2), rasteriza a WebP ~780×1300 @ 0.82 liberando `canvas.width = 0; canvas.height = 0`
+ *    en `finally`, y guarda con poda LRU (`MAX_BAKED_BLOCKS = 24`).
+ */
+export async function bakeOrLoadMuralBlock(
+  params: BakeMuralBlockParams
+): Promise<BakedBlockLoadResult> {
+  const surface: MuralBlockSurface = params.surface ?? 'obsidian'
+  const silkPalette = params.silkPalette ?? silkThemeStore.getPalette()
+  const width = params.width ?? BAKED_BLOCK_WIDTH
+  const height = params.height ?? BAKED_BLOCK_HEIGHT
+  const quality = params.quality ?? BAKED_BLOCK_WEBP_QUALITY
+  const now = params.deps?.now ?? Date.now
+
+  const signatureHash = computeMuralBlockSignatureHash(params.photos, params.layoutPrefs, {
+    surface,
+    themeId: silkPalette.id,
+  })
+
+  // 1. Acierto de caché en Dexie -> 0 ONNX, 0 red, 0 Canvas
+  const cached = await getBakedMuralBlock(params.monthKey, params.blockId, signatureHash, now)
+  if (cached) {
+    return { record: cached, fromCache: true }
+  }
+
+  const dedupeKey = `${buildBakedBlockKey(params.monthKey, params.blockId)}:${signatureHash}`
+  const existingFlight = inFlightBakes.get(dedupeKey)
+  if (existingFlight) {
+    return await existingFlight
+  }
+
+  const bakePromise = (async (): Promise<BakedBlockLoadResult> => {
+    const throwIfAborted = () => {
+      if (params.signal?.aborted) {
+        throw new DOMException('Baking cancelado al salir del viewport', 'AbortError')
+      }
+    }
+
+    throwIfAborted()
+
+    const resolveCutout =
+      params.deps?.resolveCutout ??
+      ((mediaKey: string, knownSignedUrl?: string | null) =>
+        getOrCreateSubjectCutout({
+          mediaKey,
+          loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey, knownSignedUrl),
+        }))
+
+    const loadImageFromBlob = params.deps?.loadImageFromBlob ?? defaultLoadImageFromBlob
+    const createCanvas = params.deps?.createCanvas ?? createDefaultBakeCanvas
+
+    // 2. Pre-firmar en un solo lote las claves no presentes en Dexie cuando se usa el proveedor por defecto
+    const batchSignedUrls = new Map<string, string>()
+    if (!params.deps?.resolveCutout && params.photos.length > 1) {
+      const uncachedKeys: string[] = []
+      for (const photo of params.photos) {
+        throwIfAborted()
+        const cachedCutout = await getCachedSubjectCutout(photo.mediaKey)
+        if (!cachedCutout) {
+          uncachedKeys.push(photo.mediaKey)
+        }
+      }
+      if (uncachedKeys.length > 1) {
+        try {
+          const batch = await mediaApi.requestViewUrls(uncachedKeys)
+          for (const item of batch.items) {
+            batchSignedUrls.set(item.media_key, item.view_url)
+          }
+        } catch {
+          // Si falla el lote, fetchPrivatePhotoBlob hará fallback individual
+        }
+      }
+    }
+
+    throwIfAborted()
+
+    // 3. Resolver recortes del bloque con concurrencia de descarga acotada (= 3); ONNX sigue secuencial (= 1)
+    const cutoutsByKey = new Map<string, SubjectCutoutResult>()
+    await runWithBoundedConcurrency(
+      [...params.photos],
+      MAX_PARALLEL_BAKE_DOWNLOADS,
+      async (photo) => {
+        if (params.signal?.aborted) return
+        try {
+          const cutout = await resolveCutout(photo.mediaKey, batchSignedUrls.get(photo.mediaKey))
+          cutoutsByKey.set(photo.mediaKey, cutout)
+        } catch {
+          // Si falla una foto puntual, continuar horneando el resto del bloque sin romper el mural
+        }
+      }
+    )
+
+    throwIfAborted()
+
+    interface LoadedBakeEntry {
+      id: string
+      mediaKey: string
+      cutoutImage: HTMLImageElement
+      fullImage: HTMLImageElement
+      hasSilhouette: boolean
+      coverage?: number
+      qualityScore?: number
+      aspectRatio: number | null
+      touchesEdges: CutoutEdgeTouch
+    }
+
+    const loadedEntries: LoadedBakeEntry[] = []
+    for (const photo of params.photos) {
+      const cutout = cutoutsByKey.get(photo.mediaKey)
+      if (!cutout) continue
+
+      const cutoutImage = await loadImageFromBlob(cutout.blob)
+      if (!cutoutImage) continue
+
+      const fullImage =
+        cutout.fullBlob && cutout.fullBlob !== cutout.blob
+          ? (await loadImageFromBlob(cutout.fullBlob)) ?? cutoutImage
+          : cutoutImage
+
+      const natW = cutout.width || cutoutImage.naturalWidth || cutoutImage.width
+      const natH = cutout.height || cutoutImage.naturalHeight || cutoutImage.height
+
+      loadedEntries.push({
+        id: photo.id,
+        mediaKey: photo.mediaKey,
+        cutoutImage,
+        fullImage,
+        hasSilhouette: cutout.mode === 'silhouette',
+        coverage: cutout.coverage,
+        qualityScore: cutout.qualityScore,
+        aspectRatio: natW > 0 && natH > 0 ? natW / natH : null,
+        touchesEdges: cutout.touchesEdges,
+      })
+    }
+
+    if (loadedEntries.length === 0 && params.photos.length > 0) {
+      throw new Error('No se pudieron cargar imágenes para hornear el bloque del mural')
+    }
+
+    throwIfAborted()
+
+    // 4. Rasterizar bloque 9:15 a WebP ~780 px y liberar Canvas explícitamente en finally
+    const canvas = createCanvas(width, height)
+    let blob: Blob | null = null
+    try {
+      const rawCtx = canvas.getContext('2d')
+      if (!rawCtx) {
+        throw new Error('No se pudo inicializar Canvas 2D para hornear el bloque del mural')
+      }
+      const ctx = rawCtx as CanvasRenderingContext2D
+      const palette = getCollagePalette(silkPalette)
+
+      if (surface === 'obsidian') {
+        drawObsidianSilkBackdrop(ctx, width, height, palette)
+      } else {
+        drawCollageBackdrop(ctx, width, height, palette)
+      }
+
+      if (loadedEntries.length > 0) {
+        const entryById = new Map(loadedEntries.map((entry) => [entry.id, entry]))
+        const placements = planMonthlyYopeComposition(
+          loadedEntries.map((entry) => ({
+            id: entry.id,
+            mediaKey: entry.mediaKey,
+            hasSilhouette: entry.hasSilhouette,
+            coverage: entry.coverage ?? null,
+            qualityScore: entry.qualityScore ?? null,
+            aspectRatio: entry.aspectRatio,
+            touchesEdges: entry.touchesEdges,
+          })),
+          params.layoutPrefs ?? { shuffleSeed: 0, modeOverrides: {} }
+        )
+
+        const ordered = [...placements].sort((a, b) => a.slot.zOrder - b.slot.zOrder)
+        const edgeBleedPx = Math.round(width * 0.008)
+
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(0, 0, width, height)
+        ctx.clip()
+
+        for (const placement of ordered) {
+          const entry = entryById.get(placement.id)
+          if (!entry) continue
+          const { slot } = placement
+
+          const boxW = Math.round((slot.widthPct / 100) * width)
+          const boxH = Math.round((slot.maxHeightPct / 100) * height)
+
+          if (placement.renderMode === 'full') {
+            const cx = Math.round((slot.cxPct / 100) * width)
+            const cy = Math.round((slot.cyPct / 100) * height)
+            const imgW = entry.fullImage.naturalWidth || entry.fullImage.width || 1
+            const imgH = entry.fullImage.naturalHeight || entry.fullImage.height || 1
+            const imgRatio = imgW / Math.max(1, imgH)
+            const boxRatio = boxW / Math.max(1, boxH)
+            const focalY = shouldUseUpperBackdropFocal(imgRatio, boxRatio)
+              ? PORTRAIT_BACKDROP_FOCAL_Y
+              : 0.5
+
+            ctx.save()
+            ctx.translate(cx, cy)
+            ctx.rotate((slot.angleDeg * Math.PI) / 180)
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.32)'
+            ctx.shadowBlur = 14
+            ctx.shadowOffsetX = 0
+            ctx.shadowOffsetY = 6
+            drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 4, focalY)
+            ctx.restore()
+          } else {
+            const img = entry.cutoutImage
+            const natW = Math.max(1, img.naturalWidth || img.width)
+            const natH = Math.max(1, img.naturalHeight || img.height)
+            const scale = Math.min(boxW / natW, boxH / natH)
+            const drawW = Math.round(natW * scale)
+            const drawH = Math.round(natH * scale)
+
+            let cx = Math.round((slot.cxPct / 100) * width)
+            let cy = Math.round((slot.cyPct / 100) * height)
+            const hasManualOffset = Boolean(params.layoutPrefs?.positionOffsets?.[entry.mediaKey])
+
+            if (!hasManualOffset) {
+              if (
+                slot.anchor === 'top-center' &&
+                entry.touchesEdges.top &&
+                !entry.touchesEdges.bottom
+              ) {
+                cy = Math.round(drawH / 2 - edgeBleedPx)
+              } else if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
+                cy = Math.round(height - drawH / 2 + edgeBleedPx)
+              } else if (
+                slot.anchor === 'right-edge' &&
+                entry.touchesEdges.right &&
+                !entry.touchesEdges.left
+              ) {
+                cx = Math.round(width - drawW / 2 + edgeBleedPx)
+              } else if (
+                slot.anchor === 'left-edge' &&
+                entry.touchesEdges.left &&
+                !entry.touchesEdges.right
+              ) {
+                cx = Math.round(drawW / 2 - edgeBleedPx)
+              }
+            }
+
+            drawDieCutSilhouette(ctx, {
+              cx,
+              cy,
+              maxWidth: boxW,
+              maxHeight: boxH,
+              angleDeg: slot.angleDeg,
+              image: img,
+              borderWidth: 0,
+              shadowColor: 'rgba(15, 23, 42, 0.30)',
+            })
+          }
+        }
+
+        ctx.restore()
+      }
+
+      blob = await canvas.encodeWebP(quality)
+    } finally {
+      // Liberar inmediatamente la memoria del backing store del canvas en iOS Safari (Jetsam)
+      canvas.release()
+    }
+
+    if (!blob) {
+      throw new Error('No se pudo codificar la imagen WebP del bloque horneado')
+    }
+
+    const record = await saveBakedMuralBlock(
+      {
+        monthKey: params.monthKey,
+        blockId: params.blockId,
+        signatureHash,
+        blob,
+        width,
+        height,
+        updatedAt: now(),
+      },
+      MAX_BAKED_BLOCKS
+    )
+
+    return { record, fromCache: false }
+  })()
+
+  inFlightBakes.set(dedupeKey, bakePromise)
+  try {
+    return await bakePromise
+  } finally {
+    if (inFlightBakes.get(dedupeKey) === bakePromise) {
+      inFlightBakes.delete(dedupeKey)
+    }
+  }
+}
+
+/**
+ * Limpia el registro en memoria de horneados en vuelo (solo para tests).
+ */
+export function clearInFlightMuralBakes(): void {
+  inFlightBakes.clear()
+}

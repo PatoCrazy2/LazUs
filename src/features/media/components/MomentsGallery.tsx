@@ -1,51 +1,34 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AlertCircle, Calendar, ChevronDown, Download, Loader2, Plus, X } from 'lucide-react'
+import { AlertCircle, Calendar, Download, Loader2, Plus, X } from 'lucide-react'
 import { type ChangeEvent, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type {
-  MonthlyCollageItem,
-  MonthlyCollageLockInfo,
-  WeeklyCollageItem,
-} from '../../../../shared'
-import { CrystalPillButton, GlassPanel } from '../../../components/ui'
+import type { MonthlyCollageItem, MonthlyCollageLockInfo } from '../../../../shared'
+import { GlassPanel } from '../../../components/ui'
+import { extractFirstName } from '../../../lib/displayName'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useMonthlyCollages } from '../hooks/useMonthlyCollages'
 import { useUploadMuralPhoto } from '../hooks/useUploadMuralPhoto'
-import { useWeeklyCollages } from '../hooks/useWeeklyCollages'
 import {
-  extractStickerCategories,
-  extractWeeklyPhotoEntries,
   formatMonthLabel,
   formatMonthStampParts,
   formatShortDateLabel,
-  formatWeekRangeLabel,
   renderMonthlyCollageCanvas,
-  renderWeeklyCollageCanvas,
   shareOrDownloadCollageImage,
 } from '../utils/collage-renderer'
+import type { MuralBlock } from '../utils/mural-blocks'
 import type { MonthlyWallLayoutPrefs } from '../utils/yope-layout'
-import { AlbumScrapbookBoard } from './AlbumScrapbookBoard'
 import { MonthlyYopeWall } from './MonthlyYopeWall'
 
-export type AlbumPeriod = 'weekly' | 'monthly'
-
-const INITIAL_VISIBLE_WEEKS = 3
-const WEEKLY_PAGE_INCREMENT = 3
-
-interface MomentsGalleryViewProps {
-  collages: WeeklyCollageItem[]
-  isLoading: boolean
-  onExportWeekly: (collage: WeeklyCollageItem) => Promise<void>
-  monthlyCollages?: MonthlyCollageItem[]
+export interface MomentsGalleryViewProps {
+  monthlyCollages: MonthlyCollageItem[]
   currentMonthLock?: MonthlyCollageLockInfo | null
-  isMonthlyLoading?: boolean
+  isLoading?: boolean
   onExportMonthly?: (
     collage: MonthlyCollageItem,
-    layoutPrefs?: MonthlyWallLayoutPrefs
+    layoutPrefs?: MonthlyWallLayoutPrefs,
+    block?: MuralBlock
   ) => Promise<void>
-  mode?: AlbumPeriod
-  initialPeriod?: AlbumPeriod
   selectedMonthKey?: string | null
   onSelectMonthKey?: (monthKey: string) => void
   isFullScreen?: boolean
@@ -62,15 +45,10 @@ interface MomentsGalleryViewProps {
 }
 
 export function MomentsGalleryView({
-  collages,
-  isLoading,
-  onExportWeekly,
-  monthlyCollages = [],
+  monthlyCollages,
   currentMonthLock = null,
-  isMonthlyLoading = false,
+  isLoading = false,
   onExportMonthly,
-  mode,
-  initialPeriod = 'weekly',
   selectedMonthKey: controlledMonthKey,
   onSelectMonthKey,
   isFullScreen = false,
@@ -87,11 +65,8 @@ export function MomentsGalleryView({
 }: MomentsGalleryViewProps) {
   const shouldReduceMotion = useReducedMotion()
   const [internalMonthKey, setInternalMonthKey] = useState<string | null>(null)
-  const [visibleWeeksCount, setVisibleWeeksCount] = useState(INITIAL_VISIBLE_WEEKS)
   const emptyUploadInputRef = useRef<HTMLInputElement | null>(null)
-  const period: AlbumPeriod = mode ?? initialPeriod
-  const visibleWeeklyCollages = collages.slice(0, visibleWeeksCount)
-  const remainingWeeksCount = Math.max(0, collages.length - visibleWeeklyCollages.length)
+
   const selectedMonthKey =
     controlledMonthKey !== undefined ? controlledMonthKey : internalMonthKey
   const handleSelectMonth = (monthKey: string) => {
@@ -113,8 +88,8 @@ export function MomentsGalleryView({
     currentMonthLock && monthlyCollages.some((c) => c.month_key === currentMonthLock.month_key)
   )
 
-  // Lista unificada (mes actual primero + meses anteriores) mostrando 1 mural a la vez.
-  // Desbloqueo libre en cualquier momento a partir de 2 fotos.
+  // Álbum Único Unificado (Mural LazUs): mes actual primero + meses anteriores mostrando 1 mural continuo por bloques.
+  // Desbloqueo libre en cualquier momento a partir de 2 fotos (retos revelados + momentos espontáneos).
   const monthlyEntries: Array<{
     monthKey: string
     isUnlocked: boolean
@@ -157,75 +132,10 @@ export function MomentsGalleryView({
       aria-labelledby="moments-gallery-heading"
     >
       <h2 id="moments-gallery-heading" className="sr-only">
-        {period === 'weekly' ? 'Nuestros Momentos' : 'Mural LazUs'}
+        Mural LazUs
       </h2>
 
-      {period === 'weekly' ? (
-        isLoading ? (
-          <GlassPanel
-            radius={26}
-            padding="md"
-            className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
-          >
-            Cargando tu álbum semanal...
-          </GlassPanel>
-        ) : collages.length === 0 ? (
-          <GlassPanel radius={26} padding="md" className="text-center space-y-1">
-            <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
-              Tu álbum semanal te espera
-            </p>
-            <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/80">
-              Al revelar retos de la semana, sus fotos Polaroid y stickers aparecerán aquí listos
-              para guardar.
-            </p>
-          </GlassPanel>
-        ) : (
-          <div className="space-y-6 divide-y divide-white/45">
-            {visibleWeeklyCollages.map((collage) => {
-              const rangeLabel = formatWeekRangeLabel(
-                collage.week_start_date,
-                collage.week_end_date
-              )
-              const photoEntries = extractWeeklyPhotoEntries(collage)
-              const categories = extractStickerCategories(collage.highlights, undefined, 5)
-
-              return (
-                <div key={collage.id} className="pt-2 first:pt-0">
-                  <AlbumScrapbookBoard
-                    title={`Semana ${rangeLabel}`}
-                    subtitle={`${collage.activities_count} ${
-                      collage.activities_count === 1 ? 'recuerdo revelado' : 'recuerdos revelados'
-                    }`}
-                    stampTop="SEMANA"
-                    stampBottom={formatShortDateLabel(collage.week_start_date).toUpperCase()}
-                    photos={photoEntries.map((p, idx) => ({
-                      id: `${collage.id}-${idx}-${p.mediaKey}`,
-                      mediaKey: p.mediaKey,
-                      dateLabel: p.dateLabel,
-                    }))}
-                    categories={categories}
-                    activitiesCount={collage.activities_count}
-                    isExporting={exportingId === collage.id}
-                    onExportPng={() => onExportWeekly(collage)}
-                  />
-                </div>
-              )
-            })}
-
-            {remainingWeeksCount > 0 && (
-              <div className="pt-4 flex justify-center">
-                <CrystalPillButton
-                  variant="compact"
-                  onClick={() => setVisibleWeeksCount((prev) => prev + WEEKLY_PAGE_INCREMENT)}
-                  icon={<ChevronDown className="w-3.5 h-3.5 text-[var(--brand-magenta)]" />}
-                >
-                  Ver semanas anteriores ({remainingWeeksCount})
-                </CrystalPillButton>
-              </div>
-            )}
-          </div>
-        )
-      ) : isMonthlyLoading ? (
+      {isLoading ? (
         isFullScreen ? (
           <div className="relative flex h-full w-full items-center justify-center px-6">
             {onCloseFullScreen && (
@@ -248,7 +158,7 @@ export function MomentsGalleryView({
             padding="md"
             className="text-xs font-ui-soft text-[var(--brand-text-muted)]/75"
           >
-            Cargando álbum mensual...
+            Cargando tu mural LazUs...
           </GlassPanel>
         )
       ) : activeMonthlyEntry ? (
@@ -281,6 +191,7 @@ export function MomentsGalleryView({
                     id: p.id ?? `${activeMonthlyEntry.monthKey}-${p.media_key}`,
                     mediaKey: p.media_key,
                     dateLabel: formatShortDateLabel(p.logical_date),
+                    logicalDate: p.logical_date,
                   }))
 
                   return (
@@ -305,7 +216,7 @@ export function MomentsGalleryView({
                       isExporting={collage ? exportingId === collage.id : false}
                       onExportPng={
                         collage && onExportMonthly
-                          ? (layoutPrefs) => onExportMonthly(collage, layoutPrefs)
+                          ? (layoutPrefs, block) => onExportMonthly(collage, layoutPrefs, block)
                           : undefined
                       }
                       isUploadingPhoto={isUploadingMuralPhoto}
@@ -332,7 +243,7 @@ export function MomentsGalleryView({
           <div className="w-full max-w-xs rounded-[28px] border border-white/18 bg-white/[0.08] px-5 py-7 text-center space-y-3 backdrop-blur-xl">
             <Calendar className="w-5 h-5 text-white/90 mx-auto" />
             <p className="font-brand-tagline text-sm font-semibold text-white">
-              Tu mural mensual te espera
+              Tu mural LazUs te espera
             </p>
             <p className="text-xs font-ui-soft text-white/75">
               Revela fotos en retos diarios o captura un momento espontáneo para dar vida a tu mural.
@@ -370,15 +281,16 @@ export function MomentsGalleryView({
         <GlassPanel radius={26} padding="md" className="text-center space-y-1.5">
           <Calendar className="w-5 h-5 text-[var(--brand-magenta)] mx-auto opacity-80" />
           <p className="font-brand-tagline text-sm font-semibold text-[var(--brand-text)]">
-            Tu mural mensual te espera
+            Tu mural LazUs te espera
           </p>
           <p className="text-xs font-ui-soft text-[var(--brand-text-muted)]/80">
-            Al revelar fotos durante el mes, aquí aparecerá su mural tipo Yope listo para compartir.
+            Al revelar fotos en retos diarios o capturar momentos, aquí aparecerá su mural continuo
+            listo para compartir.
           </p>
         </GlassPanel>
       )}
 
-      {/* Toast flotante Liquid Crystal sobre FloatingBottomNav para feedback de exportación */}
+      {/* Toast flotante Liquid Crystal para feedback de exportación / captura */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
@@ -430,7 +342,6 @@ export function MomentsGalleryView({
 }
 
 export interface MomentsGalleryProps {
-  mode?: AlbumPeriod
   selectedMonthKey?: string | null
   onSelectMonthKey?: (monthKey: string) => void
   isFullScreen?: boolean
@@ -441,7 +352,6 @@ export interface MomentsGalleryProps {
 }
 
 export function MomentsGallery({
-  mode = 'weekly',
   selectedMonthKey = null,
   onSelectMonthKey,
   isFullScreen = false,
@@ -452,12 +362,11 @@ export function MomentsGallery({
 }: MomentsGalleryProps) {
   const { user } = useAuth()
   const { partner } = useCouple()
-  const { collages, isLoading } = useWeeklyCollages({ enabled: mode === 'weekly' })
   const {
     collages: monthlyCollages,
     currentMonthLock,
     isLoading: isMonthlyLoading,
-  } = useMonthlyCollages({ enabled: mode === 'monthly' })
+  } = useMonthlyCollages()
   const { uploadMuralPhoto, isUploading: isUploadingMuralPhoto } = useUploadMuralPhoto()
 
   const [exportingId, setExportingId] = useState<string | null>(null)
@@ -484,37 +393,10 @@ export function MomentsGallery({
     return () => clearTimeout(timer)
   }, [feedback])
 
-  const handleExportWeekly = async (collage: WeeklyCollageItem) => {
-    setExportingId(collage.id)
-    setFeedback(null)
-    setExportError(null)
-
-    try {
-      const blob = await renderWeeklyCollageCanvas(collage, {
-        myName: user?.displayName,
-        partnerName: partner?.display_name,
-      })
-      const outcome = await shareOrDownloadCollageImage({
-        blob,
-        filename: `lazus-semana-${collage.week_start_date}.png`,
-        title: 'Nuestro Álbum Semanal · LazUs',
-        text: 'Nuestras Polaroids de la semana ❤️',
-      })
-      if (outcome === 'shared') {
-        setFeedback('PNG compartido ✨')
-      } else if (outcome === 'downloaded') {
-        setFeedback('PNG descargado en tu dispositivo')
-      }
-    } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Error al exportar el PNG')
-    } finally {
-      setExportingId(null)
-    }
-  }
-
   const handleExportMonthly = async (
     collage: MonthlyCollageItem,
-    layoutPrefs?: MonthlyWallLayoutPrefs
+    layoutPrefs?: MonthlyWallLayoutPrefs,
+    block?: MuralBlock
   ) => {
     setExportingId(collage.id)
     setFeedback(null)
@@ -522,24 +404,31 @@ export function MomentsGallery({
 
     try {
       const label = formatMonthLabel(collage.month_key)
+      const isMultiBlock = Boolean(block && collage.photos.length > block.photos.length)
+      const blockSuffix = isMultiBlock && block ? `-${block.blockId}` : ''
+      const blockRange = isMultiBlock && block?.dateRangeLabel ? ` (${block.dateRangeLabel})` : ''
+
       const blob = await renderMonthlyCollageCanvas(collage, {
-        myName: user?.displayName,
-        partnerName: partner?.display_name,
+        myName: user?.displayName ? extractFirstName(user.displayName, '') || undefined : undefined,
+        partnerName: partner?.display_name
+          ? extractFirstName(partner.display_name, '') || undefined
+          : undefined,
         layoutPrefs,
+        block,
       })
       const outcome = await shareOrDownloadCollageImage({
         blob,
-        filename: `lazus-mes-${collage.month_key}.png`,
-        title: `Nuestro Mural de ${label} · LazUs`,
-        text: `Nuestro mural de ${label} ❤️`,
+        filename: `lazus-mes-${collage.month_key}${blockSuffix}.png`,
+        title: `Nuestro Mural de ${label}${blockRange} · LazUs`,
+        text: `Nuestro mural de ${label}${blockRange} ❤️`,
       })
       if (outcome === 'shared') {
-        setFeedback('PNG mensual compartido ✨')
+        setFeedback('PNG del mural compartido ✨')
       } else if (outcome === 'downloaded') {
-        setFeedback('PNG mensual descargado en tu dispositivo')
+        setFeedback('PNG del mural descargado en tu dispositivo')
       }
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Error al exportar el PNG mensual')
+      setExportError(err instanceof Error ? err.message : 'Error al exportar el PNG del mural')
     } finally {
       setExportingId(null)
     }
@@ -547,14 +436,10 @@ export function MomentsGallery({
 
   return (
     <MomentsGalleryView
-      collages={collages}
-      isLoading={isLoading}
-      onExportWeekly={handleExportWeekly}
       monthlyCollages={monthlyCollages}
       currentMonthLock={currentMonthLock}
-      isMonthlyLoading={isMonthlyLoading}
+      isLoading={isMonthlyLoading}
       onExportMonthly={handleExportMonthly}
-      mode={mode}
       selectedMonthKey={selectedMonthKey}
       onSelectMonthKey={onSelectMonthKey}
       isFullScreen={isFullScreen}

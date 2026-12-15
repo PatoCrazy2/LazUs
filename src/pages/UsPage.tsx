@@ -24,6 +24,7 @@ import {
   LiquidGlassDroplet,
 } from '../components/ui'
 import { useOutboxStatus } from '../db/useOutboxStatus'
+import { extractFirstName } from '../lib/displayName'
 import { usePwaInstall } from '../lib/pwaInstallStore'
 import { EditDisplayNameModal } from '../features/auth/components'
 import { useAuth } from '../features/auth/hooks/useAuth'
@@ -40,12 +41,6 @@ import {
   type SilkThemeId,
 } from '../lib/silkThemeStore'
 import type { UsFocusTarget } from '../router'
-
-function extractFirstName(fullName?: string | null, fallback = 'Tú'): string {
-  const trimmed = fullName?.trim()
-  if (!trimmed) return fallback
-  return trimmed.split(/\s+/)[0] || fallback
-}
 
 interface CoupleTimeSummary {
   daysTogether: number
@@ -562,7 +557,7 @@ export function UsPage() {
         isOpen={isNfcTagsOpen}
         onClose={() => setIsNfcTagsOpen(false)}
         tags={myTags}
-        partnerName={partner?.display_name}
+        partnerName={extractFirstName(partner?.display_name, 'tu pareja')}
       />
 
       <EditDisplayNameModal

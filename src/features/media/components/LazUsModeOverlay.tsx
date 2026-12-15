@@ -239,7 +239,6 @@ export function LazUsModeOverlayContent({
             >
               {children ?? (
                 <MomentsGallery
-                  mode="monthly"
                   selectedMonthKey={selectedMonthKey}
                   onSelectMonthKey={onSelectMonthKey}
                   isFullScreen

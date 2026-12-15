@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { MonthlyCollageItem } from '../../../../shared'
+import { extractFirstName } from '../../../lib/displayName'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { mediaApi } from '../api/media.api'
@@ -33,8 +34,10 @@ export function useMonthlyCollages(options?: UseMonthlyCollagesOptions) {
     mutationFn: async (params: { collage: MonthlyCollageItem; theme?: CollageTheme }) => {
       // 1. Renderizar mosaico Yope 1080×1920 en Canvas 2D del navegador ($0 CPU en Workers)
       const blob = await renderMonthlyCollageCanvas(params.collage, {
-        myName: user?.displayName,
-        partnerName: partner?.display_name,
+        myName: user?.displayName ? extractFirstName(user.displayName, '') || undefined : undefined,
+        partnerName: partner?.display_name
+          ? extractFirstName(partner.display_name, '') || undefined
+          : undefined,
         theme: params.theme ?? 'light',
       })
 

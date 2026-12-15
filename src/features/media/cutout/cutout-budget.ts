@@ -3,13 +3,13 @@
  *
  * - En dispositivos rápidos (ej. iPhone 16e, donde el Worker tarda ~1.5-2.5s por foto):
  *   procesa primero las fotos frontales y luego el resto en segundo plano sin limitar.
- * - En dispositivos lentos (ej. Galaxy Tab A11, si una inferencia supera 4.5s o con hardware
- *   muy acotado): limita las siluetas automáticas a 4 por apertura del mural y difiere el resto
+ * - En dispositivos lentos (si una inferencia supera 8s en Worker o con hardware muy acotado):
+ *   cubre hasta 8 siluetas automáticas (un bloque completo del mural) y difiere el resto
  *   a foto completa sin persistir falsos paisajes en Dexie (recortables bajo demanda al tocar).
  */
 
-export const SLOW_DEVICE_INFERENCE_MS = 4_500
-export const SLOW_DEVICE_MAX_AUTO_SILHOUETTES = 4
+export const SLOW_DEVICE_INFERENCE_MS = 8_000
+export const SLOW_DEVICE_MAX_AUTO_SILHOUETTES = 8
 
 let sessionSlowDeviceDetected = false
 

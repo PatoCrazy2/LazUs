@@ -25,7 +25,13 @@ let cachedSnapshot: PwaInstallSnapshot = {
 
 const subscribers = new Set<() => void>()
 
+function syncStandaloneDocumentAttribute(isStandalone: boolean) {
+  if (typeof document === 'undefined') return
+  document.documentElement.dataset.pwaStandalone = isStandalone ? 'true' : 'false'
+}
+
 function updateSnapshot() {
+  syncStandaloneDocumentAttribute(isStandaloneState)
   const next: PwaInstallSnapshot = {
     canInstall: Boolean(deferredPrompt) && !isStandaloneState,
     isStandalone: isStandaloneState,
@@ -127,6 +133,7 @@ export const pwaInstallStore = {
     deferredPrompt = null
     isStandaloneState = detectStandaloneMode()
     isPromptingState = false
+    syncStandaloneDocumentAttribute(isStandaloneState)
     cachedSnapshot = {
       canInstall: false,
       isStandalone: isStandaloneState,

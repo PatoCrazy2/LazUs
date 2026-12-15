@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { ACTIVITY_CATEGORY_META } from '../../../../shared'
+import { extractFirstName } from '../../../lib/displayName'
 import {
   CrystalPillButton,
   GlassPanel,
@@ -206,7 +207,7 @@ export function TodayActivityCard({
   }
 
   const meta = ACTIVITY_CATEGORY_META[activity.category] ?? ACTIVITY_CATEGORY_META.getting_to_know
-  const partnerName = partner?.display_name || 'tu pareja'
+  const partnerName = extractFirstName(partner?.display_name, 'tu pareja')
 
   const isHoldingFormWhileSending = sealingPhase === 'loading' || sealingPhase === 'contracting'
   const isContractingButton = sealingPhase === 'contracting'

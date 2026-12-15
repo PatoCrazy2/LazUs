@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import type { ActivityCalendarDay } from '../../../../shared'
 import { CrystalPillButton, GlassPanel, VolumetricChromeHeart } from '../../../components/ui'
 import { useLockBodyScroll } from '../../../hooks/useLockBodyScroll'
+import { extractFirstName } from '../../../lib/displayName'
 import { useCouple } from '../../couple/hooks/useCouple'
 import { useActivityCalendar } from '../hooks/useActivityCalendar'
 import {
@@ -21,7 +22,7 @@ import { MemoryDetailCard } from './MemoryDetailCard'
 
 export function MomentsCalendar() {
   const { partner } = useCouple()
-  const partnerName = partner?.display_name || 'Tu pareja'
+  const partnerName = extractFirstName(partner?.display_name, 'Tu pareja')
 
   const currentMonth = useMemo(() => getCurrentLocalMonth(), [])
   const todayDate = useMemo(() => getTodayLocalDate(), [])

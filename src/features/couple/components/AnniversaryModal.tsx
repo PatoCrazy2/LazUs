@@ -1,10 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Calendar, CalendarHeart, Heart, Trash2, X } from 'lucide-react'
+import { Calendar, CalendarHeart, Heart, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   ChromeButton,
   CrystalIconButton,
-  CrystalPillButton,
   CrystalTile,
   LiquidCrystalCard,
 } from '../../../components/ui'
@@ -113,6 +112,9 @@ function AnniversaryModalBody({
   const previewDays = dateValue ? computeDaysFromIso(dateValue) : null
   const formattedDate = dateValue ? formatDisplayAnniversaryDate(dateValue) : null
   const displayPartner = partnerName || 'tu pareja'
+  const isEditingExisting = Boolean(normalizedCurrent)
+  const hasDateChanged = Boolean(dateValue) && dateValue !== normalizedCurrent
+  const shouldShowSubmitButton = !isEditingExisting || hasDateChanged
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -129,16 +131,6 @@ function AnniversaryModalBody({
 
     try {
       await onSave(dateValue)
-      onClose()
-    } catch {
-      // El error se muestra desde saveError
-    }
-  }
-
-  const handleClear = async () => {
-    setLocalError(null)
-    try {
-      await onSave(null)
       onClose()
     } catch {
       // El error se muestra desde saveError
@@ -273,30 +265,24 @@ function AnniversaryModalBody({
               </p>
             )}
 
-            <div className="space-y-2 pt-1">
-              <ChromeButton
-                type="submit"
-                size="sm"
-                loading={isSaving}
-                disabled={!dateValue || isSaving}
-              >
-                {isSaving ? 'Guardando...' : 'Guardar fecha'}
-              </ChromeButton>
-
-              {normalizedCurrent && (
-                <div className="flex justify-center pt-1">
-                  <CrystalPillButton
-                    type="button"
-                    variant="compact"
-                    disabled={isSaving}
-                    onClick={() => void handleClear()}
-                    icon={<Trash2 className="w-3.5 h-3.5 text-rose-600" />}
-                  >
-                    Quitar fecha
-                  </CrystalPillButton>
-                </div>
-              )}
-            </div>
+            {shouldShowSubmitButton && (
+              <div className="pt-1">
+                <ChromeButton
+                  type="submit"
+                  size="sm"
+                  loading={isSaving}
+                  disabled={!dateValue || isSaving}
+                >
+                  {isSaving
+                    ? isEditingExisting
+                      ? 'Cambiando...'
+                      : 'Guardando...'
+                    : isEditingExisting
+                      ? 'Cambiar fecha'
+                      : 'Guardar fecha'}
+                </ChromeButton>
+              </div>
+            )}
           </form>
         </LiquidCrystalCard>
       </motion.div>

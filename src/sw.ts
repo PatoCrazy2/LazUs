@@ -104,38 +104,105 @@ self.addEventListener('push', (event: PushEvent) => {
   event.waitUntil(handlePush())
 })
 
+const NOTIFICATION_POST_MESSAGE_RETRY_DELAY_MS = 300
+
+function isSameOriginWindowClient(client: WindowClient, origin: string): boolean {
+  try {
+    return new URL(client.url).origin === origin
+  } catch {
+    return false
+  }
+}
+
+function postMessageSafely(client: WindowClient | null | undefined, message: unknown): void {
+  if (!client) return
+  try {
+    client.postMessage(message)
+  } catch {
+    // Ignorar clientes en proceso de cierre o suspendidos por WebKit
+  }
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
   event.notification.close()
 
-  const handleNotificationClick = async () => {
-    const rawUrl = (event.notification.data as { url?: unknown } | undefined)?.url
-    const navigateMessage = buildNotificationNavigateMessage(rawUrl)
-    const targetHref = resolveNotificationTargetUrl(navigateMessage.url, self.location.origin)
+  const rawUrl = (event.notification.data as { url?: unknown } | undefined)?.url
+  const navigateMessage = buildNotificationNavigateMessage(rawUrl)
+  const targetHref = resolveNotificationTargetUrl(navigateMessage.url, self.location.origin)
 
-    // Guardar en Cache Storage antes de enfocar/abrir para garantizar entrega en iOS cuando la PWA despierta
-    await writePendingNotificationNav(navigateMessage.url)
+  // Escribir en Cache Storage en paralelo SIN `await` previo para preservar transient user activation en iOS WebKit
+  const mailboxWritePromise = writePendingNotificationNav(navigateMessage.url)
 
+  const handleNotificationNavigation = async () => {
     const windowClients = await self.clients.matchAll({
       type: 'window',
       includeUncontrolled: true,
     })
 
-    for (const client of windowClients) {
-      if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-        try {
-          const focusedClient = await client.focus()
-          ;(focusedClient ?? client).postMessage(navigateMessage)
-          return
-        } catch {
-          // Si client.focus() falla en iOS (cliente suspendido/evicted), intentar siguiente cliente o openWindow
+    const sameOriginClients = windowClients.filter((client) =>
+      isSameOriginWindowClient(client, self.location.origin)
+    )
+
+    if (sameOriginClients.length > 0) {
+      const preferredClient =
+        sameOriginClients.find(
+          (client) => client.visibilityState === 'visible' || client.focused
+        ) ?? sameOriginClients[0]
+
+      // 1. Enviar postMessage de inmediato sin bloquearlo por un posible rechazo de client.focus()
+      postMessageSafely(preferredClient, navigateMessage)
+
+      // 2. Intentar enfocar el cliente en su propio try/catch
+      const orderedClients = [
+        preferredClient,
+        ...sameOriginClients.filter((client) => client !== preferredClient),
+      ]
+      let focusedClient: WindowClient | null = null
+      for (const client of orderedClients) {
+        if ('focus' in client) {
+          try {
+            focusedClient = (await client.focus()) ?? client
+            break
+          } catch {
+            // En WebKit iOS client.focus() puede rechazar si el WebView estuvo suspendido/evicted
+          }
         }
       }
+
+      if (focusedClient) {
+        postMessageSafely(focusedClient, navigateMessage)
+        // 3. Respaldo a 300ms (deduplicado en el cliente) para cubrir descongelado tardío del WebView en iOS
+        await waitMs(NOTIFICATION_POST_MESSAGE_RETRY_DELAY_MS)
+        postMessageSafely(focusedClient, navigateMessage)
+        return
+      }
+
+      // Fallback cuando client.focus() falla: abrir ventana conservando user activation
+      let fallbackClient: WindowClient | null = null
+      if (self.clients.openWindow) {
+        fallbackClient = await self.clients.openWindow(targetHref).catch(() => null)
+      }
+
+      const retryTarget = fallbackClient ?? preferredClient
+      if (fallbackClient) {
+        postMessageSafely(fallbackClient, navigateMessage)
+      }
+      await waitMs(NOTIFICATION_POST_MESSAGE_RETRY_DELAY_MS)
+      postMessageSafely(retryTarget, navigateMessage)
+      return
     }
 
+    // PWA cerrada por completo: abrir inmediatamente con user activation intacta
     if (self.clients.openWindow) {
-      await self.clients.openWindow(targetHref)
+      await self.clients.openWindow(targetHref).catch(() => null)
     }
   }
 
-  event.waitUntil(handleNotificationClick())
+  event.waitUntil(Promise.allSettled([mailboxWritePromise, handleNotificationNavigation()]))
 })
