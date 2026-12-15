@@ -161,3 +161,70 @@ export function buildNotificationNavigateMessage(
 export function resolveNotificationTargetUrl(rawUrl: unknown, origin: string): string {
   return new URL(sanitizeNotificationRelativeUrl(rawUrl), origin).href
 }
+
+export type NotificationRouterTarget =
+  | {
+      to: '/'
+      search: {
+        focus?: 'activity' | 'reveal'
+        from?: 'affection'
+      }
+    }
+  | {
+      to: '/moments'
+      search: {
+        tab?: 'history' | 'lazus'
+        month?: string
+      }
+    }
+  | {
+      to: '/us'
+      search: {
+        focus?: 'anniversary'
+        open?: 'notifications'
+      }
+    }
+
+/**
+ * Convierte cualquier URL de notificación sanitizada en un destino tipado de TanStack Router.
+ * Regla de producto: el reto diario (`/?focus=activity` o `/?focus=reveal`) siempre lleva a Hoy (`/`)
+ * sin inyectar `tapIntent` ni activar `autoReveal`; el mural abre directo `/moments?tab=lazus`.
+ */
+export function parseNotificationRouterTarget(rawUrl: unknown): NotificationRouterTarget {
+  const sanitized = sanitizeNotificationRelativeUrl(rawUrl)
+  const parsed = new URL(sanitized, SYNTHETIC_ORIGIN)
+
+  if (parsed.pathname === '/moments') {
+    const search: { tab?: 'history' | 'lazus'; month?: string } = {}
+    const tab = parsed.searchParams.get('tab')
+    if (tab === 'history' || tab === 'lazus') {
+      search.tab = tab
+    }
+    const month = parsed.searchParams.get('month')
+    if (month && MONTH_KEY_REGEX.test(month)) {
+      search.month = month
+    }
+    return { to: '/moments', search }
+  }
+
+  if (parsed.pathname === '/us') {
+    const search: { focus?: 'anniversary'; open?: 'notifications' } = {}
+    if (parsed.searchParams.get('focus') === 'anniversary') {
+      search.focus = 'anniversary'
+    }
+    if (parsed.searchParams.get('open') === 'notifications') {
+      search.open = 'notifications'
+    }
+    return { to: '/us', search }
+  }
+
+  const search: { focus?: 'activity' | 'reveal'; from?: 'affection' } = {}
+  const focus = parsed.searchParams.get('focus')
+  if (focus === 'activity' || focus === 'reveal') {
+    search.focus = focus
+  }
+  if (parsed.searchParams.get('from') === 'affection') {
+    search.from = 'affection'
+  }
+  return { to: '/', search }
+}

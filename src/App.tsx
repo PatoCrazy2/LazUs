@@ -24,7 +24,11 @@ import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
 import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
 import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCouple'
-import { PushSettingsModal, useNotificationNavigation } from './features/notifications'
+import {
+  PushSettingsModal,
+  parseNotificationRouterTarget,
+  useNotificationNavigation,
+} from './features/notifications'
 import { AffectionHeartOverlay } from './features/realtime/components/AffectionHeartOverlay'
 import { CouplePairedCelebrationOverlay } from './features/realtime/components/CouplePairedCelebrationOverlay'
 import { useCoupleRealtime } from './features/realtime/hooks/useCoupleRealtime'
@@ -230,6 +234,11 @@ function PairedAppShellContent({
     moments: activeTab === 'moments',
     us: activeTab === 'us',
   })
+  if (activeTab === 'moments' && !mountedTabs.moments) {
+    setMountedTabs((prev) => ({ ...prev, moments: true }))
+  } else if (activeTab === 'us' && !mountedTabs.us) {
+    setMountedTabs((prev) => ({ ...prev, us: true }))
+  }
   const showMoments = mountedTabs.moments || activeTab === 'moments'
   const showUs = mountedTabs.us || activeTab === 'us'
 
@@ -415,10 +424,20 @@ export function AppRouter() {
   const auth = useAuth()
   const queryClientInstance = useQueryClient()
 
-  // Deep-linking SPA desde notificaciones Push cuando la PWA ya está abierta en segundo plano
-  useNotificationNavigation((targetUrl) => {
-    void router.navigate({ href: targetUrl })
-  })
+  // Deep-linking SPA desde notificaciones Push (habilitado solo tras resolver auth para no perder el buzón en arranque en frío)
+  useNotificationNavigation(
+    (targetUrl) => {
+      const target = parseNotificationRouterTarget(targetUrl)
+      if (target.to === '/moments') {
+        void router.navigate({ to: '/moments', search: target.search })
+      } else if (target.to === '/us') {
+        void router.navigate({ to: '/us', search: target.search })
+      } else {
+        void router.navigate({ to: '/', search: target.search })
+      }
+    },
+    { enabled: auth.hasResolvedInitialAuth && auth.isAuthenticated }
+  )
 
   // Prefetch couple state & warm the 3D chrome WebP atlas immediately upon login/register 200 OK
   // (while the 2.62s liquid burst plays) so landing on `/` at T_POP has 0ms CPU/network stall.

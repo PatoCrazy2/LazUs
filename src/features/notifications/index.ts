@@ -7,6 +7,7 @@ export {
   parseNotificationNavigateEvent,
   useNotificationNavigation,
   type NotificationDispatcherOptions,
+  type UseNotificationNavigationOptions,
 } from './hooks/useNotificationNavigation'
 export {
   deriveDevicePushUiState,
@@ -37,7 +38,9 @@ export {
   buildNotificationNavigateMessage,
   buildPushSignalMessage,
   parseIncomingPushPayload,
+  parseNotificationRouterTarget,
   resolveNotificationTargetUrl,
   sanitizeNotificationRelativeUrl,
   shouldSuppressForegroundPush,
+  type NotificationRouterTarget,
 } from './utils/swPushLogic'
