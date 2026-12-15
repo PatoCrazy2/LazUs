@@ -21,7 +21,7 @@
 | Fase | Alcance principal | Modelo recomendado | Cuándo iniciar nueva conversación |
 | :--- | :--- | :--- | :--- |
 | **Fase 1** *(completada)* | Recorte HD (`cutout-canvas.ts`, `cutout.worker.ts`, `cutout-cache.service.ts`) + Dexie v7 (`src/db/index.ts`) | **Gemini 4 Neon (High)** | Ya completada y commiteada (`cc19ef3`, `69f7f3f`, `b13a81a`). |
-| **Fase 1.5 (Cierre Fase 1)** | Filtro de calidad/compacidad de máscara (`uncertainRatio`, `perimeterRatio`, `qualityScore`), ajuste de presupuesto (`cutout-budget.ts` 8s / 8 fotos) + Dexie v8 | **Gemini 4 Neon (Medium)** *(o High si se afina calibración con fotos reales)* | **Aquí mismo o conversación nueva corta** antes de abrir Fase 2. |
+| **Fase 1.5 (Cierre Fase 1)** *(completada)* | Filtro de calidad/compacidad de máscara (`uncertainRatio`, `perimeterComplexity`, `qualityScore`), ajuste de presupuesto (`cutout-budget.ts` 8s / 8 fotos) + Dexie v8 | **Gemini 4 Neon (Medium)** | Ya completada y commiteada (`d6ba6cc`, `b3056a2`, `9cc37ac`). |
 | **Fase 2** | Motor anti-colisión + ranking por `qualityScore` (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes reales, swap de equilibrio y persistencia de prefs (`MonthlyYopeWall.tsx`) | **Gemini 4 Neon (High)** | **Conversación nueva #2** tras validar y commitear Fase 1.5. |
 | **Fase 3** | Mural continuo por bloques (`mural-blocks.ts`), Baking WebP (`mural-block-baker.ts`) y Virtualización $O(1)$ en `MonthlyYopeWall.tsx` | **Gemini 4 Neon (High)** | **Conversación nueva #3** (obligatorio contexto fresco por complejidad de RAM/scroll/lifecycle). |
 | **Fase 4** | Exportación 9:16 por bloque (`collage-renderer.ts`) + Unificación a Álbum Único (`MomentsGallery.tsx`, retiro limpio de UI semanal redundante) + QA integral | **Gemini 4 Neon (Medium)** *(subir a High solo si hay bug de paridad Canvas)* | **Conversación nueva #4** tras cerrar y commitear Fase 3. |
@@ -103,9 +103,9 @@
    - Actualizar tests de `createCutoutSessionBudget` a los nuevos umbrales (`8_000 ms` / `8` siluetas).
 
 #### Criterios de aceptación (Fase 1.5)
-- [ ] Escenas interiores/paisajes con recortes indecisos o dentados degradan automáticamente a `backdrop`.
-- [ ] Sujetos limpios y compactos (personas/mascotas) siempre se intentan recortar dentro de un bloque de 8 fotos y guardan su `qualityScore` en Dexie v8.
-- [ ] `pnpm exec vitest run tests/unit/media.cutout.test.ts`, `pnpm run lint` y `pnpm run build` en verde.
+- [x] Escenas interiores/paisajes con recortes indecisos o dentados degradan automáticamente a `backdrop`.
+- [x] Sujetos limpios y compactos (personas/mascotas) siempre se intentan recortar dentro de un bloque de 8 fotos y guardan su `qualityScore` en Dexie v8.
+- [x] `pnpm exec vitest run tests/unit/media.cutout.test.ts`, `pnpm run lint` y `pnpm run build` en verde.
 
 ---
 
