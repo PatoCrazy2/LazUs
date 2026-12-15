@@ -24,7 +24,7 @@
 | **Fase 1.5 (Cierre Fase 1)** *(completada)* | Filtro de calidad/compacidad de máscara (`uncertainRatio`, `perimeterComplexity`, `qualityScore`), ajuste de presupuesto (`cutout-budget.ts` 8s / 8 fotos) + Dexie v8 | **Gemini 4 Neon (Medium)** | Ya completada y commiteada (`d6ba6cc`, `b3056a2`, `9cc37ac`). |
 | **Fase 2** *(completada)* | Motor anti-colisión + ranking por `qualityScore` (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes reales, swap de equilibrio y persistencia de prefs (`MonthlyYopeWall.tsx`, `mural-prefs.store.ts`) | **Gemini 4 Neon (High)** | Ya completada en esta conversación. |
 | **Fase 2.5 (Afinación)** *(completada)* | Distinción `transient_error` vs `no_subject` (no envenenar Dexie), recalibración de filtros (`touchesAllFourEdges` + esquinas, `uncertainRatio`, `perimeterComplexity`), flood-fill por fondo uniforme (CD/stickers 2D), retícula `backdrop` sin rectángulos centrales flotantes, margen superior anti-corte de cabezas + Dexie v9 | **Gemini 4 Neon (Medium)** *(subir a High solo si el flood-fill/alpha requiere ajuste complejo)* | Ya completada y commiteada antes de Fase 3. |
-| **Fase 3** | Mural continuo por bloques (`mural-blocks.ts`), Baking WebP (`mural-block-baker.ts`) y Virtualización $O(1)$ en `MonthlyYopeWall.tsx` | **Gemini 4 Neon (High)** | **Conversación nueva #3** (obligatorio contexto fresco por complejidad de RAM/scroll/lifecycle). |
+| **Fase 3** *(completada)* | Mural continuo por bloques (`mural-blocks.ts`), Baking WebP (`mural-block-baker.ts`) y Virtualización $O(1)$ en `MonthlyYopeWall.tsx` | **Gemini 4 Neon (High)** | Ya completada y commiteada antes de Fase 4. |
 | **Fase 4** | Exportación 9:16 por bloque (`collage-renderer.ts`) + Unificación a Álbum Único (`MomentsGallery.tsx`, retiro limpio de UI semanal redundante) + QA integral | **Gemini 4 Neon (Medium)** *(subir a High solo si hay bug de paridad Canvas)* | **Conversación nueva #4** tras cerrar y commitear Fase 3. |
 
 > **Regla práctica de cambio de conversación:** Al terminar cada fase, ejecutar `pnpm run lint`, `pnpm run build` y los tests de la fase, hacer **commit**, y abrir una conversación nueva pasándole solo la ruta `@docs/plans/04_MURAL_YOPE_V2_PLAN.md` indicando `"Implementa la Fase X"`. Así se evita degradación de contexto por archivos extensos como `MonthlyYopeWall.tsx` (~1,900 líneas).
@@ -217,10 +217,10 @@
    - Reemplazar la grilla cuadrada pasiva de 3 columnas por la pila continua de bloques Yope separados solo por un divisor sutil de fechas (ej. `8 – 14 Dic`).
 
 #### Criterios de aceptación (Fase 3)
-- [ ] Meses con 30+ fotos muestran todas las fotos en formato mural continuo sin expulsar antiguas a una grilla cuadrada.
-- [ ] Solo hay como máximo 3 bloques montados con `ObjectURL` activo a la vez; los bloques lejanos liberan sus URLs.
-- [ ] Bloques cerrados renderizan como 1 sola imagen WebP desde Dexie tras el primer horneado (0 llamadas ONNX repetidas).
-- [ ] `pnpm test` (suites unit/frontend de media), `pnpm run lint` y `pnpm run build` en verde.
+- [x] Meses con 30+ fotos muestran todas las fotos en formato mural continuo sin expulsar antiguas a una grilla cuadrada.
+- [x] Solo hay como máximo 3 bloques montados con `ObjectURL` activo a la vez; los bloques lejanos liberan sus URLs.
+- [x] Bloques cerrados renderizan como 1 sola imagen WebP desde Dexie tras el primer horneado (0 llamadas ONNX repetidas).
+- [x] `pnpm test` (suites unit/frontend de media), `pnpm run lint` y `pnpm run build` en verde.
 
 ---
 
