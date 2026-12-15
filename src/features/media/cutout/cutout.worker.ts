@@ -1,5 +1,9 @@
 import type { Config } from '@imgly/background-removal'
-import { downscaleImageBlob, validateAndTrimCutoutPng } from './cutout-canvas'
+import {
+  downscaleImageBlob,
+  MAX_RENDER_DIMENSION,
+  validateAndTrimCutoutPng,
+} from './cutout-canvas'
 import type { CutoutWorkerRequest, CutoutWorkerResponse } from './cutout.worker.protocol'
 
 const SEGMENTATION_ASSETS_ROUTE_PREFIX = '/api/assets/segmentation/'
@@ -55,7 +59,9 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
       )
 
     try {
-      const compact = await downscaleImageBlob(req.blob, req.maxDimension)
+      const inferenceBlob = req.alreadyDownscaled
+        ? req.blob
+        : (await downscaleImageBlob(req.blob, req.maxDimension)).blob
       const removeBg = await loadRemoveBackground()
       const resolvedPublicPath = resolveWorkerPublicPath(req.publicPath)
 
@@ -78,7 +84,7 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
         },
       }
 
-      const rawCutout = await removeBg(compact.blob, config)
+      const rawCutout = await removeBg(inferenceBlob, config)
       if (!rawCutout || rawCutout.size === 0) {
         workerSelf.postMessage({
           id: req.id,
@@ -89,8 +95,13 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
         return
       }
 
+      const renderMaxDimension = req.renderMaxDimension ?? MAX_RENDER_DIMENSION
+      const highResSourceBlob =
+        req.highResSourceBlob ?? (req.alreadyDownscaled ? undefined : req.blob)
+
       const evaluated = await validateAndTrimCutoutPng(rawCutout, {
-        maxDimension: req.maxDimension,
+        maxDimension: renderMaxDimension,
+        ...(highResSourceBlob ? { highResSourceBlob } : {}),
       })
       const durationMs = elapsedMs()
 

@@ -1,18 +1,20 @@
 import type { Config } from '@imgly/background-removal'
 import {
   downscaleImageBlob,
-  MAX_CUTOUT_DIMENSION,
+  MAX_CUTOUT_INFERENCE_DIM,
+  MAX_RENDER_DIMENSION,
   validateAndTrimCutoutPng,
 } from './cutout-canvas'
 import type { CutoutWorkerLike, CutoutWorkerResponse } from './cutout.worker.protocol'
 import type {
   CutoutEdgeTouch,
+  CutoutExtractionOptions,
   CutoutExtractionResult,
   SubjectCutoutProvider,
 } from './subject-cutout.types'
 
 const DEFAULT_SEGMENTATION_TIMEOUT_MS = 25_000
-export const DEFAULT_WORKER_IDLE_TERMINATE_MS = 25_000
+export const DEFAULT_WORKER_IDLE_TERMINATE_MS = 8_000
 
 const EMPTY_EDGE_TOUCH: CutoutEdgeTouch = {
   top: false,
@@ -24,7 +26,10 @@ const EMPTY_EDGE_TOUCH: CutoutEdgeTouch = {
 export type RemoveBackgroundFn = (image: Blob, config?: Config) => Promise<Blob>
 
 export interface WebSubjectCutoutProviderOptions {
+  /** Resolución máxima para inferencia ONNX (por defecto 600px). */
   maxDimension?: number
+  /** Resolución máxima para composición HD del recorte final (por defecto 1080px). */
+  renderMaxDimension?: number
   timeoutMs?: number
   proxyToWorker?: boolean
   useDedicatedWorker?: boolean
@@ -121,6 +126,7 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
   readonly id = 'web-imgly-isnet-quint8'
 
   private readonly maxDimension: number
+  private readonly renderMaxDimension: number
   private readonly timeoutMs: number
   private readonly proxyToWorker: boolean
   private readonly useDedicatedWorker: boolean
@@ -146,7 +152,8 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
   >()
 
   constructor(options: WebSubjectCutoutProviderOptions = {}) {
-    this.maxDimension = options.maxDimension ?? MAX_CUTOUT_DIMENSION
+    this.maxDimension = options.maxDimension ?? MAX_CUTOUT_INFERENCE_DIM
+    this.renderMaxDimension = options.renderMaxDimension ?? MAX_RENDER_DIMENSION
     this.timeoutMs = options.timeoutMs ?? DEFAULT_SEGMENTATION_TIMEOUT_MS
     this.proxyToWorker = options.proxyToWorker ?? true
     this.useDedicatedWorker = options.useDedicatedWorker ?? true
@@ -252,11 +259,15 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
     return instance
   }
 
-  private runInDedicatedWorker(blob: Blob): Promise<CutoutExtractionResult | null> {
+  private runInDedicatedWorker(
+    blob: Blob,
+    options?: CutoutExtractionOptions
+  ): Promise<CutoutExtractionResult | null> {
     this.clearIdleTimer()
     const worker = this.ensureWorker()
     const id = this.nextRequestId++
     const resolvedPublicPath = resolveSegmentationPublicPath(this.publicPath)
+    const renderMaxDimension = options?.renderMaxDimension ?? this.renderMaxDimension
 
     return new Promise<CutoutExtractionResult | null>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -271,6 +282,9 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
           id,
           blob,
           maxDimension: this.maxDimension,
+          renderMaxDimension,
+          ...(options?.highResSourceBlob ? { highResSourceBlob: options.highResSourceBlob } : {}),
+          ...(options?.alreadyDownscaled ? { alreadyDownscaled: true } : {}),
           publicPath: resolvedPublicPath,
         })
       } catch (err) {
@@ -282,9 +296,14 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
     })
   }
 
-  private async runInlineExtraction(blob: Blob): Promise<CutoutExtractionResult | null> {
+  private async runInlineExtraction(
+    blob: Blob,
+    options?: CutoutExtractionOptions
+  ): Promise<CutoutExtractionResult | null> {
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
-    const compact = await this.downscaleFn(blob, this.maxDimension)
+    const compact = options?.alreadyDownscaled
+      ? { blob, width: this.maxDimension, height: this.maxDimension }
+      : await this.downscaleFn(blob, this.maxDimension)
     const removeBg = this.removeBackgroundFn ?? (await loadDefaultRemoveBackground())
     const resolvedPublicPath = resolveSegmentationPublicPath(this.publicPath)
 
@@ -311,8 +330,13 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
       return null
     }
 
+    const renderMaxDimension = options?.renderMaxDimension ?? this.renderMaxDimension
+    const highResSourceBlob =
+      options?.highResSourceBlob ?? (options?.alreadyDownscaled ? undefined : blob)
+
     const evaluated = await this.validateFn(rawCutout, {
-      maxDimension: this.maxDimension,
+      maxDimension: renderMaxDimension,
+      ...(highResSourceBlob ? { highResSourceBlob } : {}),
     })
 
     if (!evaluated.valid || !evaluated.blob) {
@@ -334,24 +358,30 @@ export class WebSubjectCutoutProvider implements SubjectCutoutProvider {
     }
   }
 
-  async extractSubjectCutoutDetailed(blob: Blob): Promise<CutoutExtractionResult | null> {
+  async extractSubjectCutoutDetailed(
+    blob: Blob,
+    options?: CutoutExtractionOptions
+  ): Promise<CutoutExtractionResult | null> {
     if (!this.canRunCheck()) {
       return null
     }
 
     try {
       if (this.shouldRunInWorker()) {
-        return await this.runInDedicatedWorker(blob)
+        return await this.runInDedicatedWorker(blob, options)
       }
-      return await this.runInlineExtraction(blob)
+      return await this.runInlineExtraction(blob, options)
     } catch {
       // Degradar silenciosamente al fallback orgánico ante fallos WASM/red/OOM/Worker
       return null
     }
   }
 
-  async extractSubjectCutout(blob: Blob): Promise<Blob | null> {
-    const detailed = await this.extractSubjectCutoutDetailed(blob)
+  async extractSubjectCutout(
+    blob: Blob,
+    options?: CutoutExtractionOptions
+  ): Promise<Blob | null> {
+    const detailed = await this.extractSubjectCutoutDetailed(blob, options)
     return detailed?.blob ?? null
   }
 

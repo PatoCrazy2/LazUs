@@ -4,11 +4,13 @@ import {
   createOrganicDieCutFallback,
   downscaleImageBlob,
   inspectCutoutPngMetadata,
-  MAX_CUTOUT_DIMENSION,
+  MAX_CUTOUT_INFERENCE_DIM,
+  MAX_RENDER_DIMENSION,
   readImageBlobDimensions,
 } from './cutout-canvas'
 import type {
   CutoutEdgeTouch,
+  CutoutExtractionOptions,
   CutoutExtractionResult,
   SubjectCutoutProvider,
   SubjectCutoutResult,
@@ -203,19 +205,23 @@ export async function getOrCreateSubjectCutout(
   }
 
   const workPromise = (async (): Promise<SubjectCutoutResult> => {
-    // 1. Descarga + downscale fuera de la cola ONNX para permitir preview progresivo inmediato
+    // 1. Descarga + downscale HD (hasta 1080px WebP/JPEG @ 0.86) fuera de la cola ONNX
+    //    para permitir preview progresivo nítido inmediato y reutilizarlo al componer la máscara
     const sourceBlob = await loadSourceBlob()
-    const compactFull = await downscaleImageBlob(sourceBlob, MAX_CUTOUT_DIMENSION)
+    const fullRender = await downscaleImageBlob(sourceBlob, MAX_RENDER_DIMENSION, {
+      quality: 0.86,
+      preferWebP: true,
+    })
 
     if (onSourceReady) {
       try {
-        onSourceReady({ fullBlob: compactFull.blob })
+        onSourceReady({ fullBlob: fullRender.blob })
       } catch {
         // Nunca interrumpir el flujo de recorte si el callback de preview falla
       }
     }
 
-    // 2. Inferencia ONNX estrictamente secuencial (concurrencia = 1)
+    // 2. Inferencia ONNX estrictamente secuencial (concurrencia = 1) a 600px
     return await queue.enqueue(async (): Promise<SubjectCutoutResult> => {
       // Re-verificar caché justo al obtener el turno en la cola
       if (!forceRecompute) {
@@ -230,11 +236,11 @@ export async function getOrCreateSubjectCutout(
       if (shouldDeferInference?.()) {
         return {
           mediaKey,
-          blob: compactFull.blob,
-          fullBlob: compactFull.blob,
+          blob: fullRender.blob,
+          fullBlob: fullRender.blob,
           mode: 'organic_fallback',
-          width: compactFull.width,
-          height: compactFull.height,
+          width: fullRender.width,
+          height: fullRender.height,
           coverage: 1,
           touchesEdges: { ...DEFAULT_EDGE_TOUCH },
           fromCache: false,
@@ -243,15 +249,27 @@ export async function getOrCreateSubjectCutout(
       }
 
       const selectedProvider = provider ?? activeProvider
+      const isWithinInferenceDim =
+        Math.max(fullRender.width, fullRender.height) <= MAX_CUTOUT_INFERENCE_DIM
+      const extractionOptions: CutoutExtractionOptions = {
+        renderMaxDimension: MAX_RENDER_DIMENSION,
+        alreadyDownscaled: isWithinInferenceDim,
+      }
 
       let detailedResult: CutoutExtractionResult | null = null
       let extractedBlob: Blob | null = null
       try {
         if (selectedProvider.extractSubjectCutoutDetailed) {
-          detailedResult = await selectedProvider.extractSubjectCutoutDetailed(compactFull.blob)
+          detailedResult = await selectedProvider.extractSubjectCutoutDetailed(
+            fullRender.blob,
+            extractionOptions
+          )
           extractedBlob = detailedResult?.blob ?? null
         } else {
-          extractedBlob = await selectedProvider.extractSubjectCutout(compactFull.blob)
+          extractedBlob = await selectedProvider.extractSubjectCutout(
+            fullRender.blob,
+            extractionOptions
+          )
         }
       } catch {
         detailedResult = null
@@ -276,11 +294,11 @@ export async function getOrCreateSubjectCutout(
         inferenceDurationMs = detailedResult.durationMs
       } else if (extractedBlob && extractedBlob.size > 0) {
         if (params.readDimensions) {
-          const dims = await readDimensions(extractedBlob, MAX_CUTOUT_DIMENSION)
+          const dims = await readDimensions(extractedBlob, MAX_RENDER_DIMENSION)
           width = dims.width
           height = dims.height
         } else {
-          const meta = await inspectCutoutPngMetadata(extractedBlob, MAX_CUTOUT_DIMENSION)
+          const meta = await inspectCutoutPngMetadata(extractedBlob, MAX_RENDER_DIMENSION)
           width = meta.width
           height = meta.height
           coverage = meta.coverage
@@ -289,7 +307,7 @@ export async function getOrCreateSubjectCutout(
         finalBlob = extractedBlob
         mode = 'silhouette'
       } else {
-        const fallback = await createFallback(sourceBlob, mediaKey, MAX_CUTOUT_DIMENSION)
+        const fallback = await createFallback(fullRender.blob, mediaKey, MAX_RENDER_DIMENSION)
         finalBlob = fallback.blob
         mode = 'organic_fallback'
         width = fallback.width
@@ -303,7 +321,7 @@ export async function getOrCreateSubjectCutout(
         await db.subject_cutouts.put({
           mediaKey,
           blob: finalBlob,
-          fullBlob: compactFull.blob,
+          fullBlob: fullRender.blob,
           mode,
           width,
           height,
@@ -319,7 +337,7 @@ export async function getOrCreateSubjectCutout(
       return {
         mediaKey,
         blob: finalBlob,
-        fullBlob: compactFull.blob,
+        fullBlob: fullRender.blob,
         mode,
         width,
         height,

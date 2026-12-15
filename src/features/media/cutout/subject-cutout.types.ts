@@ -23,14 +23,26 @@ export interface CutoutExtractionResult {
   durationMs?: number
 }
 
+export interface CutoutExtractionOptions {
+  /** Imagen HD (hasta 1080px) opcional para componer la máscara alfa generada a 600px. */
+  highResSourceBlob?: Blob
+  /** Dimensión máxima de exportación del recorte PNG final (por defecto 1080px). */
+  renderMaxDimension?: number
+  /** Indica que `blob` ya está acotado a la resolución de inferencia ONNX (evita doble downscale). */
+  alreadyDownscaled?: boolean
+}
+
 export interface SubjectCutoutProvider {
   readonly id: string
-  extractSubjectCutout(blob: Blob): Promise<Blob | null>
+  extractSubjectCutout(blob: Blob, options?: CutoutExtractionOptions): Promise<Blob | null>
   /**
    * Variante opcional que devuelve directamente el PNG recortado junto con sus
    * metadatos alfa ya evaluados (evita re-decodificar y barrer el PNG en el hilo principal).
    */
-  extractSubjectCutoutDetailed?(blob: Blob): Promise<CutoutExtractionResult | null>
+  extractSubjectCutoutDetailed?(
+    blob: Blob,
+    options?: CutoutExtractionOptions
+  ): Promise<CutoutExtractionResult | null>
 }
 
 export interface SubjectCutoutResult {
@@ -61,4 +73,27 @@ export interface CutoutMaskEvaluation {
   width: number
   height: number
   touchesEdges: CutoutEdgeTouch
+}
+
+export interface CutoutMaskProcessingOptions {
+  minCoverage?: number
+  maxCoverage?: number
+  minComponentAreaRatio?: number
+  edgeTouchRatio?: number
+}
+
+export interface CutoutMaskProcessingResult {
+  valid: boolean
+  coverage: number
+  opaqueCount: number
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+  cropMinX: number
+  cropMinY: number
+  cropMaxX: number
+  cropMaxY: number
+  touchesEdges: CutoutEdgeTouch
+  removedIslandsCount: number
 }

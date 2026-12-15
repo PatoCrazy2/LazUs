@@ -2,6 +2,8 @@ import type {
   CompactImageBlob,
   CutoutEdgeTouch,
   CutoutMaskEvaluation,
+  CutoutMaskProcessingOptions,
+  CutoutMaskProcessingResult,
 } from './subject-cutout.types'
 
 const EMPTY_EDGE_TOUCH: CutoutEdgeTouch = {
@@ -12,17 +14,34 @@ const EMPTY_EDGE_TOUCH: CutoutEdgeTouch = {
 }
 
 /**
- * Resolución máxima para segmentación client-side:
- * ~600px reduce drásticamente el consumo de RAM en iOS Safari (Jetsam)
- * y acelera la inferencia ONNX manteniendo buena nitidez para el mural.
+ * Resolución máxima de inferencia ONNX client-side:
+ * ~600px mantiene bajo el pico de RAM en iOS Safari (Jetsam) y acelera la segmentación.
  */
-export const MAX_CUTOUT_DIMENSION = 600
+export const MAX_CUTOUT_INFERENCE_DIM = 600
+/**
+ * Resolución máxima de renderizado y exportación para `fullBlob` y siluetas HD compuestas.
+ */
+export const MAX_RENDER_DIMENSION = 1080
+/** Alias retrocompatible para la dimensión máxima de inferencia ONNX. */
+export const MAX_CUTOUT_DIMENSION = MAX_CUTOUT_INFERENCE_DIM
+
 export const MIN_MASK_COVERAGE = 0.05
-export const MAX_MASK_COVERAGE = 0.92
+export const MAX_MASK_COVERAGE = 0.82
+export const MIN_COMPONENT_AREA_RATIO = 0.03
+export const EDGE_TOUCH_RATIO = 0.05
+
 const ALPHA_FOREGROUND_THRESHOLD = 128
 const ALPHA_NOISE_CUTOFF = 42
 const ALPHA_OPAQUE_RAMP_END = 220
+const ALPHA_ERODED_CUTOFF = 24
+const ALPHA_HD_RESAMPLE_CUTOFF = 16
 const TRIM_PADDING_RATIO = 0.03
+const MAX_HD_ASPECT_DIFF = 0.05
+
+export interface DownscaleImageOptions {
+  quality?: number
+  preferWebP?: boolean
+}
 
 interface DecodedImageResource {
   source: CanvasImageSource
@@ -136,12 +155,13 @@ async function decodeBlobToResource(blob: Blob): Promise<DecodedImageResource | 
 }
 
 /**
- * Redimensiona una foto a un lado máximo compacto (~600px) antes de pasarla al modelo
- * ONNX o al fallback orgánico, liberando los buffers inmediatamente.
+ * Redimensiona una foto al lado máximo indicado (600px para inferencia ONNX o 1080px para render HD),
+ * liberando los buffers inmediatamente.
  */
 export async function downscaleImageBlob(
   blob: Blob,
-  maxDimension: number = MAX_CUTOUT_DIMENSION
+  maxDimension: number = MAX_CUTOUT_INFERENCE_DIM,
+  options?: DownscaleImageOptions
 ): Promise<CompactImageBlob> {
   if (!hasCanvasSupport()) {
     return { blob, width: maxDimension, height: maxDimension }
@@ -152,13 +172,20 @@ export async function downscaleImageBlob(
     return { blob, width: maxDimension, height: maxDimension }
   }
 
+  const preferWebP = options?.preferWebP ?? false
+  const quality = options?.quality ?? (preferWebP ? 0.86 : 0.88)
+
   try {
     const longestSide = Math.max(decoded.width, decoded.height)
     const scale = longestSide > maxDimension ? maxDimension / longestSide : 1
     const targetWidth = Math.max(1, Math.round(decoded.width * scale))
     const targetHeight = Math.max(1, Math.round(decoded.height * scale))
 
-    if (scale === 1 && (blob.type === 'image/jpeg' || blob.type === 'image/png' || blob.type === 'image/webp')) {
+    const canKeepOriginal = preferWebP
+      ? blob.type === 'image/webp' || blob.type === 'image/jpeg'
+      : blob.type === 'image/jpeg' || blob.type === 'image/png' || blob.type === 'image/webp'
+
+    if (scale === 1 && canKeepOriginal) {
       return { blob, width: targetWidth, height: targetHeight }
     }
 
@@ -173,7 +200,18 @@ export async function downscaleImageBlob(
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(decoded.source, 0, 0, targetWidth, targetHeight)
-      const resized = await canvasToBlob(canvas, 'image/jpeg', 0.88)
+
+      let resized: Blob | null = null
+      if (preferWebP) {
+        const webp = await canvasToBlob(canvas, 'image/webp', quality)
+        if (webp && webp.type === 'image/webp') {
+          resized = webp
+        }
+      }
+      if (!resized) {
+        resized = await canvasToBlob(canvas, 'image/jpeg', quality)
+      }
+
       return {
         blob: resized ?? blob,
         width: targetWidth,
@@ -188,11 +226,385 @@ export async function downscaleImageBlob(
 }
 
 /**
- * Evalúa la calidad de la máscara alfa de un recorte PNG:
- * - Si el sujeto ocupa < 5% (máscara vacía/fallida) o > 92% (paisaje/fondo sin recortar),
- *   se descarta para aplicar el fallback orgánico die-cut.
- * - Si es válido, recorta el exceso transparente dejando un margen pequeño (~6%)
- *   para que el contorno die-cut blanco abrace limpiamente la silueta.
+ * Descontamina el color RGB de píxeles semitransparentes en el borde de la silueta
+ * (`alpha ∈ [42, 220]` o `0 < alpha < 255`) tirando su color hacia los píxeles sólidos
+ * del interior del sujeto en una ventana 5×5, para eliminar halos claros o verdosos
+ * sobre Seda Obsidiana (`#07080D`). También limpia RGB en píxeles con alfa 0 para evitar
+ * sangrado de color al reescalar con filtrado bilineal.
+ */
+export function decontaminateEdgePixels(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  alphaMask?: Uint8Array,
+  rawAlphaMask?: Uint8Array,
+  minAlphaCutoff: number = 0
+): void {
+  const radius = 2
+
+  for (let y = 0; y < height; y++) {
+    const row = y * width
+    for (let x = 0; x < width; x++) {
+      const idx = row + x
+      const p = idx * 4
+      const rawCurrentAlpha = alphaMask ? alphaMask[idx]! : (data[p + 3] ?? 0)
+      const alpha = rawCurrentAlpha < minAlphaCutoff ? 0 : rawCurrentAlpha
+
+      if (alpha === 0) {
+        data[p] = 0
+        data[p + 1] = 0
+        data[p + 2] = 0
+        data[p + 3] = 0
+        continue
+      }
+
+      const rawAlpha = rawAlphaMask ? rawAlphaMask[idx]! : alpha
+      const inSemiTransparentBand =
+        (rawAlpha >= ALPHA_NOISE_CUTOFF && rawAlpha <= ALPHA_OPAQUE_RAMP_END) ||
+        (alpha > 0 && alpha < 255)
+
+      if (!inSemiTransparentBand) {
+        data[p + 3] = alpha
+        continue
+      }
+
+      let rSum = 0
+      let gSum = 0
+      let bSum = 0
+      let wSum = 0
+
+      const yMin = Math.max(0, y - radius)
+      const yMax = Math.min(height - 1, y + radius)
+      const xMin = Math.max(0, x - radius)
+      const xMax = Math.min(width - 1, x + radius)
+
+      for (let ny = yMin; ny <= yMax; ny++) {
+        const nRow = ny * width
+        for (let nx = xMin; nx <= xMax; nx++) {
+          const nIdx = nRow + nx
+          const nAlpha = alphaMask ? alphaMask[nIdx]! : (data[nIdx * 4 + 3] ?? 0)
+          const nRaw = rawAlphaMask ? rawAlphaMask[nIdx]! : nAlpha
+          // Solo leer de píxeles genuinamente opacos e inmutables en esta pasada
+          if (nAlpha !== 255 || nRaw < ALPHA_OPAQUE_RAMP_END) continue
+
+          const dx = nx - x
+          const dy = ny - y
+          const distSq = dx * dx + dy * dy
+          if (distSq === 0) continue
+
+          const weight = 1 / distSq
+          const np = nIdx * 4
+          rSum += data[np]! * weight
+          gSum += data[np + 1]! * weight
+          bSum += data[np + 2]! * weight
+          wSum += weight
+        }
+      }
+
+      if (wSum > 0) {
+        const fgR = rSum / wSum
+        const fgG = gSum / wSum
+        const fgB = bSum / wSum
+        const trust = Math.min(alpha, rawAlpha) / 255
+        const pull = trust <= 0.72 ? 0.92 : Math.max(0.45, 0.92 - ((trust - 0.72) / 0.28) * 0.47)
+        data[p] = Math.round(data[p]! * (1 - pull) + fgR * pull)
+        data[p + 1] = Math.round(data[p + 1]! * (1 - pull) + fgG * pull)
+        data[p + 2] = Math.round(data[p + 2]! * (1 - pull) + fgB * pull)
+      } else {
+        const damp = 0.72 + 0.28 * (alpha / 255)
+        data[p] = Math.round(data[p]! * damp)
+        data[p + 1] = Math.round(data[p + 1]! * damp)
+        data[p + 2] = Math.round(data[p + 2]! * damp)
+      }
+
+      data[p + 3] = alpha
+    }
+  }
+}
+
+/**
+ * Procesa in-place un buffer RGBA de recorte ejecutando:
+ * 1. Limpieza de ruido alfa (`< 42 -> 0`, rampa `[42, 220] -> 0..255`).
+ * 2. Etiquetado de componentes conexos (4-vecinos) descartando islas `< 3%` del componente principal.
+ * 3. Erosión suave de 1px en el contorno externo (respetando bordes reales del lienzo).
+ * 4. Descontaminación de color en píxeles semitransparentes del borde.
+ * 5. Recálculo de bounding box, cobertura y `touchesEdges` (umbral 5% y rechazo si toca los 4 bordes o > 82%).
+ */
+export function processCutoutMaskPixels(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options?: CutoutMaskProcessingOptions
+): CutoutMaskProcessingResult {
+  const minCoverage = options?.minCoverage ?? MIN_MASK_COVERAGE
+  const maxCoverage = options?.maxCoverage ?? MAX_MASK_COVERAGE
+  const minComponentAreaRatio = options?.minComponentAreaRatio ?? MIN_COMPONENT_AREA_RATIO
+  const edgeTouchRatio = options?.edgeTouchRatio ?? EDGE_TOUCH_RATIO
+
+  const totalPixels = width * height
+  if (width <= 0 || height <= 0 || data.length < totalPixels * 4) {
+    return {
+      valid: false,
+      coverage: 0,
+      opaqueCount: 0,
+      minX: 0,
+      minY: 0,
+      maxX: -1,
+      maxY: -1,
+      cropMinX: 0,
+      cropMinY: 0,
+      cropMaxX: -1,
+      cropMaxY: -1,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+      removedIslandsCount: 0,
+    }
+  }
+
+  // 1. Limpieza inicial de ruido alfa + rampa monotónica
+  const rawAlphaBuf = new Uint8Array(totalPixels)
+  const cleanAlphaBuf = new Uint8Array(totalPixels)
+
+  for (let i = 0; i < totalPixels; i++) {
+    const raw = data[i * 4 + 3] ?? 0
+    rawAlphaBuf[i] = raw
+    if (raw < ALPHA_NOISE_CUTOFF) {
+      cleanAlphaBuf[i] = 0
+    } else if (raw < ALPHA_OPAQUE_RAMP_END) {
+      cleanAlphaBuf[i] = Math.round(
+        ((raw - ALPHA_NOISE_CUTOFF) / (ALPHA_OPAQUE_RAMP_END - ALPHA_NOISE_CUTOFF)) * 255
+      )
+    } else {
+      cleanAlphaBuf[i] = 255
+    }
+  }
+
+  // 2. Componentes conexos (4-vecinos) para eliminar islas aisladas < 3% del componente principal
+  const labels = new Int32Array(totalPixels)
+  const stack = new Int32Array(totalPixels)
+  const componentSizes: number[] = [0]
+  let maxComponentSize = 0
+
+  for (let i = 0; i < totalPixels; i++) {
+    if (cleanAlphaBuf[i] === 0 || labels[i] !== 0) continue
+
+    const label = componentSizes.length
+    let top = 0
+    stack[top++] = i
+    labels[i] = label
+    let size = 0
+
+    while (top > 0) {
+      const cur = stack[--top]!
+      size += 1
+      const x = cur % width
+      const y = (cur - x) / width
+
+      if (x > 0) {
+        const nb = cur - 1
+        if (cleanAlphaBuf[nb]! > 0 && labels[nb] === 0) {
+          labels[nb] = label
+          stack[top++] = nb
+        }
+      }
+      if (x + 1 < width) {
+        const nb = cur + 1
+        if (cleanAlphaBuf[nb]! > 0 && labels[nb] === 0) {
+          labels[nb] = label
+          stack[top++] = nb
+        }
+      }
+      if (y > 0) {
+        const nb = cur - width
+        if (cleanAlphaBuf[nb]! > 0 && labels[nb] === 0) {
+          labels[nb] = label
+          stack[top++] = nb
+        }
+      }
+      if (y + 1 < height) {
+        const nb = cur + width
+        if (cleanAlphaBuf[nb]! > 0 && labels[nb] === 0) {
+          labels[nb] = label
+          stack[top++] = nb
+        }
+      }
+    }
+
+    componentSizes.push(size)
+    if (size > maxComponentSize) {
+      maxComponentSize = size
+    }
+  }
+
+  const minKeepSize = maxComponentSize * minComponentAreaRatio
+  const keepComponent = new Uint8Array(componentSizes.length)
+  let removedIslandsCount = 0
+
+  for (let l = 1; l < componentSizes.length; l++) {
+    if ((componentSizes[l] ?? 0) >= minKeepSize) {
+      keepComponent[l] = 1
+    } else {
+      removedIslandsCount += 1
+    }
+  }
+
+  if (removedIslandsCount > 0) {
+    for (let i = 0; i < totalPixels; i++) {
+      const lbl = labels[i]!
+      if (lbl !== 0 && keepComponent[lbl] === 0) {
+        cleanAlphaBuf[i] = 0
+      }
+    }
+  }
+
+  // 3. Erosión suave de 1px en el contorno externo (sin erosionar los 4 bordes del lienzo)
+  const erodedAlphaBuf = new Uint8Array(totalPixels)
+
+  for (let y = 0; y < height; y++) {
+    const row = y * width
+    for (let x = 0; x < width; x++) {
+      const idx = row + x
+      const a = cleanAlphaBuf[idx]!
+      if (a === 0) {
+        erodedAlphaBuf[idx] = 0
+        continue
+      }
+
+      let minNeighbor = 255
+      let sumNeighbor = 0
+      let neighborCount = 0
+
+      if (x > 0) {
+        const nb = cleanAlphaBuf[idx - 1]!
+        if (nb < minNeighbor) minNeighbor = nb
+        sumNeighbor += nb
+        neighborCount += 1
+      }
+      if (x + 1 < width) {
+        const nb = cleanAlphaBuf[idx + 1]!
+        if (nb < minNeighbor) minNeighbor = nb
+        sumNeighbor += nb
+        neighborCount += 1
+      }
+      if (y > 0) {
+        const nb = cleanAlphaBuf[idx - width]!
+        if (nb < minNeighbor) minNeighbor = nb
+        sumNeighbor += nb
+        neighborCount += 1
+      }
+      if (y + 1 < height) {
+        const nb = cleanAlphaBuf[idx + width]!
+        if (nb < minNeighbor) minNeighbor = nb
+        sumNeighbor += nb
+        neighborCount += 1
+      }
+
+      if (minNeighbor === 0 && neighborCount > 0) {
+        const avgNeighbor = sumNeighbor / neighborCount
+        const eroded = Math.round((a * avgNeighbor * 0.85) / 255)
+        erodedAlphaBuf[idx] = eroded < ALPHA_ERODED_CUTOFF ? 0 : eroded
+      } else if (a < 255 && minNeighbor < a) {
+        erodedAlphaBuf[idx] = Math.round(a * 0.8 + minNeighbor * 0.2)
+      } else {
+        erodedAlphaBuf[idx] = a
+      }
+    }
+  }
+
+  // 4. Descontaminación de color en bordes semitransparentes y escritura de alfa depurado
+  decontaminateEdgePixels(data, width, height, erodedAlphaBuf, rawAlphaBuf)
+
+  // 5. Recálculo de bounding box, cobertura y `touchesEdges` sobre la máscara ya depurada
+  let opaqueCount = 0
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  let cropMinX = width
+  let cropMinY = height
+  let cropMaxX = -1
+  let cropMaxY = -1
+
+  const edgeBand = Math.max(2, Math.round(Math.min(width, height) * 0.012))
+  let topEdgePixels = 0
+  let bottomEdgePixels = 0
+  let leftEdgePixels = 0
+  let rightEdgePixels = 0
+
+  for (let y = 0; y < height; y++) {
+    const row = y * width
+    const onTop = y < edgeBand
+    const onBottom = y >= height - edgeBand
+    for (let x = 0; x < width; x++) {
+      const alpha = erodedAlphaBuf[row + x]!
+      if (alpha > 0) {
+        if (x < cropMinX) cropMinX = x
+        if (x > cropMaxX) cropMaxX = x
+        if (y < cropMinY) cropMinY = y
+        if (y > cropMaxY) cropMaxY = y
+      }
+      if (alpha >= ALPHA_FOREGROUND_THRESHOLD) {
+        opaqueCount += 1
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+        if (onTop) topEdgePixels += 1
+        if (onBottom) bottomEdgePixels += 1
+        if (x < edgeBand) leftEdgePixels += 1
+        if (x >= width - edgeBand) rightEdgePixels += 1
+      }
+    }
+  }
+
+  const coverage = totalPixels > 0 ? opaqueCount / totalPixels : 0
+  const minHorizSpan = width * edgeBand * edgeTouchRatio
+  const minVertSpan = height * edgeBand * edgeTouchRatio
+  const touchesEdges: CutoutEdgeTouch = {
+    top: topEdgePixels >= minHorizSpan,
+    bottom: bottomEdgePixels >= minHorizSpan,
+    left: leftEdgePixels >= minVertSpan,
+    right: rightEdgePixels >= minVertSpan,
+  }
+
+  const touchesAllFourEdges =
+    touchesEdges.top && touchesEdges.bottom && touchesEdges.left && touchesEdges.right
+
+  const valid =
+    opaqueCount > 0 &&
+    maxX >= minX &&
+    maxY >= minY &&
+    coverage >= minCoverage &&
+    coverage <= maxCoverage &&
+    !touchesAllFourEdges
+
+  return {
+    valid,
+    coverage,
+    opaqueCount,
+    minX,
+    minY,
+    maxX,
+    maxY,
+    cropMinX,
+    cropMinY,
+    cropMaxX,
+    cropMaxY,
+    touchesEdges,
+    removedIslandsCount,
+  }
+}
+
+/**
+ * Evalúa y limpia la máscara alfa de un recorte PNG:
+ * - Descarta islas aisladas (< 3% del componente principal), erosiona suavemente 1px el borde
+ *   y descontamina halos claros/verdosos sobre Seda Obsidiana.
+ * - Si el sujeto ocupa < 5%, supera 82% o toca los 4 bordes simultáneamente, se marca inválido
+ *   para degradar limpiamente a `backdrop`.
+ * - Si se provee `highResSourceBlob` (hasta 1080px), compone la máscara alfa depurada y suavizada
+ *   sobre la imagen HD para máxima nitidez sin subir la resolución de inferencia ONNX (600px).
+ * - Decisión de sombra: el PNG se exporta sin sombra pre-horneada para evitar dobles sombras en
+ *   `collage-renderer.ts` / baking WebP, mantener `touchesEdges` al ras sin padding y preservar
+ *   hitboxes exactos (la sombra CSS en DOM se reserva solo para arrastre activo).
  */
 export async function validateAndTrimCutoutPng(
   pngBlob: Blob,
@@ -200,11 +612,14 @@ export async function validateAndTrimCutoutPng(
     minCoverage?: number
     maxCoverage?: number
     maxDimension?: number
+    highResSourceBlob?: Blob
+    minComponentAreaRatio?: number
+    edgeTouchRatio?: number
   }
 ): Promise<CutoutMaskEvaluation> {
   const minCoverage = options?.minCoverage ?? MIN_MASK_COVERAGE
   const maxCoverage = options?.maxCoverage ?? MAX_MASK_COVERAGE
-  const maxDimension = options?.maxDimension ?? MAX_CUTOUT_DIMENSION
+  const maxDimension = options?.maxDimension ?? MAX_RENDER_DIMENSION
 
   if (!hasCanvasSupport()) {
     return {
@@ -249,77 +664,34 @@ export async function validateAndTrimCutoutPng(
     const imageData = ctx.getImageData(0, 0, decoded.width, decoded.height)
     const { data, width, height } = imageData
 
-    let opaqueCount = 0
-    let minX = width
-    let minY = height
-    let maxX = -1
-    let maxY = -1
+    const processed = processCutoutMaskPixels(data, width, height, {
+      minCoverage,
+      maxCoverage,
+      minComponentAreaRatio: options?.minComponentAreaRatio,
+      edgeTouchRatio: options?.edgeTouchRatio,
+    })
 
-    // Conteo de píxeles opacos en los 4 bordes originales para detectar cortes rectos
-    const edgeBand = Math.max(2, Math.round(Math.min(width, height) * 0.012))
-    let topEdgePixels = 0
-    let bottomEdgePixels = 0
-    let leftEdgePixels = 0
-    let rightEdgePixels = 0
-
-    for (let y = 0; y < height; y++) {
-      const rowOffset = y * width * 4
-      const onTop = y < edgeBand
-      const onBottom = y >= height - edgeBand
-      for (let x = 0; x < width; x++) {
-        const alphaIdx = rowOffset + x * 4 + 3
-        const rawAlpha = data[alphaIdx] ?? 0
-        // Limpiar píxeles fantasma de alfa bajo para evitar halos borrosos en los bordes
-        let cleanAlpha = rawAlpha
-        if (rawAlpha < ALPHA_NOISE_CUTOFF) {
-          cleanAlpha = 0
-        } else if (rawAlpha < ALPHA_OPAQUE_RAMP_END) {
-          cleanAlpha = Math.round(
-            ((rawAlpha - ALPHA_NOISE_CUTOFF) / (ALPHA_OPAQUE_RAMP_END - ALPHA_NOISE_CUTOFF)) * 255
-          )
-        }
-        data[alphaIdx] = cleanAlpha
-
-        if (cleanAlpha >= ALPHA_FOREGROUND_THRESHOLD) {
-          opaqueCount += 1
-          if (x < minX) minX = x
-          if (x > maxX) maxX = x
-          if (y < minY) minY = y
-          if (y > maxY) maxY = y
-          if (onTop) topEdgePixels += 1
-          if (onBottom) bottomEdgePixels += 1
-          if (x < edgeBand) leftEdgePixels += 1
-          if (x >= width - edgeBand) rightEdgePixels += 1
-        }
+    if (!processed.valid) {
+      return {
+        valid: false,
+        coverage: processed.coverage,
+        blob: null,
+        width: 0,
+        height: 0,
+        touchesEdges: processed.touchesEdges,
       }
     }
 
     ctx.putImageData(imageData, 0, 0)
 
-    const totalPixels = width * height
-    const coverage = totalPixels > 0 ? opaqueCount / totalPixels : 0
+    const { touchesEdges, coverage } = processed
+    const cropMinX = processed.cropMinX <= processed.cropMaxX ? processed.cropMinX : processed.minX
+    const cropMinY = processed.cropMinY <= processed.cropMaxY ? processed.cropMinY : processed.minY
+    const cropMaxX = processed.cropMinX <= processed.cropMaxX ? processed.cropMaxX : processed.maxX
+    const cropMaxY = processed.cropMinY <= processed.cropMaxY ? processed.cropMaxY : processed.maxY
 
-    const minHorizSpan = width * edgeBand * 0.1
-    const minVertSpan = height * edgeBand * 0.1
-    const touchesEdges: CutoutEdgeTouch = {
-      top: topEdgePixels >= minHorizSpan,
-      bottom: bottomEdgePixels >= minHorizSpan,
-      left: leftEdgePixels >= minVertSpan,
-      right: rightEdgePixels >= minVertSpan,
-    }
-
-    if (
-      opaqueCount === 0 ||
-      maxX < minX ||
-      maxY < minY ||
-      coverage < minCoverage ||
-      coverage > maxCoverage
-    ) {
-      return { valid: false, coverage, blob: null, width: 0, height: 0, touchesEdges }
-    }
-
-    const boxW = maxX - minX + 1
-    const boxH = maxY - minY + 1
+    const boxW = cropMaxX - cropMinX + 1
+    const boxH = cropMaxY - cropMinY + 1
     const pad = Math.max(4, Math.round(Math.max(boxW, boxH) * TRIM_PADDING_RATIO))
 
     // Si la silueta está cortada contra un borde original, no añadir margen transparente en ese lado
@@ -328,6 +700,99 @@ export async function validateAndTrimCutoutPng(
     const padBottom = touchesEdges.bottom ? 0 : pad
     const padLeft = touchesEdges.left ? 0 : pad
     const padRight = touchesEdges.right ? 0 : pad
+
+    // Intentar composición HD cuando existe una imagen fuente de mayor resolución que la máscara (hasta 1080px)
+    let hdDecoded: DecodedImageResource | null = null
+    if (options?.highResSourceBlob && maxDimension > Math.max(width, height)) {
+      const candidate = await decodeBlobToResource(options.highResSourceBlob)
+      if (candidate && candidate.width > 0 && candidate.height > 0) {
+        const maskAspect = width / height
+        const hdAspect = candidate.width / candidate.height
+        const hasHigherResolution = candidate.width > width || candidate.height > height
+        if (hasHigherResolution && Math.abs(hdAspect - maskAspect) <= MAX_HD_ASPECT_DIFF) {
+          hdDecoded = candidate
+        } else {
+          candidate.release()
+        }
+      }
+    }
+
+    if (hdDecoded) {
+      try {
+        const ratioX = hdDecoded.width / width
+        const ratioY = hdDecoded.height / height
+
+        const hdMinX = cropMinX * ratioX
+        const hdMinY = cropMinY * ratioY
+        const hdBoxW = boxW * ratioX
+        const hdBoxH = boxH * ratioY
+        const hdPadLeft = padLeft * ratioX
+        const hdPadRight = padRight * ratioX
+        const hdPadTop = padTop * ratioY
+        const hdPadBottom = padBottom * ratioY
+
+        const rawOutW = hdBoxW + hdPadLeft + hdPadRight
+        const rawOutH = hdBoxH + hdPadTop + hdPadBottom
+        const outScale =
+          Math.max(rawOutW, rawOutH) > maxDimension ? maxDimension / Math.max(rawOutW, rawOutH) : 1
+
+        const outW = Math.max(1, Math.round(rawOutW * outScale))
+        const outH = Math.max(1, Math.round(rawOutH * outScale))
+        const dstX = Math.round(hdPadLeft * outScale)
+        const dstY = Math.round(hdPadTop * outScale)
+        const dstW = Math.max(1, Math.min(outW - dstX, Math.round(hdBoxW * outScale)))
+        const dstH = Math.max(1, Math.min(outH - dstY, Math.round(hdBoxH * outScale)))
+
+        const outCanvas = create2dCanvas(outW, outH)
+        const outCtx = outCanvas ? get2dContext(outCanvas, { willReadFrequently: true }) : null
+        if (outCanvas && outCtx) {
+          try {
+            outCtx.imageSmoothingEnabled = true
+            outCtx.imageSmoothingQuality = 'high'
+            // 1. Pintar recorte nítido RGB desde la foto HD (hasta 1080px)
+            outCtx.drawImage(hdDecoded.source, hdMinX, hdMinY, hdBoxW, hdBoxH, dstX, dstY, dstW, dstH)
+            // 2. Aplicar máscara alfa depurada reescalada con suavizado de alta calidad
+            outCtx.globalCompositeOperation = 'destination-in'
+            outCtx.drawImage(canvas, cropMinX, cropMinY, boxW, boxH, dstX, dstY, dstW, dstH)
+            outCtx.globalCompositeOperation = 'source-over'
+
+            // 3. Descontaminar borde semitransparente ya compuesto en HD para evitar halo en #07080D
+            try {
+              const outImg = outCtx.getImageData(0, 0, outW, outH)
+              decontaminateEdgePixels(
+                outImg.data,
+                outW,
+                outH,
+                undefined,
+                undefined,
+                ALPHA_HD_RESAMPLE_CUTOFF
+              )
+              outCtx.putImageData(outImg, 0, 0)
+            } catch {
+              // Mantener composición HD incluso si el entorno restringe lectura de ImageData
+            }
+
+            const hdBlob = await canvasToBlob(outCanvas, 'image/png')
+            if (hdBlob) {
+              return {
+                valid: true,
+                coverage,
+                blob: hdBlob,
+                width: outW,
+                height: outH,
+                touchesEdges,
+              }
+            }
+          } finally {
+            releaseCanvas(outCanvas)
+          }
+        } else if (outCanvas) {
+          releaseCanvas(outCanvas)
+        }
+      } finally {
+        hdDecoded.release()
+      }
+    }
 
     const rawOutW = boxW + padLeft + padRight
     const rawOutH = boxH + padTop + padBottom
@@ -353,8 +818,8 @@ export async function validateAndTrimCutoutPng(
       outCtx.imageSmoothingQuality = 'high'
       outCtx.drawImage(
         canvas,
-        minX,
-        minY,
+        cropMinX,
+        cropMinY,
         boxW,
         boxH,
         scaledPadLeft,
@@ -445,8 +910,8 @@ export async function inspectCutoutPngMetadata(
       }
     }
 
-    const minHoriz = width * edgeBand * 0.08
-    const minVert = height * edgeBand * 0.08
+    const minHoriz = width * edgeBand * EDGE_TOUCH_RATIO
+    const minVert = height * edgeBand * EDGE_TOUCH_RATIO
     const totalPx = Math.max(1, width * height)
     return {
       width,
@@ -538,7 +1003,7 @@ export function traceOrganicBlobPath(
 export async function createOrganicDieCutFallback(
   sourceBlob: Blob,
   _seedKey: string,
-  maxDimension: number = MAX_CUTOUT_DIMENSION
+  maxDimension: number = MAX_RENDER_DIMENSION
 ): Promise<CompactImageBlob> {
   if (!hasCanvasSupport()) {
     return { blob: sourceBlob, width: maxDimension, height: maxDimension }
