@@ -1,8 +1,10 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { HTTPException } from 'hono/http-exception'
+import { routePath } from 'hono/route'
 import { sql } from 'drizzle-orm'
 import { createRequestDb, getDb, type DbClient } from './db'
+import { extractErrorMeta, log } from './lib/logger'
 import { isProductionEnv, resolveAllowedOrigin, validateCsrfHeaders } from './lib/origin'
 import { activitiesRouter } from './features/activities/activities.routes'
 import { affectionRouter } from './features/affection/affection.routes'
@@ -70,12 +72,24 @@ app.use('*', async (c, next) => {
   }
 })
 
+function resolveRoutePattern(c: Context): string {
+  const matched = routePath(c, -1)
+  if (matched && matched !== '*') {
+    return matched
+  }
+  return '<unmatched>'
+}
+
 // Middleware de logs técnico sin PII (nunca registra query strings, tokens, captions ni media_key)
 app.use('*', async (c, next) => {
   const startedAt = Date.now()
   await next()
-  const latencyMs = Date.now() - startedAt
-  console.info(`[HTTP] ${c.req.method} ${c.req.path} ${c.res.status} ${latencyMs}ms`)
+  log.info('http_request', {
+    method: c.req.method,
+    route: resolveRoutePattern(c),
+    status_code: c.res.status,
+    latency_ms: Date.now() - startedAt,
+  })
 })
 app.use('/api/*', async (c, next) => {
   const dbUrl =
@@ -147,14 +161,11 @@ app.onError((err, c) => {
   }
 
   const isProd = isProductionEnv(c.env)
-  const pgCode = (err as { cause?: { code?: string }; code?: string }).cause?.code ??
-    (err as { code?: string }).code
-  console.error('[Hono Error]', {
-    name: err.name,
-    path: c.req.path,
+  log.error('http_unhandled_error', {
     method: c.req.method,
-    code: pgCode,
-    ...(isProd ? {} : { message: err.message }),
+    route: resolveRoutePattern(c),
+    status_code: 500,
+    ...extractErrorMeta(err),
   })
   if (isProd) {
     return c.json({ error: 'Error interno del servidor' }, 500)
@@ -189,9 +200,9 @@ app.get('/api/health', async (c) => {
       environment: c.env?.ENVIRONMENT || 'development',
     })
   } catch (error) {
-    console.error('[Health Error]', {
-      name: error instanceof Error ? error.name : 'UnknownError',
-      message: error instanceof Error ? error.message : String(error),
+    log.error('health_check_failed', {
+      status_code: 500,
+      ...extractErrorMeta(error),
     })
     if (isProductionEnv(c.env)) {
       return c.json(
@@ -230,30 +241,58 @@ app.route('/api/notifications', notificationsRouter)
 export const scheduledHandler = async (event: any, env: Bindings, _ctx?: any) => {
   const dbUrl = env?.HYPERDRIVE?.connectionString || env?.DATABASE_URL || process.env.DATABASE_URL
   const db = getDb(dbUrl)
+  const cron = typeof event?.cron === 'string' ? event.cron : '0 4 * * *'
 
   if (event?.cron === '0 * * * *') {
     const scheduledNow = event?.scheduledTime ? new Date(event.scheduledTime) : new Date()
     const notificationsService = createNotificationsService(db, env)
     const dailySummary = await notificationsService.notifyDailyActivityAvailable(scheduledNow)
-    console.info('[Scheduled] Aviso diario de actividad ejecutado:', dailySummary)
+    log.info('cron_daily_activity_notified', {
+      cron,
+      evaluated_count: dailySummary.couplesEvaluated,
+      matched_count: dailySummary.couplesMatched,
+      notified_count: dailySummary.couplesNotified,
+      skipped_count: dailySummary.couplesSkippedDuplicate,
+      sent_count: dailySummary.sent,
+      pruned_count: dailySummary.pruned,
+      failed_count: dailySummary.failed,
+    })
     return dailySummary
   }
 
   const authService = new AuthService(db)
   const result = await authService.cleanupExpiredAuthData()
-  console.info('[Scheduled] Limpieza periódica de auth ejecutada:', result)
+  log.info('cron_auth_cleanup_completed', {
+    cron,
+    deleted_attempts: result.deletedAttempts?.rowCount ?? 0,
+    deleted_tokens: result.deletedTokens?.rowCount ?? 0,
+    deleted_sessions: result.deletedSessions?.rowCount ?? 0,
+  })
 
   try {
     const mediaService = new MediaService(db, createMediaSigner(env))
     const collageResult = await mediaService.compileAllCouplesWeeklyCollages()
-    console.info('[Scheduled] Compilación de collages semanales ejecutada:', collageResult)
+    log.info('cron_weekly_collages_compiled', {
+      cron,
+      evaluated_count: collageResult.couplesChecked,
+      compiled_count: collageResult.collagesCompiled,
+    })
 
     if (env?.MEDIA_BUCKET) {
       const orphanResult = await mediaService.cleanupOrphanedR2Objects(env.MEDIA_BUCKET)
-      console.info('[Scheduled] Limpieza de objetos R2 huérfanos ejecutada:', orphanResult)
+      log.info('cron_r2_orphans_cleaned', {
+        cron,
+        scanned_count: orphanResult.scanned,
+        candidates_count: orphanResult.candidates,
+        referenced_count: orphanResult.referenced,
+        deleted_count: orphanResult.deleted,
+      })
     }
   } catch (error) {
-    console.error('[Scheduled] Error en tareas periódicas de media:', error)
+    log.error('cron_media_tasks_failed', {
+      cron,
+      ...extractErrorMeta(error),
+    })
   }
 
   return result

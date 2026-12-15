@@ -8,6 +8,7 @@ import type {
   VapidPublicKeyResponse,
 } from '../../../shared'
 import type { DbClient } from '../../db'
+import { extractErrorMeta, log } from '../../lib/logger'
 import { consumeRateLimit } from '../../lib/rate-limit'
 import { NotificationsRepository, type StoredPushSubscription } from './notifications.repository'
 import {
@@ -512,9 +513,9 @@ export class NotificationsService
         }
       } catch (error) {
         failed++
-        console.error('[NotificationsService] Error en envío diario para pareja', {
+        log.error('notifications_daily_send_failed', {
           couple_id: group.coupleId,
-          error_name: error instanceof Error ? error.name : 'UnknownError',
+          ...extractErrorMeta(error),
         })
       }
     }
@@ -665,7 +666,7 @@ export class NotificationsService
     }
 
     // Logs estrictamente sanitizados (cero endpoints, cero claves, cero contenido)
-    console.info('[NotificationsService] Push dispatch completado', {
+    log.info('notifications_push_dispatched', {
       couple_id: meta.coupleId ?? null,
       event_type: meta.eventType,
       sent_count: deliveredEndpoints.length,

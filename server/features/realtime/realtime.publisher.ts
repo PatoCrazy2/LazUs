@@ -3,6 +3,7 @@ import {
   type RealtimeBroadcastAudience,
   type SafeRealtimeEvent,
 } from '../../../shared'
+import { extractErrorMeta, log } from '../../lib/logger'
 
 export interface PublishCoupleEventOptions {
   coupleId: string
@@ -36,9 +37,10 @@ export class DurableObjectRealtimePublisher implements CoupleEventPublisher {
     })
 
     if (!payloadResult.success) {
-      console.error('[RealtimePublisher] Evento rechazado por validación Zero-Leak', {
+      log.error('realtime_event_rejected', {
         couple_id: options.coupleId,
         event_type: (options.event as { type?: string })?.type ?? 'unknown',
+        reason: 'zero_leak_validation',
       })
       return false
     }
@@ -58,7 +60,7 @@ export class DurableObjectRealtimePublisher implements CoupleEventPublisher {
       })
 
       if (!response.ok) {
-        console.warn('[RealtimePublisher] Broadcast no exitoso', {
+        log.warn('realtime_broadcast_failed', {
           couple_id: options.coupleId,
           event_type: payloadResult.data.event.type,
           status_code: response.status,
@@ -68,11 +70,12 @@ export class DurableObjectRealtimePublisher implements CoupleEventPublisher {
       }
 
       return true
-    } catch {
-      console.error('[RealtimePublisher] Error enviando evento al Durable Object', {
+    } catch (err) {
+      log.error('realtime_durable_object_error', {
         couple_id: options.coupleId,
         event_type: payloadResult.data.event.type,
         latency_ms: Date.now() - startMs,
+        ...extractErrorMeta(err),
       })
       return false
     }
@@ -92,10 +95,7 @@ export async function dispatchRealtimeTask(
 ): Promise<void> {
   const safeTask = task.catch((err) => {
     // Log estrictamente técnico sin PII: nunca silenciar fallos en tareas de fondo
-    console.error('[BackgroundTask] Error en tarea asíncrona', {
-      error_name: err instanceof Error ? err.name : 'UnknownError',
-      error_message: err instanceof Error ? err.message : 'unknown',
-    })
+    log.error('background_task_failed', extractErrorMeta(err))
   })
 
   try {

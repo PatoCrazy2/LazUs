@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
+import { extractErrorMeta, log } from '../lib/logger'
 import * as schema from './schema'
 
 const { Pool } = pg
@@ -21,7 +22,7 @@ export function getDb(connectionString?: string) {
       connectionTimeoutMillis: 5000,
     })
     pool.on('error', (err) => {
-      console.error('[pg.Pool Error]:', err)
+      log.error('pg_pool_error', extractErrorMeta(err))
     })
   }
 
@@ -46,7 +47,7 @@ export function createRequestDb(connectionString?: string) {
   })
 
   requestPool.on('error', (err) => {
-    console.error('[pg.RequestPool Error]:', err)
+    log.error('pg_request_pool_error', extractErrorMeta(err))
   })
 
   return {

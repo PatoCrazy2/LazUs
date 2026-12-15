@@ -1,4 +1,5 @@
 import { Resend } from 'resend'
+import { extractErrorMeta, log } from '../../lib/logger'
 
 export interface EmailServiceConfig {
   resendApiKey?: string
@@ -153,7 +154,7 @@ export class EmailService {
   private resend: Resend | null = null
   private fromEmail: string
   private appBaseUrl: string
-  private isProduction: boolean
+  private isDevelopment: boolean
 
   constructor(config: EmailServiceConfig) {
     if (config.resendApiKey) {
@@ -162,7 +163,7 @@ export class EmailService {
     this.fromEmail = config.fromEmail || 'LazUs <onboarding@resend.dev>'
     this.appBaseUrl = (config.appBaseUrl || 'http://localhost:5173').replace(/\/$/, '')
     const envName = config.environment || process.env.ENVIRONMENT || process.env.NODE_ENV
-    this.isProduction = envName === 'production'
+    this.isDevelopment = envName === 'development'
   }
 
   /**
@@ -173,12 +174,15 @@ export class EmailService {
     const verificationUrl = `${this.appBaseUrl}/verify-email?token=${encodeURIComponent(params.token)}`
     const safeName = escapeHtml(params.displayName.trim() || 'hola')
 
-    if (!this.isProduction) {
+    if (this.isDevelopment) {
       console.info(`[EmailService] Enlace de verificación generado: ${verificationUrl}`)
     }
 
     if (!this.resend) {
-      console.warn('[EmailService] RESEND_API_KEY no configurada. Omitiendo envío SMTP.')
+      log.warn('email_smtp_skipped', {
+        event_type: 'verification',
+        reason: 'missing_api_key',
+      })
       return false
     }
 
@@ -216,13 +220,19 @@ export class EmailService {
       })
 
       if (error) {
-        console.error('[EmailService] Error devuelto por Resend al enviar verificación:', error)
+        log.error('email_send_failed', {
+          event_type: 'verification',
+          ...extractErrorMeta(error),
+        })
         return false
       }
 
       return true
     } catch (err) {
-      console.error('[EmailService] Excepción al contactar con el servicio de correo (Resend):', err)
+      log.error('email_send_exception', {
+        event_type: 'verification',
+        ...extractErrorMeta(err),
+      })
       return false
     }
   }
@@ -235,12 +245,15 @@ export class EmailService {
     const resetUrl = `${this.appBaseUrl}/reset-password?token=${encodeURIComponent(params.token)}`
     const safeName = escapeHtml(params.displayName.trim() || 'hola')
 
-    if (!this.isProduction) {
+    if (this.isDevelopment) {
       console.info(`[EmailService] Enlace de recuperación generado: ${resetUrl}`)
     }
 
     if (!this.resend) {
-      console.warn('[EmailService] RESEND_API_KEY no configurada. Omitiendo envío SMTP.')
+      log.warn('email_smtp_skipped', {
+        event_type: 'password_reset',
+        reason: 'missing_api_key',
+      })
       return false
     }
 
@@ -279,13 +292,19 @@ export class EmailService {
       })
 
       if (error) {
-        console.error('[EmailService] Error devuelto por Resend al enviar reseteo:', error)
+        log.error('email_send_failed', {
+          event_type: 'password_reset',
+          ...extractErrorMeta(error),
+        })
         return false
       }
 
       return true
     } catch (err) {
-      console.error('[EmailService] Excepción al contactar con el servicio de correo (Resend):', err)
+      log.error('email_send_exception', {
+        event_type: 'password_reset',
+        ...extractErrorMeta(err),
+      })
       return false
     }
   }
