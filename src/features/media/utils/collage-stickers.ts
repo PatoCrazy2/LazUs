@@ -69,6 +69,57 @@ export function drawRoundedRectPath(
   ctx.closePath()
 }
 
+export const PORTRAIT_BACKDROP_FOCAL_Y = 0.24
+
+/**
+ * Determina si una foto vertical (retrato) se está encuadrando en un slot más ancho
+ * donde un recorte vertical centrado cortaría cabezas/rostros.
+ */
+export function shouldUseUpperBackdropFocal(imgRatio: number, boxRatio: number): boolean {
+  return (
+    Number.isFinite(imgRatio) &&
+    Number.isFinite(boxRatio) &&
+    imgRatio > 0 &&
+    imgRatio < 0.98 &&
+    boxRatio > imgRatio * 1.05
+  )
+}
+
+export function computeCoverSourceRect(
+  imgWidth: number,
+  imgHeight: number,
+  boxWidth: number,
+  boxHeight: number,
+  focalY?: number
+): { sx: number; sy: number; sw: number; sh: number; effectiveFocalY: number } {
+  const safeImgW = Math.max(1, imgWidth)
+  const safeImgH = Math.max(1, imgHeight)
+  const imgRatio = safeImgW / safeImgH
+  const boxRatio = Math.max(1, boxWidth) / Math.max(1, boxHeight)
+
+  let sx = 0
+  let sy = 0
+  let sw = safeImgW
+  let sh = safeImgH
+  let effectiveFocalY = 0.5
+
+  if (imgRatio > boxRatio) {
+    sw = safeImgH * boxRatio
+    sx = (safeImgW - sw) / 2
+  } else {
+    sh = safeImgW / boxRatio
+    effectiveFocalY =
+      typeof focalY === 'number' && Number.isFinite(focalY)
+        ? Math.max(0, Math.min(1, focalY))
+        : shouldUseUpperBackdropFocal(imgRatio, boxRatio)
+          ? PORTRAIT_BACKDROP_FOCAL_Y
+          : 0.5
+    sy = (safeImgH - sh) * effectiveFocalY
+  }
+
+  return { sx, sy, sw, sh, effectiveFocalY }
+}
+
 export function drawCoverImage(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -76,23 +127,10 @@ export function drawCoverImage(
   y: number,
   w: number,
   h: number,
-  radius: number
+  radius: number,
+  focalY?: number
 ): void {
-  const imgRatio = img.width / Math.max(1, img.height)
-  const boxRatio = w / Math.max(1, h)
-
-  let sx = 0
-  let sy = 0
-  let sw = img.width
-  let sh = img.height
-
-  if (imgRatio > boxRatio) {
-    sw = img.height * boxRatio
-    sx = (img.width - sw) / 2
-  } else {
-    sh = img.width / boxRatio
-    sy = (img.height - sh) / 2
-  }
+  const { sx, sy, sw, sh } = computeCoverSourceRect(img.width, img.height, w, h, focalY)
 
   ctx.save()
   drawRoundedRectPath(ctx, x, y, w, h, radius)

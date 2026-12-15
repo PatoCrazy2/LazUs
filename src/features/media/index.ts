@@ -1,5 +1,17 @@
 export { mediaApi, MediaApiError } from './api/media.api'
 export { pendingMediaStore } from './store/pending-media.store'
+export {
+  buildMuralPrefsKey,
+  DEFAULT_MURAL_BLOCK_ID,
+  DEFAULT_MURAL_PREFS_DEBOUNCE_MS,
+  isEmptyMuralPrefs,
+  muralPrefsStore,
+} from './store/mural-prefs.store'
+export {
+  computeCoverSourceRect,
+  PORTRAIT_BACKDROP_FOCAL_Y,
+  shouldUseUpperBackdropFocal,
+} from './utils/collage-stickers'
 export { compressImageToWebP, type CompressedImageResult } from './utils/image-compressor'
 export {
   renderWeeklyCollageCanvas,
@@ -55,15 +67,30 @@ export {
   type MonthlyYopeWallProps,
 } from './components/MonthlyYopeWall'
 export {
-  MAX_MONTHLY_COLLAGE_PHOTOS,
+  computeAdaptiveDensityScale,
+  computeBalancedModeToggle,
+  computeForegroundCollisionStats,
   computeMonthlyWallRevealDelays,
   computeMonthlyYopeWallSlots,
+  fitSlotDimensionsToAspectRatio,
+  getNextScalePreset,
+  getScalePresetLabel,
+  getTargetBackdropCount,
+  MAX_MONTHLY_COLLAGE_PHOTOS,
+  MAX_PHOTOS_PER_MURAL_BLOCK,
+  MURAL_CANVAS_ASPECT_RATIO,
   planMonthlyYopeComposition,
+  scoreForegroundSuitability,
+  YOPE_SCALE_CYCLE_ORDER,
+  YOPE_SCALE_PRESETS,
+  type BalancedModeToggleResult,
+  type ForegroundCollisionStats,
   type MonthlyWallLayoutPrefs,
   type PlannedYopePlacement,
   type YopeLayerRole,
   type YopePhotoMetaInput,
   type YopePositionOffset,
+  type YopeScalePreset,
   type YopeSlotAnchor,
   type YopeSlotScale,
   type YopeWallSlot,

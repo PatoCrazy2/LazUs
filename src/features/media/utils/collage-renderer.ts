@@ -13,6 +13,7 @@ import {
   type CutoutEdgeTouch,
 } from '../cutout'
 import {
+  PORTRAIT_BACKDROP_FOCAL_Y,
   drawCategoryIconSticker,
   drawChromeHeartSticker,
   drawCollageBackdrop,
@@ -24,6 +25,7 @@ import {
   drawSparkleSticker,
   drawWrappedText,
   getCollagePalette,
+  shouldUseUpperBackdropFocal,
   type CollagePalette,
   type CollageTheme,
 } from './collage-stickers'
@@ -553,6 +555,8 @@ export async function renderMonthlyCollageCanvas(
     fullImage: HTMLImageElement
     hasSilhouette: boolean
     coverage?: number
+    qualityScore?: number
+    aspectRatio: number | null
     touchesEdges: CutoutEdgeTouch
   }> = []
 
@@ -571,6 +575,9 @@ export async function renderMonthlyCollageCanvas(
           ? (await loadImageFromBlob(cutout.fullBlob)) ?? cutoutImage
           : cutoutImage
 
+      const natW = cutout.width || cutoutImage.naturalWidth || cutoutImage.width
+      const natH = cutout.height || cutoutImage.naturalHeight || cutoutImage.height
+
       loadedEntries.push({
         id: `${collage.id}-${i}-${photo.media_key}`,
         photo,
@@ -578,6 +585,8 @@ export async function renderMonthlyCollageCanvas(
         fullImage,
         hasSilhouette: cutout.mode === 'silhouette',
         coverage: cutout.coverage,
+        qualityScore: cutout.qualityScore,
+        aspectRatio: natW > 0 && natH > 0 ? natW / natH : null,
         touchesEdges: cutout.touchesEdges,
       })
     } catch {
@@ -594,6 +603,8 @@ export async function renderMonthlyCollageCanvas(
         mediaKey: e.photo.media_key,
         hasSilhouette: e.hasSilhouette,
         coverage: e.coverage ?? null,
+        qualityScore: e.qualityScore ?? null,
+        aspectRatio: e.aspectRatio,
         touchesEdges: e.touchesEdges,
       })),
       options.layoutPrefs
@@ -621,6 +632,11 @@ export async function renderMonthlyCollageCanvas(
       if (placement.renderMode === 'full') {
         const cx = Math.round((slot.cxPct / 100) * COLLAGE_WIDTH)
         const cy = Math.round(wallTopY + (slot.cyPct / 100) * wallHeight)
+        const imgRatio = entry.fullImage.width / Math.max(1, entry.fullImage.height)
+        const boxRatio = boxW / Math.max(1, boxH)
+        const focalY = shouldUseUpperBackdropFocal(imgRatio, boxRatio)
+          ? PORTRAIT_BACKDROP_FOCAL_Y
+          : 0.5
         ctx.save()
         ctx.translate(cx, cy)
         ctx.rotate((slot.angleDeg * Math.PI) / 180)
@@ -628,7 +644,7 @@ export async function renderMonthlyCollageCanvas(
         ctx.shadowBlur = 18
         ctx.shadowOffsetX = 0
         ctx.shadowOffsetY = 8
-        drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 6)
+        drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 6, focalY)
         ctx.restore()
       } else {
         const img = entry.cutoutImage

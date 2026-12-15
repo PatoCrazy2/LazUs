@@ -27,12 +27,24 @@ import {
   type CutoutMode,
 } from '../cutout'
 import {
+  DEFAULT_MURAL_BLOCK_ID,
+  muralPrefsStore,
+} from '../store/mural-prefs.store'
+import { shouldUseUpperBackdropFocal } from '../utils/collage-stickers'
+import {
   MAX_MONTHLY_COLLAGE_PHOTOS,
+  MURAL_CANVAS_ASPECT_RATIO,
+  YOPE_SCALE_PRESETS,
+  computeBalancedModeToggle,
   computeMonthlyWallRevealDelays,
+  fitSlotDimensionsToAspectRatio,
+  getScalePresetLabel,
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,
   type PlannedYopePlacement,
+  type YopePhotoMetaInput,
   type YopePositionOffset,
+  type YopeScalePreset,
 } from '../utils/yope-layout'
 
 export interface MonthlyYopePhotoItem {
@@ -50,6 +62,7 @@ export interface MonthlyWallMonthOption {
 
 export interface MonthlyYopeWallProps {
   monthKey?: string
+  blockId?: string
   monthTitle: string
   stampTop: string
   stampBottom: string
@@ -270,9 +283,6 @@ function LazyMuralGridTile({
   )
 }
 
-// Preserva ajustes manuales (reordenar, modo silueta/completa y posiciones) en sesión por mes
-const monthlyWallSessionPrefs = new Map<string, MonthlyWallLayoutPrefs>()
-
 const MAX_PARALLEL_MURAL_DOWNLOADS = 3
 
 const DEFAULT_EDGE_TOUCH: CutoutEdgeTouch = {
@@ -290,6 +300,10 @@ interface ResolvedPhotoAsset {
   hasSilhouette: boolean
   deferred?: boolean
   coverage?: number
+  qualityScore?: number
+  width?: number
+  height?: number
+  aspectRatio?: number
   touchesEdges: CutoutEdgeTouch
 }
 
@@ -442,6 +456,8 @@ function useMonthlyWallAssets(
         }
 
         const hasSilhouette = result.mode === 'silhouette'
+        const aspectRatio =
+          result.width > 0 && result.height > 0 ? result.width / result.height : undefined
         setAssets((prev) => ({
           ...prev,
           [mediaKey]: {
@@ -452,6 +468,10 @@ function useMonthlyWallAssets(
             hasSilhouette,
             deferred: Boolean(result.deferred),
             coverage: result.coverage,
+            qualityScore: result.qualityScore,
+            width: result.width,
+            height: result.height,
+            aspectRatio,
             touchesEdges: result.touchesEdges,
           },
         }))
@@ -595,7 +615,9 @@ function getForegroundPositionStyle(
   placement: PlannedYopePlacement,
   touchesEdges?: CutoutEdgeTouch | null,
   hasManualOffset = false,
-  isDragging = false
+  isDragging = false,
+  cutoutAspectRatio?: number,
+  stageAspectRatio: number = MURAL_CANVAS_ASPECT_RATIO
 ): {
   containerStyle: React.CSSProperties
   alignClass: string
@@ -608,6 +630,17 @@ function getForegroundPositionStyle(
   const touchesRight = Boolean(touchesEdges?.right)
   const dragScale = isDragging ? ' scale(1.06)' : ''
 
+  // Ajustar hitbox real del <button> a la proporción real del recorte PNG en el lienzo actual
+  const fittedDims =
+    typeof cutoutAspectRatio === 'number' && cutoutAspectRatio > 0
+      ? fitSlotDimensionsToAspectRatio(
+          slot.widthPct,
+          slot.maxHeightPct,
+          cutoutAspectRatio,
+          stageAspectRatio
+        )
+      : { widthPct: slot.widthPct, maxHeightPct: slot.maxHeightPct }
+
   // Si el usuario arrastró manualmente esta silueta, respetar exactamente su (cxPct, cyPct)
   if (!hasManualOffset) {
     // Anclaje directo al borde inferior para retratos cortados a la cintura (cero cortes flotando)
@@ -616,8 +649,8 @@ function getForegroundPositionStyle(
         containerStyle: {
           left: `${slot.cxPct}%`,
           bottom: '-1%',
-          width: `${slot.widthPct}%`,
-          height: `${slot.maxHeightPct}%`,
+          width: `${fittedDims.widthPct}%`,
+          height: `${fittedDims.maxHeightPct}%`,
           zIndex: slot.zOrder,
           transform: `translateX(-50%) rotate(${slot.angleDeg}deg)${dragScale}`,
           transformOrigin: 'bottom center',
@@ -634,8 +667,8 @@ function getForegroundPositionStyle(
         containerStyle: {
           right: '-1%',
           top: `${slot.cyPct}%`,
-          width: `${slot.widthPct}%`,
-          height: `${slot.maxHeightPct}%`,
+          width: `${fittedDims.widthPct}%`,
+          height: `${fittedDims.maxHeightPct}%`,
           zIndex: slot.zOrder,
           transform: `translateY(-50%) rotate(${slot.angleDeg}deg)${dragScale}`,
           transformOrigin: 'center right',
@@ -652,8 +685,8 @@ function getForegroundPositionStyle(
         containerStyle: {
           left: '-1%',
           top: `${slot.cyPct}%`,
-          width: `${slot.widthPct}%`,
-          height: `${slot.maxHeightPct}%`,
+          width: `${fittedDims.widthPct}%`,
+          height: `${fittedDims.maxHeightPct}%`,
           zIndex: slot.zOrder,
           transform: `translateY(-50%) rotate(${slot.angleDeg}deg)${dragScale}`,
           transformOrigin: 'center left',
@@ -669,8 +702,8 @@ function getForegroundPositionStyle(
     containerStyle: {
       left: `${slot.cxPct}%`,
       top: `${slot.cyPct}%`,
-      width: `${slot.widthPct}%`,
-      height: `${slot.maxHeightPct}%`,
+      width: `${fittedDims.widthPct}%`,
+      height: `${fittedDims.maxHeightPct}%`,
       zIndex: slot.zOrder,
       transform: `translate(-50%, -50%) rotate(${slot.angleDeg}deg)${dragScale}`,
     },
@@ -682,6 +715,7 @@ function getForegroundPositionStyle(
 
 export function MonthlyYopeWall({
   monthKey,
+  blockId = DEFAULT_MURAL_BLOCK_ID,
   monthTitle,
   stampTop,
   stampBottom,
@@ -728,7 +762,7 @@ export function MonthlyYopeWall({
   const effectiveRevealReady = Boolean(shouldReduceMotion) || (revealReady && hasPaintedMount)
   const storageKey = monthKey ?? `${stampTop}-${stampBottom}`
   const [initialPrefs] = useState<MonthlyWallLayoutPrefs | undefined>(() =>
-    monthlyWallSessionPrefs.get(storageKey)
+    muralPrefsStore.getCachedPrefs(storageKey, blockId)
   )
   // Protección de memoria iOS Safari: collage 9:16 y SubjectCutoutProvider procesan como máximo las 14 más recientes
   const visiblePhotos = useMemo(() => photos.slice(0, MAX_MONTHLY_COLLAGE_PHOTOS), [photos])
@@ -750,11 +784,22 @@ export function MonthlyYopeWall({
   const [positionOffsets, setPositionOffsets] = useState<Record<string, YopePositionOffset>>(
     () => initialPrefs?.positionOffsets ?? {}
   )
+  const [zOrderOverrides, setZOrderOverrides] = useState<Record<string, number>>(
+    () => initialPrefs?.zOrderOverrides ?? {}
+  )
+  const [scaleOverrides, setScaleOverrides] = useState<Record<string, number>>(
+    () => initialPrefs?.scaleOverrides ?? {}
+  )
+  const [selectedMediaKey, setSelectedMediaKey] = useState<string | null>(null)
   const [draggingMediaKey, setDraggingMediaKey] = useState<string | null>(null)
+  const [fullAspectRatios, setFullAspectRatios] = useState<Record<string, number>>({})
+  const [stageAspectRatio, setStageAspectRatio] = useState<number>(MURAL_CANVAS_ASPECT_RATIO)
   const [isMonthMenuOpen, setIsMonthMenuOpen] = useState(false)
   const [isProgressOpen, setIsProgressOpen] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
   const hudRef = useRef<HTMLDivElement>(null)
+  const scaleControlRef = useRef<HTMLDivElement>(null)
+  const hasLocalMutationRef = useRef(false)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dragSessionRef = useRef<{
     mediaKey: string
@@ -816,20 +861,90 @@ export function MonthlyYopeWall({
     }
   }, [])
 
-  // Cerrar popovers del HUD al tocar fuera o presionar Escape
+  // Medir proporción real del lienzo para que los hitboxes y el encuadre focal coincidan con cualquier pantalla
   useEffect(() => {
-    if (!isMonthMenuOpen && !isProgressOpen) return
+    const stageEl = stageRef.current
+    if (!stageEl) return
+
+    const updateRatio = () => {
+      const rect = stageEl.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) {
+        const nextRatio = Number((rect.width / rect.height).toFixed(4))
+        setStageAspectRatio((prev) => (Math.abs(prev - nextRatio) > 0.01 ? nextRatio : prev))
+      }
+    }
+
+    updateRatio()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateRatio)
+    observer.observe(stageEl)
+    return () => observer.disconnect()
+  }, [])
+
+  // Hidratar preferencias persistidas desde Dexie (`db.mural_wall_prefs`) por `monthKey:blockId`
+  useEffect(() => {
+    let cancelled = false
+    hasLocalMutationRef.current = false
+
+    void muralPrefsStore.loadPrefs(storageKey, blockId).then((saved) => {
+      if (cancelled || hasLocalMutationRef.current) return
+      if (!saved) {
+        setShuffleSeed(0)
+        setModeOverrides({})
+        setPositionOffsets({})
+        setZOrderOverrides({})
+        setScaleOverrides({})
+        return
+      }
+      setShuffleSeed(saved.shuffleSeed)
+      setModeOverrides(saved.modeOverrides)
+      setPositionOffsets(saved.positionOffsets ?? {})
+      setZOrderOverrides(saved.zOrderOverrides ?? {})
+      setScaleOverrides(saved.scaleOverrides ?? {})
+    })
+
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        void muralPrefsStore.flushPendingSaves(storageKey, blockId)
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange)
+    }
+
+    return () => {
+      cancelled = true
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      }
+      void muralPrefsStore.flushPendingSaves(storageKey, blockId)
+    }
+  }, [storageKey, blockId])
+
+  // Cerrar popovers del HUD o selección de escala al tocar fuera o presionar Escape
+  useEffect(() => {
+    if (!isMonthMenuOpen && !isProgressOpen && !selectedMediaKey) return
 
     const onPointerDownOutside = (e: PointerEvent) => {
-      if (hudRef.current && !hudRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      if (hudRef.current && !hudRef.current.contains(target)) {
         setIsMonthMenuOpen(false)
         setIsProgressOpen(false)
+      }
+      if (
+        selectedMediaKey &&
+        scaleControlRef.current &&
+        !scaleControlRef.current.contains(target) &&
+        !(target instanceof Element && target.closest(`[data-cutout-key="${selectedMediaKey}"]`))
+      ) {
+        setSelectedMediaKey(null)
       }
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsMonthMenuOpen(false)
         setIsProgressOpen(false)
+        setSelectedMediaKey(null)
       }
     }
 
@@ -839,7 +954,7 @@ export function MonthlyYopeWall({
       document.removeEventListener('pointerdown', onPointerDownOutside)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [isMonthMenuOpen, isProgressOpen])
+  }, [isMonthMenuOpen, isProgressOpen, selectedMediaKey])
 
   const {
     assets,
@@ -854,27 +969,89 @@ export function MonthlyYopeWall({
     initialPreviewMediaKeys
   )
 
-  const placements = useMemo(() => {
-    const metaInputs = visiblePhotos.map((photo) => {
+  const metaInputs = useMemo<YopePhotoMetaInput[]>(() => {
+    return visiblePhotos.map((photo) => {
       const asset = assets[photo.mediaKey]
       return {
         id: photo.id,
         mediaKey: photo.mediaKey,
         hasSilhouette: asset ? asset.hasSilhouette : true,
         coverage: asset?.coverage ?? null,
+        qualityScore: asset?.qualityScore ?? null,
+        aspectRatio: asset?.aspectRatio ?? null,
         touchesEdges: asset?.touchesEdges ?? null,
       }
     })
+  }, [visiblePhotos, assets])
+
+  const placements = useMemo(() => {
     return planMonthlyYopeComposition(metaInputs, {
       shuffleSeed,
       modeOverrides,
       positionOffsets,
+      zOrderOverrides,
+      scaleOverrides,
     })
-  }, [visiblePhotos, assets, shuffleSeed, modeOverrides, positionOffsets])
+  }, [metaInputs, shuffleSeed, modeOverrides, positionOffsets, zOrderOverrides, scaleOverrides])
 
   const photoById = useMemo(
     () => new Map(visiblePhotos.map((p) => [p.id, p])),
     [visiblePhotos]
+  )
+
+  const clearForegroundOverridesForKey = useCallback((mediaKey: string) => {
+    setPositionOffsets((prev) => {
+      if (!(mediaKey in prev)) return prev
+      const next = { ...prev }
+      delete next[mediaKey]
+      return next
+    })
+    setZOrderOverrides((prev) => {
+      if (!(mediaKey in prev)) return prev
+      const next = { ...prev }
+      delete next[mediaKey]
+      return next
+    })
+    setScaleOverrides((prev) => {
+      if (!(mediaKey in prev)) return prev
+      const next = { ...prev }
+      delete next[mediaKey]
+      return next
+    })
+    setSelectedMediaKey((prev) => (prev === mediaKey ? null : prev))
+  }, [])
+
+  const elevateSilhouette = useCallback((mediaKey: string) => {
+    hasLocalMutationRef.current = true
+    setZOrderOverrides((prev) => {
+      const maxRank = Object.values(prev).reduce((max, val) => (val > max ? val : max), 0)
+      if (prev[mediaKey] === maxRank && maxRank > 0) return prev
+      return {
+        ...prev,
+        [mediaKey]: maxRank + 1,
+      }
+    })
+  }, [])
+
+  const handleSetScalePreset = useCallback(
+    (mediaKey: string, preset: YopeScalePreset) => {
+      hasLocalMutationRef.current = true
+      const nextScale = YOPE_SCALE_PRESETS[preset]
+      setScaleOverrides((prev) => {
+        if (nextScale === 1) {
+          if (!(mediaKey in prev)) return prev
+          const next = { ...prev }
+          delete next[mediaKey]
+          return next
+        }
+        return {
+          ...prev,
+          [mediaKey]: nextScale,
+        }
+      })
+      elevateSilhouette(mediaKey)
+    },
+    [elevateSilhouette]
   )
 
   const handleTogglePhotoMode = (mediaKey: string, currentMode: 'silhouette' | 'full') => {
@@ -882,58 +1059,77 @@ export function MonthlyYopeWall({
     if (asset?.deferred && currentMode === 'full') {
       void requestCutoutOnDemand(mediaKey).then((res) => {
         if (res.ok && res.hasSilhouette) {
-          setModeOverrides((prev) => ({
-            ...prev,
-            [mediaKey]: 'silhouette',
-          }))
+          hasLocalMutationRef.current = true
+          const updatedInputs = metaInputs.map((item) =>
+            item.mediaKey === mediaKey ? { ...item, hasSilhouette: true } : item
+          )
+          const swapped = computeBalancedModeToggle({
+            items: updatedInputs,
+            currentPlacements: placements,
+            currentOverrides: modeOverrides,
+            targetMediaKey: mediaKey,
+            currentMode: 'full',
+          })
+          setModeOverrides(swapped.modeOverrides)
+          if (swapped.demotedMediaKey) {
+            clearForegroundOverridesForKey(swapped.demotedMediaKey)
+          }
         }
       })
       return
     }
     if (!asset?.hasSilhouette) return
-    const nextMode: 'silhouette' | 'full' = currentMode === 'silhouette' ? 'full' : 'silhouette'
-    setModeOverrides((prev) => ({
-      ...prev,
-      [mediaKey]: nextMode,
-    }))
-    // Si pasa a capa base, limpiar su desplazamiento previo
-    if (nextMode === 'full') {
-      setPositionOffsets((prev) => {
-        if (!(mediaKey in prev)) return prev
-        const next = { ...prev }
-        delete next[mediaKey]
-        return next
-      })
+    hasLocalMutationRef.current = true
+    const swapped = computeBalancedModeToggle({
+      items: metaInputs,
+      currentPlacements: placements,
+      currentOverrides: modeOverrides,
+      targetMediaKey: mediaKey,
+      currentMode,
+    })
+    setModeOverrides(swapped.modeOverrides)
+    if (swapped.demotedMediaKey) {
+      clearForegroundOverridesForKey(swapped.demotedMediaKey)
     }
+    setSelectedMediaKey(null)
   }
 
   const hasManualEdits =
-    Object.keys(positionOffsets).length > 0 || Object.keys(modeOverrides).length > 0
+    Object.keys(positionOffsets).length > 0 ||
+    Object.keys(modeOverrides).length > 0 ||
+    Object.keys(zOrderOverrides).length > 0 ||
+    Object.keys(scaleOverrides).length > 0
 
   useEffect(() => {
-    if (
-      shuffleSeed === 0 &&
-      Object.keys(modeOverrides).length === 0 &&
-      Object.keys(positionOffsets).length === 0
-    ) {
-      monthlyWallSessionPrefs.delete(storageKey)
-      return
-    }
-    monthlyWallSessionPrefs.set(storageKey, {
-      shuffleSeed,
-      modeOverrides,
-      positionOffsets,
-    })
-  }, [storageKey, shuffleSeed, modeOverrides, positionOffsets])
+    if (!hasLocalMutationRef.current) return
+    muralPrefsStore.savePrefsDebounced(
+      storageKey,
+      {
+        shuffleSeed,
+        modeOverrides,
+        positionOffsets,
+        zOrderOverrides,
+        scaleOverrides,
+      },
+      { blockId }
+    )
+  }, [storageKey, blockId, shuffleSeed, modeOverrides, positionOffsets, zOrderOverrides, scaleOverrides])
 
   const handleShuffle = () => {
+    hasLocalMutationRef.current = true
     setShuffleSeed((s) => s + 1)
     setPositionOffsets({})
+    setZOrderOverrides({})
+    setSelectedMediaKey(null)
   }
 
   const handleResetManualEdits = () => {
+    hasLocalMutationRef.current = true
     setPositionOffsets({})
     setModeOverrides({})
+    setZOrderOverrides({})
+    setScaleOverrides({})
+    setSelectedMediaKey(null)
   }
 
   const handleForegroundPointerDown = (
@@ -1001,6 +1197,8 @@ export function MonthlyYopeWall({
       if (!session || session.pointerId !== e.pointerId || session.scrollCancelled) return
       session.dragArmed = true
       setDraggingMediaKey(session.mediaKey)
+      setSelectedMediaKey(session.mediaKey)
+      elevateSilhouette(session.mediaKey)
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         try {
           navigator.vibrate(10)
@@ -1050,7 +1248,10 @@ export function MonthlyYopeWall({
 
     if (!session.moved) {
       session.moved = true
+      hasLocalMutationRef.current = true
       setDraggingMediaKey(session.mediaKey)
+      setSelectedMediaKey(session.mediaKey)
+      elevateSilhouette(session.mediaKey)
     }
 
     const rect = stageRef.current?.getBoundingClientRect()
@@ -1063,6 +1264,7 @@ export function MonthlyYopeWall({
     const nextDx = clampedCx - session.baseCxPct
     const nextDy = clampedCy - session.baseCyPct
 
+    hasLocalMutationRef.current = true
     setPositionOffsets((prev) => ({
       ...prev,
       [session.mediaKey]: { dxPct: nextDx, dyPct: nextDy },
@@ -1095,6 +1297,8 @@ export function MonthlyYopeWall({
     // Nunca disparar toggle ante pointercancel, scroll o arrastre previo
     if (!cancelled && !wasDragged && !wasScroll) {
       handleTogglePhotoMode(mediaKey, 'silhouette')
+    } else if (!cancelled && wasDragged) {
+      setSelectedMediaKey(mediaKey)
     }
   }
 
@@ -1300,15 +1504,27 @@ export function MonthlyYopeWall({
                   const enterDelay = revealDelayById.get(placement.id) ?? 0
                   const suction = suctionById.get(placement.id)
                   const isInteractive = canToggle || failed
+                  const slotVisualRatio =
+                    (placement.slot.widthPct * stageAspectRatio) /
+                    Math.max(1, placement.slot.maxHeightPct)
+                  const knownPhotoRatio =
+                    fullAspectRatios[placement.mediaKey] ??
+                    (asset && asset.mode !== 'silhouette' ? asset.aspectRatio : undefined)
+                  const useUpperFocal =
+                    typeof knownPhotoRatio === 'number'
+                      ? shouldUseUpperBackdropFocal(knownPhotoRatio, slotVisualRatio)
+                      : slotVisualRatio > 1.0
 
                   return (
                     <button
                       key={placement.id}
                       type="button"
                       data-cutout-tile="true"
+                      data-cutout-key={placement.mediaKey}
                       data-cutout-mode={failed ? 'error' : 'full'}
                       data-cutout-phase={tilePhase}
                       data-cutout-layer="backdrop"
+                      data-backdrop-focal={useUpperFocal ? 'upper' : 'center'}
                       data-cutout-delay={enterDelay.toFixed(2)}
                       data-cutout-scale={placement.slot.scale}
                       disabled={!isInteractive}
@@ -1391,8 +1607,21 @@ export function MonthlyYopeWall({
                             loading="lazy"
                             decoding="async"
                             draggable={false}
+                            onLoad={(e) => {
+                              const { naturalWidth, naturalHeight } = e.currentTarget
+                              if (naturalWidth > 0 && naturalHeight > 0) {
+                                const ratio = Number((naturalWidth / naturalHeight).toFixed(4))
+                                setFullAspectRatios((prev) =>
+                                  prev[placement.mediaKey] === ratio
+                                    ? prev
+                                    : { ...prev, [placement.mediaKey]: ratio }
+                                )
+                              }
+                            }}
                             onError={() => markMediaKeyFailed(placement.mediaKey)}
-                            className="w-full h-full object-cover rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)] transition-opacity duration-300"
+                            className={`w-full h-full object-cover ${
+                              useUpperFocal ? 'object-[50%_22%]' : 'object-center'
+                            } rounded-[3px] select-none shadow-[0_6px_18px_rgba(15,23,42,0.22)] transition-opacity duration-300`}
                           />
                         )}
                       </motion.div>
@@ -1405,11 +1634,16 @@ export function MonthlyYopeWall({
 
                 const hasManualOffset = Boolean(positionOffsets[placement.mediaKey])
                 const isDraggingThis = draggingMediaKey === placement.mediaKey
+                const isSelectedThis = selectedMediaKey === placement.mediaKey
+                const readyCutoutAspect =
+                  asset?.phase === 'ready' ? asset.aspectRatio : undefined
                 const { containerStyle, alignClass, objectPosClass } = getForegroundPositionStyle(
                   placement,
                   asset?.touchesEdges,
                   hasManualOffset,
-                  isDraggingThis
+                  isDraggingThis,
+                  readyCutoutAspect,
+                  stageAspectRatio
                 )
                 const isFgInteractive = canToggle || failed
 
@@ -1418,14 +1652,18 @@ export function MonthlyYopeWall({
                     key={placement.id}
                     type="button"
                     data-cutout-tile="true"
+                    data-cutout-key={placement.mediaKey}
                     data-cutout-mode={
                       failed ? 'error' : isPreview ? 'preview' : asset ? asset.mode : 'loading'
                     }
                     data-cutout-phase={tilePhase}
                     data-cutout-layer="foreground"
+                    data-cutout-hitbox-fitted={readyCutoutAspect ? 'true' : 'false'}
                     data-cutout-delay={fgEnterDelay.toFixed(2)}
                     data-cutout-scale={placement.slot.scale}
+                    data-cutout-size={getScalePresetLabel(scaleOverrides[placement.mediaKey])}
                     data-cutout-active={isDraggingThis ? 'true' : 'false'}
+                    data-cutout-selected={isSelectedThis ? 'true' : 'false'}
                     disabled={!isFgInteractive}
                     onClick={failed ? () => retryMediaKey(placement.mediaKey) : undefined}
                     onPointerDown={
@@ -1544,9 +1782,10 @@ export function MonthlyYopeWall({
                           onError={() => markMediaKeyFailed(placement.mediaKey)}
                           className={`w-full h-full object-contain ${objectPosClass} select-none transition-[filter,opacity] duration-250 ease-out`}
                           style={{
-                            filter: isDraggingThis
-                              ? SILHOUETTE_ACTIVE_FILTER
-                              : SILHOUETTE_DEPTH_FILTER,
+                            filter:
+                              isDraggingThis || isSelectedThis
+                                ? SILHOUETTE_ACTIVE_FILTER
+                                : SILHOUETTE_DEPTH_FILTER,
                           }}
                         />
                       )}
@@ -1558,7 +1797,7 @@ export function MonthlyYopeWall({
               {/* Degradado superior sutil para legibilidad del HUD sobre cualquier foto */}
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-slate-950/45 via-slate-950/15 to-transparent ${
+                className={`pointer-events-none absolute inset-x-0 top-0 z-[35] bg-gradient-to-b from-slate-950/45 via-slate-950/15 to-transparent ${
                   isFullScreen ? 'h-28' : 'h-20'
                 }`}
               />
@@ -1792,8 +2031,8 @@ export function MonthlyYopeWall({
           </div>
         </div>
 
-        {/* Aviso efímero solo durante el arrastre de una silueta */}
-        {draggingMediaKey && (
+        {/* Aviso efímero durante arrastre o control discreto de escala (S / M / L) al mantener seleccionada una silueta */}
+        {draggingMediaKey ? (
           <div
             role="status"
             aria-live="polite"
@@ -1809,6 +2048,71 @@ export function MonthlyYopeWall({
           >
             Suelta para fijar
           </div>
+        ) : (
+          selectedMediaKey &&
+          placements.some(
+            (p) => p.mediaKey === selectedMediaKey && p.renderMode === 'silhouette'
+          ) && (
+            <div
+              ref={scaleControlRef}
+              data-yope-scale-control="true"
+              role="group"
+              aria-label="Tamaño de silueta seleccionada"
+              className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-1 rounded-full border px-2 py-1 ${
+                isExportUnlocked && onExportPng
+                  ? isFullScreen
+                    ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
+                    : 'bottom-16'
+                  : isFullScreen
+                    ? 'bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))]'
+                    : 'bottom-3.5'
+              } ${hudStaticPillClass}`}
+            >
+              <span
+                className={`pl-1.5 pr-0.5 text-[10px] font-ui-soft font-semibold ${
+                  isFullScreen ? 'text-white/75' : 'text-[var(--brand-text-muted)]'
+                }`}
+              >
+                Tamaño
+              </span>
+              {(['S', 'M', 'L'] as const).map((preset) => {
+                const isActive =
+                  getScalePresetLabel(scaleOverrides[selectedMediaKey]) === preset
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={isActive}
+                    aria-label={`Escala ${preset}`}
+                    onClick={() => handleSetScalePreset(selectedMediaKey, preset)}
+                    className={`inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-full text-[11px] font-brand-tagline font-bold transition-all active:scale-95 cursor-pointer ${
+                      isActive
+                        ? isFullScreen
+                          ? 'bg-white text-slate-950 shadow-xs'
+                          : 'bg-[var(--brand-magenta)] text-white shadow-xs'
+                        : isFullScreen
+                          ? 'text-white/80 hover:bg-white/15'
+                          : 'text-[var(--brand-text)] hover:bg-white/90'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                onClick={() => setSelectedMediaKey(null)}
+                aria-label="Cerrar control de tamaño"
+                className={`inline-flex items-center justify-center w-6 h-6 rounded-full transition-colors cursor-pointer ${
+                  isFullScreen
+                    ? 'text-white/65 hover:bg-white/15 hover:text-white'
+                    : 'text-[var(--brand-text-muted)] hover:bg-white/90 hover:text-[var(--brand-text)]'
+                }`}
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )
         )}
 
         {/* Botón Compartir centrado abajo en Liquid Glass (desbloqueado en cualquier momento desde 2 fotos) */}
@@ -1817,7 +2121,13 @@ export function MonthlyYopeWall({
             type="button"
             disabled={isExporting}
             onClick={() =>
-              void onExportPng({ shuffleSeed, modeOverrides, positionOffsets })
+              void onExportPng({
+                shuffleSeed,
+                modeOverrides,
+                positionOffsets,
+                zOrderOverrides,
+                scaleOverrides,
+              })
             }
             aria-label="Descargar / Compartir PNG 9:16"
             className={`absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-full border text-xs font-ui-soft font-semibold transition-all active:scale-95 disabled:opacity-70 cursor-pointer ${
