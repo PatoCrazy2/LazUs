@@ -237,6 +237,23 @@ db.version(8)
     await tx.table('subject_cutouts').clear()
   })
 
+// v9: invalida exclusivamente `subject_cutouts` (preservando `mural_wall_prefs` y `mural_baked_blocks`)
+// para regenerar recortes con filtros recalibrados y fallback por fondo uniforme (Fase 2.5)
+db.version(9)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+    mural_wall_prefs: 'key, monthKey, updatedAt',
+    mural_baked_blocks: 'key, monthKey, updatedAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
 // Purgar todos los datos locales vinculados a la sesión anterior al cerrar o cambiar de cuenta
 export async function clearLocalSessionData(): Promise<void> {
   await Promise.all([
