@@ -429,14 +429,26 @@ export class ActivitiesRepository {
         throw new ActivityImmutableConflictError()
       }
 
-      // 6. Insertar respuesta sellada
+      // 6. Insertar respuesta sellada (sanitizando campos permitidos según el tipo de actividad)
+      const allowsMediaKey =
+        activity.responseType === 'photo_only' ||
+        activity.responseType === 'both' ||
+        activity.responseType === 'voice'
+      const allowsPayload =
+        activity.responseType === 'choice' ||
+        activity.responseType === 'scale' ||
+        activity.responseType === 'prediction' ||
+        activity.responseType === 'music' ||
+        activity.responseType === 'voice' ||
+        activity.responseType === 'drawing'
+
       try {
         await tx.insert(submissions).values({
           activityId,
           userId,
           content: input.content?.trim() || null,
-          mediaKey: input.media_key || null,
-          payload: input.payload ?? null,
+          mediaKey: allowsMediaKey ? input.media_key || null : null,
+          payload: allowsPayload ? input.payload ?? null : null,
         })
       } catch (err: any) {
         if (err?.code === '23505' || err?.cause?.code === '23505') {
