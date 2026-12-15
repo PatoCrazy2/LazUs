@@ -1,0 +1,181 @@
+# Plan de Implementación — Mural Yope V2, Recorte HD y Álbum Único
+
+> **Documento Canónico de Planificación**  
+> Workspace: `LazUs`  
+> Estrategia elegida: **Opción A Blindada** (Mural vertical continuo en **bloques fijos de 8–10 fotos** + Baking WebP + Virtualización $O(1)$ en iOS Safari) + **Álbum Único Unificado** (Mural LazUs como único álbum de fotos para retos revelados y momentos espontáneos)  
+> Restricciones no negociables: React + Vite SPA, Hono + Cloudflare Workers ($0/mes), Dexie offline-first, Zero-Leak, `pnpm` exclusivo, cero dependencia de Web NFC API.
+
+---
+
+## 🎯 Objetivos del Plan
+
+1. **Calidad de recorte tipo Yope:** Eliminar halos sobre *Seda Obsidiana* (`#07080D`), limpiar islas de ruido con componentes conexos, mejorar la detección de cortes en bordes (`touchesEdges`) y separar resolución de inferencia (`600 px`) vs. resolución de render/exportación (`1080 px`).
+2. **Cero encimamiento agresivo:** Escala adaptativa proporcional a la densidad (`N`), partición espacial con relajación anti-colisión que proteja rostros (tercio superior), encuadre superior en `backdrop` (evitar cortar cabezas), hitboxes reales y persistencia local de ediciones en Dexie.
+3. **Mural continuo en bloques fijos de 8–10 fotos sin expulsar fotos antiguas (Opción A Blindada):** Sustituir el corte duro de 14 fotos + grilla cuadrada pasiva por un mural continuo dividido en **bloques fijos de 8–10 fotos** etiquetados automáticamente con su rango de fechas (ej. `10–14 Dic`), horneando bloques anteriores a **1 imagen WebP plana** y aplicando **virtualización por viewport (máx. 3 bloques en RAM)** para garantizar estabilidad en iOS Safari (Jetsam).
+4. **Álbum Único Unificado + Exportación 9:16 nítida:** Consolidar toda la experiencia fotográfica (retos con foto revelados + fotos espontáneas `mural_photos`) en el **Mural LazUs** como único álbum, con paridad 1:1 al exportar cualquier bloque en `1080×1920` y retiro limpio del flujo semanal redundante en frontend.
+
+---
+
+## 🗺️ Mapa de Fases, Modelos Recomendados y Estrategia de Conversaciones
+
+| Fase | Alcance principal | Modelo recomendado | Cuándo iniciar nueva conversación |
+| :--- | :--- | :--- | :--- |
+| **Fase 1** | Recorte HD (`cutout-canvas.ts`, `cutout.worker.ts`, `cutout-cache.service.ts`) + Dexie v7 (`src/db/index.ts`) | **Gemini 4 Neon (High)** | **Conversación nueva #1** (empezar limpio ahora, referenciando este plan). |
+| **Fase 2** | Motor anti-colisión (`yope-layout.ts`), focal point (`collage-stickers.ts`), hitboxes y persistencia de prefs (`MonthlyYopeWall.tsx`) | **Gemini 4 Neon (High)** | **Conversación nueva #2** tras validar y commitear Fase 1. |
+| **Fase 3** | Mural continuo por bloques (`mural-blocks.ts`), Baking WebP (`mural-block-baker.ts`) y Virtualización $O(1)$ en `MonthlyYopeWall.tsx` | **Gemini 4 Neon (High)** | **Conversación nueva #3** (obligatorio contexto fresco por complejidad de RAM/scroll/lifecycle). |
+| **Fase 4** | Exportación 9:16 por bloque (`collage-renderer.ts`) + Unificación a Álbum Único (`MomentsGallery.tsx`, retiro limpio de UI semanal redundante) + QA integral | **Gemini 4 Neon (Medium)** *(subir a High solo si hay bug de paridad Canvas)* | **Conversación nueva #4** tras cerrar y commitear Fase 3. |
+
+> **Regla práctica de cambio de conversación:** Al terminar cada fase, ejecutar `pnpm run lint`, `pnpm run build` y los tests de la fase, hacer **commit**, y abrir una conversación nueva pasándole solo la ruta `@docs/plans/04_MURAL_YOPE_V2_PLAN.md` indicando `"Implementa la Fase X"`. Así se evita degradación de contexto por archivos extensos como `MonthlyYopeWall.tsx` (~1,900 líneas).
+
+---
+
+## 📋 Detalle Técnico por Fase
+
+### Fase 1: Pipeline de Recorte HD y Limpieza de Máscara + Esquema Dexie v7
+
+**Objetivo:** Mejorar radicalmente la limpieza visual de las siluetas sobre fondo oscuro y la nitidez de fotos/recortes sin subir el pico de RAM de ONNX.
+
+#### Archivos a modificar
+- `src/features/media/cutout/cutout-canvas.ts`
+- `src/features/media/cutout/cutout.worker.ts`
+- `src/features/media/cutout/cutout.worker.protocol.ts`
+- `src/features/media/cutout/web-subject-cutout.provider.ts`
+- `src/features/media/cutout/cutout-cache.service.ts`
+- `src/features/media/cutout/subject-cutout.types.ts`
+- `src/db/index.ts`
+- `tests/unit/media.cutout.test.ts`
+
+#### Tareas específicas
+1. **Filtrado de componentes conexos (Connected Components):**
+   - Sobre la máscara alfa limpia en `validateAndTrimCutoutPng`, correr un etiquetado rápido de componentes conexos (4-vecinos sobre una grilla muestreada o full a 600 px) y descartar islas cuyo área sea `< 3%` del componente principal.
+   - Recalcular `minX/maxX/minY/maxY`, `coverage` y `touchesEdges` sobre la máscara ya depurada.
+2. **Refinamiento de bordes (Edge Matte + Descontaminación):**
+   - Aplicar erosión suave de 1 px en el borde de la máscara y descontaminación de color en píxeles semitransparentes (`alpha ∈ [42, 220]`) para eliminar halos claros/verdosos sobre *Seda Obsidiana*.
+   - Evaluar pre-hornear sombra ambiental sutil directamente en el PNG (o dejar solo sombra en arrastre activo) para eliminar `filter: drop-shadow(...)` continuo en iOS Safari.
+3. **Heurística mejorada de silueta vs. fondo (`backdrop`):**
+   - Ajustar `MAX_MASK_COVERAGE` de `0.92` a `0.82`.
+   - Si el sujeto toca los 4 bordes (`top && bottom && left && right`), marcar como inválido para silueta (pasa limpio a `backdrop`).
+   - Reducir umbral de `touchesEdges` de `10%` a `5%` de la banda del borde para detectar brazos/cuellos cortados y anclarlos sin cortes flotantes.
+4. **Resolución dual (Inferencia 600 px / Render 1080 px):**
+   - Mantener la entrada a ONNX en `MAX_CUTOUT_INFERENCE_DIM = 600`.
+   - En `cutout-cache.service.ts`, generar `fullBlob` a `MAX_RENDER_DIMENSION = 1080` (WebP/JPEG @ 0.86) y componer la máscara alfa suavizada reescalada sobre la imagen de hasta `1080 px` (evitando además el doble `downscaleImageBlob` dentro del worker).
+   - Reducir `DEFAULT_WORKER_IDLE_TERMINATE_MS` de `25_000` a `8_000` ms para liberar los ~80 MB del runtime ONNX apenas termine un bloque.
+5. **Dexie v7 (`src/db/index.ts`):**
+   - Subir versión a `db.version(7)` invalidando `subject_cutouts` previos para regenerar recortes HD limpios.
+   - Registrar tablas nuevas `mural_wall_prefs` (`key`, `monthKey`, `updatedAt`) y `mural_baked_blocks` (`key`, `monthKey`, `updatedAt`) y agregarlas a `clearLocalSessionData()`.
+
+#### Criterios de aceptación (Fase 1)
+- [ ] Máscaras con manchas aisladas en esquinas se limpian antes de calcular bounding box y `touchesEdges`.
+- [ ] Fotos que tocan los 4 bordes o superan 82% de cobertura degradan a `backdrop` limpio.
+- [ ] `fullBlob` y siluetas finales se almacenan hasta `1080 px` mientras ONNX sigue corriendo a `600 px`.
+- [ ] `pnpm exec vitest run tests/unit/media.cutout.test.ts`, `pnpm run lint` y `pnpm run build` en verde.
+
+---
+
+### Fase 2: Motor Anti-Colisión, Escala Adaptativa, Hitboxes y Persistencia de Ediciones
+
+**Objetivo:** Evitar que las fotos se encimen dentro de un bloque, proteger rostros y conservar los ajustes manuales del usuario entre sesiones.
+
+#### Archivos a modificar
+- `src/features/media/utils/yope-layout.ts`
+- `src/features/media/utils/collage-stickers.ts`
+- `src/features/media/components/MonthlyYopeWall.tsx`
+- `src/features/media/store/mural-prefs.store.ts` *(nuevo)*
+- `tests/frontend/media.collage.test.tsx`
+
+#### Tareas específicas
+1. **Escala adaptativa y partición por celdas en `yope-layout.ts`:**
+   - Definir `MAX_PHOTOS_PER_MURAL_BLOCK = 10` (óptimo visual: 3–4 `backdrop` + 4–6 `foreground` por bloque).
+   - A partir de `N >= 6`, reducir progresivamente `widthPct` / `maxHeightPct` proporcionalmente a `1 / √N` y usar piezas de `backdrop` más compactas (30%–52% de ancho en mosaico denso estilo Yope).
+   - Incorporar `aspectRatio` real (`width / height`) del cutout en `YopePhotoMetaInput` para ajustar la caja del slot al sujeto real.
+2. **Relajación anti-colisión (Collision Avoidance):**
+   - Tras emparejar siluetas con sus anclajes de borde (`touchesEdges`), ejecutar 8–12 iteraciones ligeras de repulsión entre siluetas `foreground` respetando los límites del lienzo y anclajes de borde.
+   - Proteger con peso doble el **tercio superior** de cada silueta (zona habitual de rostros) para que ninguna pieza tape la cara de otra, acotando el solapamiento entre siluetas a un máximo objetivo de `~15–20%`.
+3. **Encuadre inteligente en `backdrop`:**
+   - Aplicar sesgo vertical superior (`object-[50%_22%]` en DOM y parámetro `focalY = 0.24` en `drawCoverImage` de `collage-stickers.ts`) cuando una foto vertical se dibuja en un slot más ancho que alto.
+4. **Hitbox real y control de profundidad/escala:**
+   - Ajustar el contenedor `<button>` de cada silueta a las dimensiones proporcionales del cutout (usando `aspect-ratio` o dimensiones reales) para eliminar áreas muertas transparentes que bloquean clics a fotos de atrás.
+   - Guardar orden de elevación manual (`zOrderOverrides` opcional en `MonthlyWallLayoutPrefs`) para que al arrastrar una silueta no salte bruscamente hacia atrás al subirla un poco.
+   - Agregar control discreto de escala (ej. ciclo S / M / L o botón al mantener seleccionada la silueta).
+5. **Persistencia de preferencias en Dexie (`mural-prefs.store.ts`):**
+   - Sustituir el `Map` en memoria `monthlyWallSessionPrefs` por persistencia debounced en `db.mural_wall_prefs` (por `monthKey:blockId`).
+
+#### Criterios de aceptación (Fase 2)
+- [ ] Con 8–10 fotos en un bloque, ninguna silueta cubre el tercio superior de otra y las piezas escalan proporcionalmente.
+- [ ] Retratos verticales en `backdrop` panorámico no cortan cabezas (DOM y Canvas).
+- [ ] Al recargar la app, los desplazamientos, toggles y `shuffleSeed` persisten desde Dexie.
+- [ ] `pnpm exec vitest run tests/frontend/media.collage.test.tsx`, `pnpm run lint` y `pnpm run build` en verde.
+
+---
+
+### Fase 3: Mural Vertical Continuo por Bloques + Baking WebP + Virtualización $O(1)$
+
+**Objetivo:** Implementar la **Opción A Blindada**: un mural continuo que crece durante todo el mes sin expulsar fotos antiguas ni disparar OOM en iOS Safari.
+
+#### Archivos a crear / modificar
+- `src/features/media/utils/mural-blocks.ts` *(nuevo: partición cronológica en bloques de 8–10 fotos)*
+- `src/features/media/utils/mural-block-baker.ts` *(nuevo: rasterizado WebP ~780 px + caché LRU en `db.mural_baked_blocks`)*
+- `src/features/media/components/MuralBlockCanvas.tsx` *(nuevo: bloque individual con estado `live` / `baked` / `placeholder`)*
+- `src/features/media/components/MonthlyYopeWall.tsx` *(orquestador vertical continuo con `IntersectionObserver`)*
+- `tests/frontend/media.collage.test.tsx` y `tests/unit/media.mural-blocks.test.ts` *(nuevo)*
+
+#### Tareas específicas
+1. **Partición en bloques fijos continuos (`mural-blocks.ts`):**
+   - Agrupar todas las fotos del mes en **bloques fijos de 8–10 fotos** ordenados cronológicamente (del más reciente arriba hacia los más antiguos abajo), etiquetando cada bloque automáticamente con el rango de fechas de las fotos que contiene (ej. `10 – 14 Dic`).
+   - Asignar a cada bloque un `blockId` estable y `signatureHash` (claves de fotos + hash de `layoutPrefs`).
+2. **Motor de Baking / Flattening (`mural-block-baker.ts`):**
+   - Renderizar bloques cerrados a **WebP ~780 px de ancho (calidad 0.82)** en Canvas/OffscreenCanvas (liberando `canvas.width = 0; canvas.height = 0` en `finally`).
+   - Persistir en `db.mural_baked_blocks` con poda LRU (`MAX_BAKED_BLOCKS = 24`).
+   - Invalidar y re-hornear automáticamente solo si cambia `signatureHash` del bloque.
+3. **Ciclo de vida `live` vs. `baked` (`MuralBlockCanvas.tsx`):**
+   - **Bloque 0 (más reciente):** siempre vivo/editable (arrastrar, toggle silueta/completa, shuffle).
+   - **Bloques `1..N` (anteriores):** renderizan **1 solo `<img>` plano** del WebP horneado (cero `drop-shadow` CSS, cero `framer-motion` por foto, cero listeners de drag).
+   - Acción discreta **"Editar"** en un bloque horneado: descongela solo ese bloque (máximo 1 bloque antiguo vivo a la vez) y lo vuelve a hornear al tocar *"Listo"* o salir del viewport.
+4. **Virtualización por Viewport ($O(1)$ RAM):**
+   - `IntersectionObserver` con `rootMargin` controlado manteniendo activos como máximo **3 bloques** (bloque visible + 1 arriba + 1 abajo).
+   - Bloques fuera de ventana: revocan su `ObjectURL` y renderizan un placeholder liviano con la altura exacta del bloque (`aspect-[9/15]`) para evitar saltos de scroll.
+   - Cola ONNX estrictamente bajo demanda por bloque visible (si un bloque viejo aún no está horneado, se procesa y hornea solo cuando el usuario scrollea hacia él).
+5. **Continuidad visual y eliminación de `overflow-grid`:**
+   - Reemplazar la grilla cuadrada pasiva de 3 columnas por la pila continua de bloques Yope separados solo por un divisor sutil de fechas (ej. `8 – 14 Dic`).
+
+#### Criterios de aceptación (Fase 3)
+- [ ] Meses con 30+ fotos muestran todas las fotos en formato mural continuo sin expulsar antiguas a una grilla cuadrada.
+- [ ] Solo hay como máximo 3 bloques montados con `ObjectURL` activo a la vez; los bloques lejanos liberan sus URLs.
+- [ ] Bloques cerrados renderizan como 1 sola imagen WebP desde Dexie tras el primer horneado (0 llamadas ONNX repetidas).
+- [ ] `pnpm test` (suites unit/frontend de media), `pnpm run lint` y `pnpm run build` en verde.
+
+---
+
+### Fase 4: Exportación PNG 9:16 por Bloque y Unificación a Álbum Único
+
+**Objetivo:** Paridad visual 1:1 en el PNG exportado de cualquier bloque del mural y consolidar la experiencia de álbum en un solo lugar (**Mural LazUs**), eliminando la duplicidad del álbum semanal en UI sin romper contratos de BD/API existentes.
+
+#### Archivos a modificar
+- `src/features/media/utils/collage-renderer.ts`
+- `src/features/media/components/MonthlyYopeWall.tsx`
+- `src/features/media/components/MomentsGallery.tsx`
+- `src/features/media/components/AlbumScrapbookBoard.tsx` *(evaluar retiro/limpieza si ya no tiene consumidores activos fuera de tests legacy)*
+- `tests/frontend/media.collage.test.tsx`
+
+#### Tareas específicas
+1. **Exportación 9:16 HD por bloque:**
+   - Al pulsar **Compartir** en el mural continuo, exportar el **bloque actualmente visible** en `1080×1920` usando las fotos HD (`1080 px`), sus `layoutPrefs` persistidas y el mismo `focalY` de `backdrop`.
+   - Usar `mediaApi.requestViewUrls` en lote dentro de `renderMonthlyCollageCanvas` para cualquier foto que aún no esté en Dexie (eliminando firmas 1-a-1 secuenciales).
+   - Mostrar etiqueta clara del bloque a compartir cuando el mes tenga >1 bloque (ej. *"Compartir 10–14 Dic"*).
+2. **Unificación a Álbum Único (Mural LazUs):**
+   - Confirmar que todas las fotos de la pareja (retos diarios revelados + fotos espontáneas `mural_photos`) viven exclusivamente en el **Mural LazUs** continuo por bloques fijos.
+   - Simplificar `MomentsGallery.tsx` para centrarlo en el álbum unificado (retirando la rama visual semanal no usada en `MomentsPage.tsx` y limpiando código muerto de `AlbumScrapbookBoard` / `extractWeeklyPhotoEntries` si ya no se expone en ninguna ruta, manteniendo intactas las tablas/endpoints backend por compatibilidad o documentando su deprecación sin migraciones destructivas).
+3. **Verificación final end-to-end:**
+   - Correr suite completa (`pnpm run lint`, `pnpm run build`, `pnpm test`), validar que no haya regresiones de Zero-Leak ni de cuota $0 en Cloudflare.
+
+#### Criterios de aceptación (Fase 4)
+- [ ] El PNG 9:16 exportado coincide 1:1 con el bloque visible en encuadre, posiciones y recortes HD.
+- [ ] Existe una sola experiencia de álbum fotográfico coherente (Mural LazUs) sin UI semanal redundante ni código muerto.
+- [ ] Suite completa de tests, lint y build en verde.
+
+---
+
+## ✅ Decisiones Confirmadas
+
+1. **Agrupación del mural continuo (Fase 3):** **Bloques fijos de 8–10 fotos** etiquetados automáticamente con el rango de fechas real de esas fotos.
+2. **Álbum de fotos (Fase 4):** **Unificado en un solo álbum** (Mural LazUs reúne fotos de retos revelados y fotos espontáneas `mural_photos`).
