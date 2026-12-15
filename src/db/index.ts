@@ -82,6 +82,36 @@ export interface LocalSubjectCutout {
   createdAt: number
 }
 
+export interface LocalMuralPositionOffset {
+  dxPct: number
+  dyPct: number
+}
+
+export interface LocalMuralWallPrefs {
+  /** Clave única de preferencias: `${monthKey}` o `${monthKey}:${blockId}` */
+  key: string
+  monthKey: string
+  blockId?: string
+  shuffleSeed: number
+  modeOverrides: Record<string, 'silhouette' | 'full'>
+  positionOffsets?: Record<string, LocalMuralPositionOffset>
+  zOrderOverrides?: Record<string, number>
+  scaleOverrides?: Record<string, number>
+  updatedAt: number
+}
+
+export interface LocalMuralBakedBlock {
+  /** Clave única del bloque horneado WebP: `${monthKey}:${blockId}` */
+  key: string
+  monthKey: string
+  blockId: string
+  signatureHash: string
+  blob: Blob
+  width: number
+  height: number
+  updatedAt: number
+}
+
 export interface LocalOutboxItem {
   id: string; // UUID local
   client_mutation_id: string; // UUIDv4 para idempotencia en PostgreSQL
@@ -102,6 +132,8 @@ export const db = new Dexie('LazUsLocalDB') as Dexie & {
   outbox: EntityTable<LocalOutboxItem, 'id'>
   pending_media: EntityTable<LocalPendingMedia, 'id'>
   subject_cutouts: EntityTable<LocalSubjectCutout, 'mediaKey'>
+  mural_wall_prefs: EntityTable<LocalMuralWallPrefs, 'key'>
+  mural_baked_blocks: EntityTable<LocalMuralBakedBlock, 'key'>
 }
 
 db.version(1).stores({
@@ -170,6 +202,23 @@ db.version(6)
     await tx.table('subject_cutouts').clear()
   })
 
+// v7: invalida recortes previos para regenerar siluetas HD (1080px) con limpieza de componentes conexos
+// y descontaminación de bordes; añade tablas de preferencias de mural y bloques WebP horneados
+db.version(7)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+    mural_wall_prefs: 'key, monthKey, updatedAt',
+    mural_baked_blocks: 'key, monthKey, updatedAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
 // Purgar todos los datos locales vinculados a la sesión anterior al cerrar o cambiar de cuenta
 export async function clearLocalSessionData(): Promise<void> {
   await Promise.all([
@@ -179,6 +228,8 @@ export async function clearLocalSessionData(): Promise<void> {
     db.outbox.clear(),
     db.pending_media.clear(),
     db.subject_cutouts.clear(),
+    db.mural_wall_prefs.clear(),
+    db.mural_baked_blocks.clear(),
   ])
 }
 
