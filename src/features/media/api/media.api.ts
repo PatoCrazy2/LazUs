@@ -141,6 +141,10 @@ export const mediaApi = {
     return RequestBatchViewUrlsResponseSchema.parse(await res.json())
   },
 
+  /**
+   * @deprecated Flujo semanal retirado de la UI en favor del Álbum Único (Mural LazUs).
+   * Endpoint backend conservado por compatibilidad sin migraciones destructivas.
+   */
   async listWeeklyCollages(): Promise<WeeklyCollageListResponse> {
     const res = await fetch('/api/media/collages', {
       method: 'GET',
@@ -157,6 +161,10 @@ export const mediaApi = {
     return WeeklyCollageListResponseSchema.parse(await res.json())
   },
 
+  /**
+   * @deprecated Flujo semanal retirado de la UI en favor del Álbum Único (Mural LazUs).
+   * Endpoint backend conservado por compatibilidad sin migraciones destructivas.
+   */
   async saveRenderedCollage(
     collageId: string,
     mediaKey: string

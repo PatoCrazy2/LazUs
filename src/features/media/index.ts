@@ -14,21 +14,18 @@ export {
 } from './utils/collage-stickers'
 export { compressImageToWebP, type CompressedImageResult } from './utils/image-compressor'
 export {
-  renderWeeklyCollageCanvas,
   renderMonthlyCollageCanvas,
   shareOrDownloadCollageImage,
-  formatWeekRangeLabel,
   formatMonthLabel,
   formatMonthStampParts,
   formatShortDateLabel,
-  extractWeeklyPhotoEntries,
-  extractFeaturedMusicHighlight,
-  extractStickerCategories,
   computeMonthlyYopeSlots,
   COLLAGE_WIDTH,
   COLLAGE_HEIGHT,
+  type CollageRenderDeps,
   type CollageTheme,
   type CollageRenderOptions,
+  type ExportCanvasTarget,
   type PolaroidSlot,
 } from './utils/collage-renderer'
 export { useVoiceRecorder, type RecordedVoiceNote } from './hooks/useVoiceRecorder'
@@ -37,7 +34,6 @@ export {
   getSignedMediaQueryKey,
   SIGNED_MEDIA_STALE_MS,
 } from './hooks/useSignedMediaUrl'
-export { useWeeklyCollages, WEEKLY_COLLAGES_QUERY_KEY } from './hooks/useWeeklyCollages'
 export { useMonthlyCollages, MONTHLY_COLLAGES_QUERY_KEY } from './hooks/useMonthlyCollages'
 export {
   useUploadMuralPhoto,
@@ -51,7 +47,12 @@ export { PhotoCaptureInput, type SelectedPhotoMedia } from './components/PhotoCa
 export { VoiceRecorderInput } from './components/VoiceRecorderInput'
 export { PrivateMediaImage } from './components/PrivateMediaImage'
 export { PrivateVoicePlayer } from './components/PrivateVoicePlayer'
-export { MomentsGallery, MomentsGalleryView, type AlbumPeriod } from './components/MomentsGallery'
+export {
+  MomentsGallery,
+  MomentsGalleryView,
+  type MomentsGalleryProps,
+  type MomentsGalleryViewProps,
+} from './components/MomentsGallery'
 export {
   LazUsModeOverlay,
   LazUsModeOverlayContent,
@@ -59,7 +60,6 @@ export {
   type LazUsModeOverlayProps,
   type LazUsModeOverlayContentProps,
 } from './components/LazUsModeOverlay'
-export { AlbumScrapbookBoard, type ScrapbookPhotoItem } from './components/AlbumScrapbookBoard'
 export {
   MuralBlockCanvas,
   MuralPhotoErrorFallback,
@@ -78,6 +78,7 @@ export {
   computeMuralBlockSignatureHash,
   computePhotosSignature,
   DEFAULT_MURAL_BLOCK_SIZE,
+  findCenteredMuralBlockIndex,
   formatMuralBlockDateRange,
   MAX_ACTIVE_MURAL_BLOCKS,
   MAX_MURAL_BLOCK_SIZE,
@@ -85,6 +86,7 @@ export {
   MURAL_BLOCK_BAKE_VERSION,
   partitionPhotosIntoMuralBlocks,
   type MuralBlock,
+  type MuralBlockRectLike,
   type MuralBlockSignatureOptions,
   type MuralBlockSurface,
   type PartitionMuralBlocksOptions,
