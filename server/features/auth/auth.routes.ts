@@ -49,6 +49,15 @@ function setSessionCookie(c: any, token: string, expiresAt: Date) {
   })
 }
 
+function clearSessionCookie(c: any) {
+  deleteCookie(c, SESSION_COOKIE_NAME, {
+    path: '/',
+    httpOnly: true,
+    secure: isSecureCookieRequest(c),
+    sameSite: 'Lax',
+  })
+}
+
 function setOAuthStateCookie(c: any, cookieValue: string, maxAgeSeconds: number) {
   setCookie(c, OAUTH_STATE_COOKIE_NAME, cookieValue, {
     path: OAUTH_STATE_COOKIE_PATH,
@@ -154,7 +163,7 @@ authRouter.post('/logout', authMiddleware, async (c) => {
   const service = getAuthService(c)
 
   await service.logout(rawToken)
-  deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' })
+  clearSessionCookie(c)
 
   return c.json({ message: 'Sesión cerrada correctamente' }, 200)
 })
