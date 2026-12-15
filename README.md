@@ -47,7 +47,7 @@ LazUs es una aplicación web progresiva (PWA) privada diseñada exclusivamente p
 - **Emparejamiento NFC y respaldo digital:** Auto-reclamo silencioso de pulseras vírgenes (`/link/:tagId`), vinculación atómica con bloqueo `FOR UPDATE` en PostgreSQL y códigos temporales de 24 h (`LZ-XXXXXXXX`, 40 bits Crockford Base32 con revocación de previos y rate limiting) para parejas a distancia.
 - **Actividades diarias y Blind Reveal:** Catálogo de 3 ejes (categoría, tono, ocasión), cálculo de fecha lógica por zona horaria (`couples.timezone`) con prioridad a aniversarios/fechas especiales, cadencia de ~2 retos con foto por semana, formatos interactivos (`text_only`, `choice`, `scale`, `prediction`, música vía iTunes Search API, fotos en R2 y dibujo vectorial con *replay* paralelo) y calendario mensual de recuerdos bajo demanda (`/moments`).
 - **Tiempo real y notificaciones Web Push:** Presencia en vivo, gestos de afecto hápticos (`/tap/:tagId`), señales instantáneas de emparejamiento y revelación vía Durable Objects, notificaciones Web Push cifradas (`aes128gcm`), deep-linking contextual al abrir avisos (incluyendo iOS Safari Standalone) y aviso diario automático a las **09:00 hora local** de cada pareja.
-- **Mural Mensual Vivo y recorte de siluetas:** Fusión de fotos de retos revelados y capturas espontáneas (tope diario de 20 por pareja), composición editorial 9:16 exportable desde 2 fotos y recorte de siluetas en Web Worker dedicado con presupuesto de RAM para iOS Safari (tope de 14 fotos activas en el collage + grilla lazy de 3 columnas para el resto).
+- **Mural LazUs continuo (Álbum Único Unificado) y recorte de siluetas:** Fusión de fotos de retos revelados y capturas espontáneas (tope diario de 20 por pareja) en bloques fijos cronológicos de 8–10 fotos con rango de fechas automático, horneado WebP de bloques cerrados, virtualización $O(1)$ por viewport (máx. 3 bloques activos en RAM para iOS Safari), recorte de siluetas HD (`1080 px`) en Web Worker dedicado (`600 px` de inferencia) y exportación PNG 9:16 por bloque centrado desbloqueada desde 2 fotos.
 - **Experiencia PWA nativa:** Instalación guiada en iOS Standalone, soporte nativo de `beforeinstallprompt` / `appinstalled` en Android (`pwaInstallStore.ts` en *Ajustes* y tarjeta descartable en *Hoy*), `<meta name="theme-color">` dinámico sincronizado con las 5 atmósferas *Liquid Silk* y navegación fluida *Liquid Glass*.
 
 ---
@@ -105,7 +105,7 @@ flowchart LR
 
 La capa local en `src/db/` está diseñada para que la PWA responda al instante incluso sin cobertura, sin comprometer la integridad de los datos:
 
-- **Almacenamiento local (Dexie / IndexedDB):** Mantiene las tablas `profile`, `couple`, `activities`, `outbox`, `pending_media` y `subject_cutouts` (caché LRU de siluetas).
+- **Almacenamiento local (Dexie / IndexedDB):** Mantiene las tablas `profile`, `couple`, `activities`, `outbox`, `pending_media`, `subject_cutouts` (caché LRU de siluetas), `mural_wall_prefs` (ediciones por bloque) y `mural_baked_blocks` (caché LRU de bloques WebP).
 - **Patrón Outbox e idempotencia:** Cada mutación originada en cliente asigna un `client_mutation_id` (UUIDv4) antes de persistirse en `db.outbox`. El servidor registra las claves procesadas en `idempotency_keys` para absorber reintentos sin duplicar respuestas, fotos ni emparejamientos.
 - **Política de reintentos y Dead-Letter Queue (`src/db/outbox.ts`):**
   - Errores de red o `5xx`: reintento automático con *exponential backoff* + *jitter*.
