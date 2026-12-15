@@ -78,6 +78,7 @@ export interface LocalSubjectCutout {
   width: number
   height: number
   coverage?: number
+  qualityScore?: number
   touchesEdges?: LocalCutoutEdgeTouch
   createdAt: number
 }
@@ -205,6 +206,23 @@ db.version(6)
 // v7: invalida recortes previos para regenerar siluetas HD (1080px) con limpieza de componentes conexos
 // y descontaminación de bordes; añade tablas de preferencias de mural y bloques WebP horneados
 db.version(7)
+  .stores({
+    profile: 'id, email',
+    couple: 'id',
+    activities: 'id, logicalDate, status',
+    outbox: 'id, client_mutation_id, status, next_retry_at',
+    pending_media: 'id, createdAt',
+    subject_cutouts: 'mediaKey, createdAt',
+    mural_wall_prefs: 'key, monthKey, updatedAt',
+    mural_baked_blocks: 'key, monthKey, updatedAt',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('subject_cutouts').clear()
+  })
+
+// v8: añade filtro geométrico de calidad (`uncertainRatio`, `perimeterComplexity`) y `qualityScore`
+// en `subject_cutouts`, invalidando caché previa para regenerar recortes con puntaje de calidad
+db.version(8)
   .stores({
     profile: 'id, email',
     couple: 'id',
