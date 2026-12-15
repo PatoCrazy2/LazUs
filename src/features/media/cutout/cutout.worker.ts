@@ -168,10 +168,16 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
         return
       }
 
+      const sanitizedError =
+        error instanceof Error
+          ? `${error.name}: ${error.message.replace(/(?:https?|blob):\/\/\S+/gi, '[url]').slice(0, 180)}`
+          : 'cutout_worker_error'
+      console.warn('[CutoutWorker] Falló segmentación en Worker:', sanitizedError)
+
       workerSelf.postMessage({
         id: req.id,
         ok: false,
-        error: error instanceof Error ? error.message : 'cutout_worker_error',
+        error: sanitizedError,
         durationMs,
       })
     }

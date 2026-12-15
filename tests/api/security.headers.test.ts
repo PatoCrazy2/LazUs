@@ -373,22 +373,39 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     expect(extraKeyBody).toEqual({ error: 'Datos de entrada inválidos' })
   })
 
-  it('9. public/_headers define HSTS, Referrer-Policy y CSP calibrada para páginas HTML en Cloudflare Static Assets', () => {
+  it('9. public/_headers define HSTS, Referrer-Policy y CSP calibrada en /* (sin unsafe-eval) y aísla unsafe-eval solo en /assets/cutout.worker-*', () => {
     const raw = readFileSync(resolve(process.cwd(), 'public/_headers'), 'utf8')
-    const lines = raw
+    const rawLines = raw
       .split(/\r?\n/)
       .map((line) => line.trimEnd())
       .filter((line) => line.trim().length > 0 && !line.trimStart().startsWith('#'))
 
-    expect(lines[0]).toBe('/*')
+    const rules = new Map<string, { headers: Map<string, string>; unset: string[] }>()
+    let currentPath: string | null = null
 
-    const headers = new Map<string, string>()
-    for (const line of lines.slice(1)) {
+    for (const line of rawLines) {
       expect(line.length).toBeLessThan(2000)
-      const match = /^\s+([^:]+):\s*(.+)$/.exec(line)
+      if (!/^\s/.test(line)) {
+        currentPath = line.trim()
+        rules.set(currentPath, { headers: new Map(), unset: [] })
+        continue
+      }
+      expect(currentPath).not.toBeNull()
+      const currentRule = rules.get(currentPath!)!
+      const trimmed = line.trim()
+      if (trimmed.startsWith('! ')) {
+        currentRule.unset.push(trimmed.slice(2).trim().toLowerCase())
+        continue
+      }
+      const match = /^([^:]+):\s*(.+)$/.exec(trimmed)
       expect(match).not.toBeNull()
-      headers.set(match![1].toLowerCase(), match![2])
+      currentRule.headers.set(match![1].toLowerCase(), match![2])
     }
+
+    // 1. Regla raíz /* (HTML y scripts principales de la PWA): sin unsafe-eval ni unsafe-inline
+    const rootRule = rules.get('/*')
+    expect(rootRule).toBeDefined()
+    const headers = rootRule!.headers
 
     expect(headers.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains')
     expect(headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
@@ -396,18 +413,19 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     expect(headers.get('x-frame-options')).toBe('DENY')
     expect(headers.get('permissions-policy')).toBe('geolocation=(), payment=(), usb=()')
 
-    const csp = headers.get('content-security-policy') || ''
-    const directives = new Map<string, string>(
-      csp
-        .split(';')
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .map((part) => {
-          const [name, ...rest] = part.split(/\s+/)
-          return [name, rest.join(' ')]
-        })
-    )
+    const parseCspDirectives = (csp: string) =>
+      new Map<string, string>(
+        csp
+          .split(';')
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .map((part) => {
+            const [name, ...rest] = part.split(/\s+/)
+            return [name, rest.join(' ')]
+          })
+      )
 
+    const directives = parseCspDirectives(headers.get('content-security-policy') || '')
     const scriptSrc = directives.get('script-src') || ''
     expect(scriptSrc).not.toContain("'unsafe-inline'")
     expect(scriptSrc).not.toContain("'unsafe-eval'")
@@ -428,5 +446,23 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     expect(directives.get('font-src')).toContain('https://fonts.gstatic.com')
     expect(directives.get('object-src')).toBe("'none'")
     expect(directives.get('frame-ancestors')).toBe("'none'")
+
+    // 2. Regla aislada /assets/cutout.worker-*: reemplaza CSP heredada con `! Content-Security-Policy`
+    //    y habilita `'unsafe-eval'` únicamente en el Worker dedicado para Emscripten embind + ndarray
+    const workerRule = rules.get('/assets/cutout.worker-*')
+    expect(workerRule).toBeDefined()
+    expect(workerRule!.unset).toContain('content-security-policy')
+    const workerDirectives = parseCspDirectives(
+      workerRule!.headers.get('content-security-policy') || ''
+    )
+    const workerScriptSrc = workerDirectives.get('script-src') || ''
+    expect(workerScriptSrc).not.toContain("'unsafe-inline'")
+    expect(workerScriptSrc).toContain("'self'")
+    expect(workerScriptSrc).toContain("'unsafe-eval'")
+    expect(workerScriptSrc).toContain("'wasm-unsafe-eval'")
+    expect(workerScriptSrc).toContain('blob:')
+    expect(workerDirectives.get('connect-src')).toContain("'self'")
+    expect(workerDirectives.get('connect-src')).toContain('blob:')
+    expect(workerDirectives.get('object-src')).toBe("'none'")
   })
 })
