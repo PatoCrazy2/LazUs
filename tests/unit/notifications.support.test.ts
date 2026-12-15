@@ -13,6 +13,7 @@ import {
   detectStandaloneMode,
   evaluatePushEnvironment,
   parseIncomingPushPayload,
+  parseNotificationRouterTarget,
   resolveNotificationTargetUrl,
   sanitizeNotificationRelativeUrl,
   serializeBrowserSubscription,
@@ -415,6 +416,52 @@ describe('Push Support, iOS Standalone Guard & Service Worker Logic - Fase 3', (
         await writePendingNotificationNav('https://evil.example/phish', { cacheStorage: null })
       ).toBe('/')
       expect(await consumePendingNotificationNav({ cacheStorage: null })).toBeNull()
+    })
+
+    it('convierte las 6 notificaciones en destinos tipados de TanStack Router sin abrir el sobre automáticamente', () => {
+      // 1 y 2. Reto diario disponible / revelado -> Hoy (/) sin tapIntent ni autoReveal
+      expect(parseNotificationRouterTarget('/?focus=activity')).toEqual({
+        to: '/',
+        search: { focus: 'activity' },
+      })
+      expect(parseNotificationRouterTarget('/?focus=reveal')).toEqual({
+        to: '/',
+        search: { focus: 'reveal' },
+      })
+
+      // 3. Mural mensual -> directo a /moments en modo LazUs
+      expect(parseNotificationRouterTarget('/moments?tab=lazus&month=2026-12')).toEqual({
+        to: '/moments',
+        search: { tab: 'lazus', month: '2026-12' },
+      })
+
+      // 4. Toque de afecto -> Hoy con from=affection
+      expect(parseNotificationRouterTarget('/?from=affection')).toEqual({
+        to: '/',
+        search: { from: 'affection' },
+      })
+
+      // 5. Aniversario -> /us?focus=anniversary
+      expect(parseNotificationRouterTarget('/us?focus=anniversary')).toEqual({
+        to: '/us',
+        search: { focus: 'anniversary' },
+      })
+
+      // 6. Prueba -> /us?open=notifications
+      expect(parseNotificationRouterTarget('/us?open=notifications')).toEqual({
+        to: '/us',
+        search: { open: 'notifications' },
+      })
+
+      // Rutas desconocidas o externas degradan de forma segura a Hoy
+      expect(parseNotificationRouterTarget('https://evil.example/steal')).toEqual({
+        to: '/',
+        search: {},
+      })
+      expect(parseNotificationRouterTarget('/admin')).toEqual({
+        to: '/',
+        search: {},
+      })
     })
   })
 })

@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ContextualPushPrompt,
   IosStandaloneInstallGuide,
   PushSettingsModal,
+  attachNotificationNavigationListeners,
   createNotificationNavigationDispatcher,
   parseNotificationNavigateEvent,
   shouldShowPostSealPushModal,
+  writePendingNotificationNav,
 } from '../../src/features/notifications'
 
 function createPreloadedClient(deviceState: unknown) {
@@ -214,5 +216,84 @@ describe('parseNotificationNavigateEvent - Deep-linking SPA desde Service Worker
       '/moments?tab=lazus&month=2026-12',
       '/us?focus=anniversary',
     ])
+  })
+})
+
+describe('attachNotificationNavigationListeners - Gating post-auth y reintentos en iOS', () => {
+  class FakeWindow extends EventTarget {
+    location = { pathname: '/', search: '' }
+  }
+
+  class FakeDocument extends EventTarget {
+    visibilityState: DocumentVisibilityState = 'visible'
+  }
+
+  function createMockCacheStorage() {
+    const store = new Map<string, Response>()
+    const mockCache = {
+      put: async (key: RequestInfo | URL, value: Response) => {
+        store.set(String(key), value)
+      },
+      match: async (key: RequestInfo | URL) => store.get(String(key))?.clone(),
+      delete: async (key: RequestInfo | URL) => store.delete(String(key)),
+    } as unknown as Cache
+    return {
+      open: async () => mockCache,
+    } as unknown as CacheStorage
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('no drena ni borra el buzón mientras enabled=false y reintenta a +150ms/+450ms cuando enabled=true', async () => {
+    const fakeWindow = new FakeWindow()
+    const fakeDocument = new FakeDocument()
+    const fakeSw = new EventTarget()
+    const cacheStorage = createMockCacheStorage()
+
+    vi.stubGlobal('window', fakeWindow)
+    vi.stubGlobal('document', fakeDocument)
+    vi.stubGlobal('caches', cacheStorage)
+    vi.stubGlobal('navigator', { serviceWorker: fakeSw })
+
+    await writePendingNotificationNav('/moments?tab=lazus&month=2026-12', { cacheStorage })
+
+    const navigated: string[] = []
+
+    // 1. Pre-auth (enabled=false): no debe consumir el buzón
+    const cleanupDisabled = attachNotificationNavigationListeners({
+      enabled: false,
+      onNavigate: (url) => navigated.push(url),
+    })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(navigated).toEqual([])
+    cleanupDisabled()
+
+    // 2. Post-auth (enabled=true): debe consumir el buzón intacto en 0ms
+    const cleanupEnabled = attachNotificationNavigationListeners({
+      enabled: true,
+      onNavigate: (url) => navigated.push(url),
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(navigated).toEqual(['/moments?tab=lazus&month=2026-12'])
+
+    // 3. Simular carrera iOS en visibilitychange: SpringBoard despierta antes de que el SW escriba en Cache Storage
+    fakeDocument.visibilityState = 'visible'
+    fakeDocument.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(navigated).toHaveLength(1)
+
+    // El SW escribe ~100ms después y el reintento de +150ms lo recoge
+    await writePendingNotificationNav('/?focus=activity', { cacheStorage })
+    await vi.advanceTimersByTimeAsync(150)
+    expect(navigated).toEqual(['/moments?tab=lazus&month=2026-12', '/?focus=activity'])
+
+    cleanupEnabled()
   })
 })

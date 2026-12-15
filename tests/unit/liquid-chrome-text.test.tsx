@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LiquidChromeText, LiquidSilkBackground } from '../../src/components/ui'
 import { AuthLiquidBackground } from '../../src/features/auth/components/AuthLiquidBackground'
 import {
@@ -8,6 +8,10 @@ import {
 } from '../../src/lib/chromeAtlasComposer'
 
 describe('Native LazUs 3D Chrome Alphabet Atlas — LiquidSilkBackground & LiquidChromeText', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   describe('Cross-Feature Boundary & Re-Export Integrity', () => {
     it('promotes LiquidSilkBackground to src/components/ui and preserves AuthLiquidBackground identity', () => {
       expect(LiquidSilkBackground).toBeDefined()
@@ -20,7 +24,17 @@ describe('Native LazUs 3D Chrome Alphabet Atlas — LiquidSilkBackground & Liqui
       expect(html).toContain('inset-0')
       expect(html).toContain('radial-gradient')
       expect(html).toContain('<canvas')
+      expect(html).toContain('data-testid="liquid-silk-edge-fade-top"')
+      expect(html).toContain('data-testid="liquid-silk-edge-fade-bottom"')
       expect(html).not.toContain('<picture>')
+    })
+
+    it('omits browser edge fades in iOS Safari WebClip standalone mode (navigator.standalone === true)', () => {
+      vi.stubGlobal('navigator', { standalone: true })
+      const html = renderToStaticMarkup(<LiquidSilkBackground pulseActive={true} />)
+      expect(html).toContain('data-testid="liquid-silk-backdrop"')
+      expect(html).not.toContain('data-testid="liquid-silk-edge-fade-top"')
+      expect(html).not.toContain('data-testid="liquid-silk-edge-fade-bottom"')
     })
   })
 

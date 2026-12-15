@@ -25,10 +25,14 @@ function createFakeBeforeInstallPromptEvent(outcome: 'accepted' | 'dismissed' = 
 
 describe('pwaInstallStore (Android / Chromium beforeinstallprompt)', () => {
   const originalWindow = globalThis.window
+  const originalDocument = globalThis.document
+  let fakeDataset: Record<string, string>
 
   beforeEach(() => {
     const fakeWindow = new FakeWindowTarget()
+    fakeDataset = {}
     vi.stubGlobal('window', fakeWindow)
+    vi.stubGlobal('document', { documentElement: { dataset: fakeDataset } })
     pwaInstallStore._resetForTests()
     initPwaInstallListeners()
   })
@@ -38,6 +42,9 @@ describe('pwaInstallStore (Android / Chromium beforeinstallprompt)', () => {
     vi.unstubAllGlobals()
     if (originalWindow !== undefined) {
       globalThis.window = originalWindow
+    }
+    if (originalDocument !== undefined) {
+      globalThis.document = originalDocument
     }
   })
 
@@ -66,6 +73,7 @@ describe('pwaInstallStore (Android / Chromium beforeinstallprompt)', () => {
   })
 
   it('oculta el botón automáticamente al recibir el evento appinstalled', () => {
+    expect(fakeDataset.pwaStandalone).toBe('false')
     const event = createFakeBeforeInstallPromptEvent('dismissed')
     window.dispatchEvent(event)
     expect(pwaInstallStore.getSnapshot().canInstall).toBe(true)
@@ -73,5 +81,14 @@ describe('pwaInstallStore (Android / Chromium beforeinstallprompt)', () => {
     window.dispatchEvent(new Event('appinstalled'))
     expect(pwaInstallStore.getSnapshot().canInstall).toBe(false)
     expect(pwaInstallStore.getSnapshot().isStandalone).toBe(true)
+    expect(fakeDataset.pwaStandalone).toBe('true')
+  })
+
+  it('sincroniza data-pwa-standalone="true" cuando iOS WebClip reporta navigator.standalone === true', () => {
+    vi.stubGlobal('navigator', { standalone: true })
+    pwaInstallStore._resetForTests()
+    initPwaInstallListeners()
+    expect(pwaInstallStore.getSnapshot().isStandalone).toBe(true)
+    expect(fakeDataset.pwaStandalone).toBe('true')
   })
 })
