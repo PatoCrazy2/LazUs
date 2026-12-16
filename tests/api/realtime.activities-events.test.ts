@@ -138,8 +138,8 @@ function buildValidSubmissionBody(
             track_id: '123456',
             title: `Canción ${secretTag}`,
             artist: 'Artista',
-            artwork_url: 'https://example.com/art.jpg',
-            preview_url: 'https://example.com/preview.m4a',
+            artwork_url: 'https://is1-ssl.mzstatic.com/image/thumb/art.jpg',
+            preview_url: 'https://audio-ssl.itunes.apple.com/preview.m4a',
           },
         },
       }

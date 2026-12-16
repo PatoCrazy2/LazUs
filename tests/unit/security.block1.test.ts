@@ -58,6 +58,30 @@ describe('Bloque 1 — Validaciones unitarias de seguridad (A4, A5, B2)', () => 
         external_url: `https://music.apple.com/${'a'.repeat(2050)}`,
       }).success
     ).toBe(false)
+    expect(
+      MusicTrackSchema.safeParse({
+        ...baseValid,
+        artwork_url: 'https://evil.example.com/tracker.png',
+      }).success
+    ).toBe(false)
+    expect(
+      MusicTrackSchema.safeParse({
+        ...baseValid,
+        preview_url: 'https://evil.example.com/audio.m4a',
+      }).success
+    ).toBe(false)
+    expect(
+      MusicTrackSchema.safeParse({
+        ...baseValid,
+        external_url: 'https://phishing.example.com/login',
+      }).success
+    ).toBe(false)
+    expect(
+      MusicTrackSchema.safeParse({
+        ...baseValid,
+        artwork_url: 'https://evil-mzstatic.com/cover.jpg',
+      }).success
+    ).toBe(false)
   })
 
   it('A5: PushSubscriptionKeysSchema rechaza p256dh de 65 bytes sin prefijo 0x04', () => {
