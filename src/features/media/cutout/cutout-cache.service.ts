@@ -255,6 +255,45 @@ export async function getOrCreateSubjectCutout(
     }
   }
 
+  // Fast-path: si el caller ya decidió diferir ONNX (ej. export PNG durante "Compartir" en iOS
+  // para no superar la ventana de 5s de navigator.share), no hacer fila en `cutoutQueue` ni
+  // esperar un recorte en vuelo en `inFlightByMediaKey`.
+  if (!forceRecompute && shouldDeferInference?.()) {
+    const sourceBlob = await loadSourceBlob()
+    const fullRender = await downscaleImageBlob(sourceBlob, MAX_RENDER_DIMENSION, {
+      quality: 0.86,
+      preferWebP: true,
+    })
+
+    if (onSourceReady) {
+      try {
+        onSourceReady({ fullBlob: fullRender.blob })
+      } catch {
+        // Nunca interrumpir el flujo si el callback de preview falla
+      }
+    }
+
+    recordCutoutMetric({
+      durationMs: 0,
+      mode: 'organic_fallback',
+      fromCache: false,
+      deferred: true,
+    })
+
+    return {
+      mediaKey,
+      blob: fullRender.blob,
+      fullBlob: fullRender.blob,
+      mode: 'organic_fallback',
+      width: fullRender.width,
+      height: fullRender.height,
+      coverage: 1,
+      touchesEdges: { ...DEFAULT_EDGE_TOUCH },
+      fromCache: false,
+      deferred: true,
+    }
+  }
+
   const existingInFlight = !forceRecompute ? inFlightByMediaKey.get(mediaKey) : undefined
   if (existingInFlight) {
     return existingInFlight

@@ -1609,4 +1609,53 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     expect(recordCutoutInferenceDuration(SLOW_DEVICE_INFERENCE_MS + 100)).toBe(true)
     expect(freshBudget.isSlowDevice()).toBe(true)
   })
+
+  it('24. Fase 3 iOS polish: shouldDeferInference=true salta cutoutQueue e inFlightByMediaKey al instante (mantiene Compartir < 5s aunque ONNX esté ocupado)', async () => {
+    const queue = new SequentialCutoutQueue()
+    let releaseBusyOnnx!: () => void
+    const busyGate = new Promise<void>((resolve) => {
+      releaseBusyOnnx = resolve
+    })
+
+    const busyProvider: SubjectCutoutProvider = {
+      id: 'busy-onnx-mock',
+      extractSubjectCutout: vi.fn(async () => {
+        await busyGate
+        return new Blob(['cutout-after-gate'], { type: 'image/png' })
+      }),
+    }
+
+    // 1. Ocupar la cola ONNX (y inFlightByMediaKey) con una foto en curso bloqueada
+    const mediaKey = 'couples/c1/photo/busy-share.webp'
+    const inFlightPromise = getOrCreateSubjectCutout({
+      mediaKey,
+      loadSourceBlob: async () => new Blob(['src-busy'], { type: 'image/jpeg' }),
+      provider: busyProvider,
+      queue,
+      readDimensions: async () => ({ width: 500, height: 700 }),
+    })
+
+    // Dar un tick para que entre en `inFlightByMediaKey` y `queue`
+    await new Promise((r) => setTimeout(r, 10))
+
+    // 2. Llamada diferida (como `renderMonthlyCollageCanvas` al tocar Compartir) resuelve al instante sin esperar al gate
+    const deferredResult = await getOrCreateSubjectCutout({
+      mediaKey,
+      loadSourceBlob: async () => new Blob(['src-busy'], { type: 'image/jpeg' }),
+      provider: busyProvider,
+      queue,
+      shouldDeferInference: () => true,
+    })
+
+    expect(deferredResult.deferred).toBe(true)
+    expect(deferredResult.mode).toBe('organic_fallback')
+    // No envenenó Dexie antes de que termine el recorte real
+    expect(await getCachedSubjectCutout(mediaKey)).toBeNull()
+
+    // 3. Liberar ONNX y confirmar que el recorte en vuelo sí completa y guarda la silueta
+    releaseBusyOnnx()
+    const finalResult = await inFlightPromise
+    expect(finalResult.mode).toBe('silhouette')
+    expect((await getCachedSubjectCutout(mediaKey))?.mode).toBe('silhouette')
+  })
 })
