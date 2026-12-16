@@ -187,3 +187,138 @@ Para detectar en menos de 5 minutos si el Worker o el dominio `lazus.app` dejan 
 3. **Verificación de seguridad para Neon Free:**
    - Confirma que la URL termina en **`/api/health/live`** y **NO** en `/api/health`.
    - Tras 15 minutos con el monitor activo y sin usuarios navegando en la app, entra a **Neon Console → Branches → `main`** y comprueba que el estado del compute pasa a **`Idle` / `Suspended`** normalmente.
+
+---
+
+## 5. Recuperación ante Desastres (Rollback de Worker, Expand-and-Contract y Neon PITR)
+
+Procedimientos verificados para revertir un despliegue defectuoso en **< 2 minutos** y recuperar datos en Neon PostgreSQL Free sin pérdida ni sobrecostos.
+
+### 5.1 Rollback Rápido en Cloudflare Workers (`lazus`)
+
+Usa este procedimiento si un despliegue nuevo introduce errores `5xx`, `Outcome: Exceeded CPU` (`1102`), rotura en la SPA o fallos en API/autenticación.
+
+1. **Inspeccionar el historial de despliegues (solo lectura):**
+   ```powershell
+   pnpm exec wrangler deployments list
+   ```
+   - Muestra los últimos 10 despliegues con su `Version ID`, fecha y mensaje.
+   - **Importante:** cambios de variables/bindings también generan una versión intermedia en el historial. Verifica siempre el `Version ID` exacto de la última versión estable de código antes de revertir.
+
+2. **Ejecutar el rollback:**
+   - Para volver a la versión inmediatamente anterior:
+     ```powershell
+     pnpm exec wrangler rollback --message "Rollback por incidente <motivo>"
+     ```
+   - Para volver a una versión estable específica del listado (recomendado si hubo cambios de variables intermedios o más de un despliegue defectuoso):
+     ```powershell
+     pnpm exec wrangler rollback <version-id> --message "Rollback por incidente <motivo>"
+     ```
+
+3. **Verificación post-rollback (en < 1 minuto):**
+   - Confirmar `200 { "status": "alive" }` en `GET https://lazus.app/api/health/live`.
+   - Confirmar `200` y conectividad SQL en `GET https://lazus.app/api/health`.
+   - Revisar en **Cloudflare Observability** que cesan los eventos `level = "error"` / `status_code >= 500`.
+
+#### Matriz de Alcance Real del Rollback en Cloudflare Workers
+
+| Capa / Recurso | ¿Lo revierte `wrangler rollback`? | Detalle operativo y acción complementaria |
+| :--- | :--- | :--- |
+| **Código del Worker (Hono API)** | ✅ **Sí (instantáneo)** | Restaura el bundle ejecutado en el edge al `Version ID` seleccionado. |
+| **Assets estáticos de la SPA (`dist` / `ASSETS`)** | ✅ **Sí (instantáneo)** | Sirve el build anterior del frontend. **Nota PWA:** dispositivos con la PWA ya abierta actualizarán el Service Worker en su siguiente navegación o recarga. |
+| **Variables no secretas (`wrangler.jsonc` → `vars`)** | ✅ **Sí** | Vuelve a los valores de `vars` capturados en esa versión del Worker. |
+| **Migraciones SQL en Neon PostgreSQL** | ❌ **No** | Las DDL ya aplicadas (`ALTER TABLE`, `DROP`, etc.) permanecen en Neon. Por eso es obligatoria la regla **Expand-and-Contract** (§ 5.2). |
+| **Estado SQLite de `CoupleDurableObject`** | ❌ **No** | El almacenamiento SQLite persistente de cada Durable Object (`COUPLE_ROOM`) y sus migraciones de clase no se deshacen al revertir código. |
+| **Objetos en Cloudflare R2 (`lazus-media`)** | ❌ **No** | Fotos subidas, collages compilados o borrados ejecutados por el cron de huérfanos no se revierten. |
+| **Secretos (`wrangler secret put`) y credenciales externas** | ❌ **No** | Un secreto sobreescrito o rotado en Neon, Resend, R2, Turnstile o Google OAuth debe restaurarse manualmente con `pnpm exec wrangler secret put <NOMBRE>`. |
+| **Configuración de Cloudflare Hyperdrive** | ❌ **No** | El destino de conexión y `--caching-disabled true` del recurso `77f1f1217e0e4e2a9aab8ea16865b524` se gestionan aparte con `wrangler hyperdrive update`. |
+
+---
+
+### 5.2 Regla *Expand-and-Contract* para Migraciones SQL en Producción
+
+Para garantizar que `wrangler rollback` al despliegue anterior **siempre sea seguro** contra el esquema vivo de PostgreSQL en Neon, toda evolución de esquema en producción debe seguir el patrón **Expand-and-Contract** en despliegues separados:
+
+> **Regla de oro:** **Nunca** renombres ni elimines una columna/tabla, ni añadas restricciones `NOT NULL` sin valor por defecto, en el mismo despliegue que modifica el código del Worker.
+
+1. **Fase 1 — Expand (Despliegue N):**
+   - Aplicar primero la migración SQL puramente aditiva en Neon (`pnpm run db:migrate`):
+     - Añadir nuevas tablas, nuevos índices o nuevas columnas **nullable** o con `DEFAULT` explícito.
+     - Mantener intactas las columnas/tablas antiguas que la versión `N-1` del Worker aún lee o escribe.
+   - Desplegar el código del Worker (`Deploy N`) compatible con **ambas** formas del esquema (p. ej., leer la nueva columna con fallback a la antigua o escribir en ambas mientras conviven).
+   - Si algo falla tras `Deploy N`, `wrangler rollback` hacia `Deploy N-1` funciona sin errores SQL porque ninguna columna ni restricción esperada por `N-1` fue removida.
+
+2. **Fase 2 — Backfill / Estabilización (entre despliegues):**
+   - Si la nueva columna requiere poblar datos históricos, ejecutar el backfill de forma idempotente y por lotes controlados.
+   - Esperar al menos **24–48 horas** (o el periodo de observación suficiente sin incidentes) confirmando en Observability que no existe tráfico ni necesidad de rollback hacia `Deploy N-1`.
+
+3. **Fase 3 — Contract (Despliegue N+1, días después):**
+   - Primero desplegar el código que deja de leer/escribir la columna o tabla antigua.
+   - Una vez estable ese despliegue, aplicar la migración destructiva de limpieza (`DROP COLUMN`, `DROP TABLE`, o `SET NOT NULL` tras verificar cero `NULL`s).
+
+**Cambios prohibidos en un solo despliegue de producción:**
+- `ALTER TABLE ... DROP COLUMN ...` o `DROP TABLE ...` junto con el código que deja de usarlos.
+- `ALTER TABLE ... RENAME COLUMN ...` (equivale a borrar el nombre que el Worker anterior espera).
+- `ALTER TABLE ... ADD COLUMN ... NOT NULL` sin `DEFAULT`.
+- Cambiar el tipo de una columna de forma incompatible o endurecer un `CHECK` / `UNIQUE` sin validar antes los datos existentes.
+
+---
+
+### 5.3 Restauración Point-in-Time (PITR) en Neon Free mediante Branching
+
+Neon permite crear una rama instantánea (*copy-on-write*) en cualquier timestamp o LSN dentro de la ventana de retención configurada del plan Free (por defecto hasta **24 horas**; verificar en **Neon Console → Project Settings → Restore window**). **Nunca** pises `main` a ciegas sin inspeccionar primero la rama restaurada.
+
+#### Paso 1: Crear una rama temporal PITR (sin tocar `main`)
+1. Entra a **Neon Console → Proyecto LazUs → Branches → Create Branch**.
+2. Configura:
+   - **Branch name:** `recovery-pitr-YYYYMMDD-HHMM`
+   - **Parent branch:** `production` (tu rama principal en Neon)
+   - **Include data from:** selecciona **Time** (UTC exacto **anterior** al incidente) o **LSN**.
+   - **Compute endpoint:** habilitado (para poder consultar y verificar los datos).
+3. Crea la rama (toma unos segundos y no interrumpe `main`).
+
+#### Paso 2: Inspeccionar y validar la rama restaurada localmente (solo lectura)
+1. En **Neon Console → Branches → `recovery-pitr-...` → Connection Details**, copia el **Direct connection string** (sin `-pooler`, con `sslmode=require`).
+2. Inspecciona las tablas afectadas desde PowerShell sin modificar `.env` del proyecto:
+   ```powershell
+   $env:DATABASE_URL="postgresql://<user>:<pass>@ep-<recovery-host>.neon.tech/neondb?sslmode=require"
+   pnpm run db:studio
+   # Al terminar la inspección, limpia siempre la variable de entorno:
+   Remove-Item Env:DATABASE_URL
+   ```
+   *(También puedes usar `psql "$env:DATABASE_URL"` con consultas `SELECT` para verificar conteos en `couples`, `daily_activities`, `submissions`, `mural_photos`, `monthly_collages`, etc.)*
+
+#### Paso 3: Elegir la ruta de recuperación según la gravedad
+
+##### Ruta A — Recuperación Quirúrgica (1 pareja o pocas filas afectadas)
+Recomendada cuando el resto de `main` tiene escrituras posteriores válidas que no quieres perder.
+1. Exporta únicamente los registros afectados desde la rama `recovery-pitr-...` (usando `pg_dump --data-only --inserts` o una consulta filtrada por `couple_id` / `id` en `psql`).
+2. Reinyecta las filas en `main` dentro de una transacción (`BEGIN; ... COMMIT;`) respetando:
+   - El orden de claves foráneas (`users` → `couples` → `daily_activities` → `submissions` / `mural_photos`).
+   - El invariante **Zero-Leak Blind Reveal** (verificar que `daily_activities.status` coincida con el número de `submissions` presentes).
+   - Evitar colisiones con `idempotency_keys` (`ON CONFLICT DO NOTHING` cuando corresponda).
+3. Verifica en producción con `GET https://lazus.app/api/health` y una prueba controlada.
+4. **Limpieza obligatoria ($0 tier):** borra inmediatamente la rama `recovery-pitr-...` en **Neon Console → Branches**.
+
+##### Ruta B — Recuperación Total (migración destructiva o corrupción masiva)
+Recomendada cuando el daño afecta de forma generalizada al esquema o a múltiples tablas y conviene volver todo el estado de la base de datos al instante previo al incidente.
+1. Si el problema vino de un despliegue reciente de código, ejecuta primero `wrangler rollback` (§ 5.1) para detener nuevas escrituras incompatibles.
+2. En **Neon Console**, elige una de estas dos opciones de conmutación:
+   - **Opción preferida (Restore / Reset de `main` desde historial en Neon):** usa la función nativa **Restore branch** de Neon sobre `main` al mismo timestamp validado (Neon guarda automáticamente una rama backup `main (old)` por seguridad).
+   - **Opción alternativa (Conmutar Hyperdrive y `DATABASE_URL` hacia la rama restaurada):** si promueves o apuntas directamente a la rama `recovery-pitr-...`, actualiza Cloudflare Hyperdrive manteniendo el caché desactivado y el secreto de respaldo:
+     ```powershell
+     pnpm exec wrangler hyperdrive update 77f1f1217e0e4e2a9aab8ea16865b524 `
+       --connection-string "postgresql://<user>:<pass>@ep-<new-host>.neon.tech/neondb?sslmode=require" `
+       --caching-disabled true
+     pnpm exec wrangler secret put DATABASE_URL
+     ```
+     *(Recuerda confirmar que la contraseña/URI pegada en `DATABASE_URL` sea la conexión directa sin `-pooler`.)*
+3. Verifica `GET https://lazus.app/api/health` (`200`), confirma la tabla `drizzle.__drizzle_migrations` y revisa logs en Cloudflare Observability (`event = "http_request"` sin `5xx`).
+4. **Limpieza obligatoria ($0 tier):** una vez confirmada la estabilidad total, elimina la rama temporal (`recovery-pitr-...` o la rama backup `main (old)`) en **Neon Console → Branches** para no acumular storage hacia el límite gratuito de **0.5 GB** de Neon Free.
+
+---
+
+### 5.4 Registro de Simulacros de Recuperación (Fase 3)
+
+- **Cloudflare Workers (`wrangler deployments list` — solo lectura):** Validado el `2026-12-15` sobre el Worker `lazus` con Wrangler `4.173.1`. Historial accesible con 10 versiones registradas (última versión activa `5d9d62db-12b8-42d0-8355-858e3237f810`, versión previa `a6ec0484-08e5-4ac9-a116-45c6d69a5cae`). No se ejecutó `wrangler rollback` sobre producción.
+- **Neon Console PITR (rama temporal de prueba):** Validado el `2026-12-15` en Neon Console mediante la creación de la rama `drill-pitr-test` (desde `production` a un punto en el tiempo pasado, `2026-12-15 19:45 GMT-06:00`) y su borrado inmediato para mantener el consumo de almacenamiento de Neon Free en `0` bytes adicionales.

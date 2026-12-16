@@ -49,6 +49,26 @@ docker compose exec postgres pg_isready -U postgres -d lazus_db
    - Unique constraints are present for invariants (e.g. `(activity_id, user_id)` on `submissions`).
    - Timestamps use `timestamp('created_at', { withTimezone: true }).defaultNow()`.
 
+### Production Safety Guard: Expand-and-Contract Rule (Mandatory)
+
+`wrangler rollback` reverts Worker code and static assets, **never** applied PostgreSQL migrations in Neon. To keep Worker rollbacks 100% safe at all times, every production schema change MUST follow **Expand-and-Contract** across separate deploys:
+
+- **Deploy 1 — Expand (Additive & Backward-Compatible):**
+  - Only introduce additive changes: new tables, new indexes, or new columns that are **nullable** or define an explicit **`DEFAULT`**.
+  - Never break the currently running (`N-1`) Worker version. Keep legacy columns/tables readable and writable while both versions can coexist.
+  - Deploy Worker code (`Deploy N`) that works with both old and new columns (e.g., dual-write or fallback read).
+- **Between Deploys — Backfill & Observe:**
+  - If historical rows need populating, run an idempotent backfill and observe production stability before contracting.
+- **Deploy 2 — Contract (Days Later, After Stability):**
+  - First deploy Worker code that no longer reads or writes the deprecated column/table.
+  - Only in a subsequent migration after that deploy is stable, apply cleanup DDL (`DROP COLUMN`, `DROP TABLE`, or `SET NOT NULL` once zero `NULL`s are confirmed).
+
+**Forbidden in a single production deploy:**
+- `DROP COLUMN` or `DROP TABLE` in the same release that removes references in code.
+- `RENAME COLUMN` or `RENAME TABLE` (breaks the previous Worker immediately if rolled back).
+- `ADD COLUMN ... NOT NULL` without a `DEFAULT`.
+- Incompatible column type changes or stricter `UNIQUE`/`CHECK` constraints without pre-validating existing data.
+
 ---
 
 ## Step 3: Generate SQL Migrations
@@ -56,10 +76,12 @@ docker compose exec postgres pg_isready -U postgres -d lazus_db
 Generate the declarative SQL migration file in `drizzle/migrations/`:
 
 ```powershell
-pnpm drizzle-kit generate
+pnpm run db:generate
 ```
 
-Inspect the generated `.sql` file in `drizzle/migrations/` to ensure no destructive `DROP TABLE` or unintended column drops occurred.
+Inspect the generated `.sql` file in `drizzle/migrations/` carefully:
+- Confirm it obeys the **Expand-and-Contract** rule above before merging or applying to Neon.
+- Flag and split any destructive `DROP TABLE`, `DROP COLUMN`, `RENAME`, or un-defaulted `NOT NULL` statement into a separate later Contract phase.
 
 ---
 
@@ -94,4 +116,4 @@ Open the printed URL (typically `https://local.drizzle.studio` or `http://localh
 ## Step 6: Troubleshooting & Common Pitfalls
 
 - **Port 5432 already allocated:** If a local native PostgreSQL service is running on the host, either stop the host service (`Stop-Service postgresql*`) or map the container port in `docker-compose.yml` to `5433:5432`.
-- **Neon Cloud Migration:** To apply migrations to the remote Neon production database, set `DATABASE_URL` to your Neon direct connection pool string before running `npx drizzle-kit migrate`.
+- **Neon Cloud Migration:** To apply migrations to the remote Neon production database, temporarily set `$env:DATABASE_URL` to your Neon **direct (non-pooled)** connection string (`sslmode=require`), run `pnpm run db:migrate`, and then clear it with `Remove-Item Env:DATABASE_URL`. For disaster recovery or rolling back destructive SQL changes in Neon, follow the PITR Branching procedure in `docs/operations-runbook.md` (§ 5.3).
