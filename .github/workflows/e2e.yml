@@ -1,0 +1,102 @@
+name: E2E
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: >-
+      E2E (${{ github.event_name == 'pull_request' && 'Chromium' || (github.event_name == 'push' && 'WebKit iPhone' || 'Chromium + WebKit') }})
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgrespassword
+          POSTGRES_DB: lazus_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve Playwright version & browser target
+        id: pw
+        shell: bash
+        run: |
+          PW_VERSION=$(node -e "console.log(require('./node_modules/@playwright/test/package.json').version)")
+          echo "version=$PW_VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "browsers=chromium" >> "$GITHUB_OUTPUT"
+            echo "args=--project=chromium" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            echo "browsers=webkit" >> "$GITHUB_OUTPUT"
+            echo "args=--project=webkit-iphone" >> "$GITHUB_OUTPUT"
+          else
+            echo "browsers=chromium webkit" >> "$GITHUB_OUTPUT"
+            echo "args=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ steps.pw.outputs.browsers }}
+
+      - name: Install Playwright browser(s)
+        run: pnpm exec playwright install --with-deps ${{ steps.pw.outputs.browsers }}
+
+      - name: Write CI .dev.vars
+        shell: bash
+        run: |
+          cat <<'EOF' > .dev.vars
+          ENVIRONMENT="development"
+          AUTH_SECRET="e2e-ci-auth-secret-key-minimum-32-bytes-long"
+          APP_BASE_URL="http://localhost:5180"
+          DATABASE_URL="postgresql://postgres:postgrespassword@127.0.0.1:5432/lazus_e2e"
+          EOF
+
+      - name: Run Playwright E2E tests
+        env:
+          E2E_DATABASE_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/lazus_e2e
+        run: pnpm exec playwright test ${{ steps.pw.outputs.args }}
+
+      - name: Upload Playwright report and traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts-${{ github.event_name }}-${{ github.run_id }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

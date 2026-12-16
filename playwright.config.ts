@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test'
+import { defineConfig, devices } from '@playwright/test'
 import { E2E_DATABASE_URL } from './e2e/support/db'
 
 const E2E_BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5180'
@@ -32,6 +32,14 @@ export default defineConfig({
       name: 'chromium',
       use: {
         browserName: 'chromium',
+      },
+    },
+    {
+      name: 'webkit-iphone',
+      use: {
+        ...devices['iPhone 14'],
+        serviceWorkers: 'block',
+        reducedMotion: 'reduce',
       },
     },
   ],

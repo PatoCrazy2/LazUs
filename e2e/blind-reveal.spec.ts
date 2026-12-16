@@ -103,6 +103,15 @@ test.describe('Blind Reveal Zero-Leak — Dos navegadores en tiempo real', () =>
       await expect(openSealA).toBeVisible()
       await expect(openSealB).toBeVisible()
 
+      // En iOS/WebKit (no standalone), sellar puede abrir el modal educativo de Web Push sobre el sobre.
+      for (const page of [userA.page, userB.page]) {
+        const closePushModal = page.getByRole('button', { name: 'Cerrar ajustes de avisos' })
+        if (await closePushModal.isVisible()) {
+          await closePushModal.click()
+          await expect(closePushModal).toHaveCount(0)
+        }
+      }
+
       // Ambos abren el sobre y ven las dos respuestas reveladas.
       await Promise.all([openSealA.click(), openSealB.click()])
 
