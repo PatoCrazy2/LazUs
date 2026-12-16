@@ -1,5 +1,5 @@
 import { Outlet, useRouteContext } from '@tanstack/react-router'
-import { AuthLayout, VerifyEmailCard } from '../../features/auth/components'
+import { AuthLayout } from '../../features/auth/components/AuthLayout'
 
 // Instant-On rendering (no double splash on /login or guest routes)
 const PROTECTED_APP_PATHS = new Set(['/', '/moments', '/us'])
@@ -17,12 +17,4 @@ export function RootComponent() {
 
 export function GuestLayout() {
   return <AuthLayout />
-}
-
-export function VerifyEmailPage() {
-  return (
-    <AuthLayout>
-      <VerifyEmailCard />
-    </AuthLayout>
-  )
 }

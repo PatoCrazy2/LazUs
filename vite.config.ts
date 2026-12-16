@@ -9,6 +9,35 @@ export default defineConfig({
   server: {
     allowedHosts: ['.trycloudflare.com', '.ngrok-free.app', '.ngrok-free.dev', '.ngrok.io'],
   },
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            codeSplitting: {
+              groups: [
+                {
+                  name: 'vendor-react',
+                  test: /[\\/]node_modules[\\/](react|react-dom|scheduler|@tanstack[\\/]react-router|@tanstack[\\/]react-query|@tanstack[\\/]router-core|@tanstack[\\/]query-core|@tanstack[\\/]history|@tanstack[\\/]react-store|@tanstack[\\/]store)[\\/]/,
+                  priority: 30,
+                },
+                {
+                  name: 'vendor-motion',
+                  test: /[\\/]node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/,
+                  priority: 20,
+                },
+                {
+                  name: 'vendor-offline',
+                  test: /[\\/]node_modules[\\/](dexie|dexie-react-hooks|zod)[\\/]/,
+                  priority: 10,
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  },
   plugins: [
     cloudflare(),
     react(),

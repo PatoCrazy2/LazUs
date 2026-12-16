@@ -20,17 +20,14 @@ import {
 } from './components/layout'
 import { LiquidSilkBackdropHost, LiquidSilkBackground } from './components/ui'
 import { FloatingHeartBurst, useSendAffection } from './features/affection'
-import { AuthBurstHost, UnverifiedEmailBanner } from './features/auth/components'
+import { AuthBurstHost } from './features/auth/components/AuthSubmitMorph'
+import { UnverifiedEmailBanner } from './features/auth/components/UnverifiedEmailBanner'
 import { useAuth } from './features/auth/hooks/useAuth'
 import { authTransitionStore } from './features/auth/store/authTransition'
 import { coupleApi } from './features/couple/api/couple.api'
-import { PairingSettingsModal, PostAuthOnboarding } from './features/couple/components'
 import { coupleCurrentQueryKey, useCouple } from './features/couple/hooks/useCouple'
-import {
-  PushSettingsModal,
-  parseNotificationRouterTarget,
-  useNotificationNavigation,
-} from './features/notifications'
+import { useNotificationNavigation } from './features/notifications/hooks/useNotificationNavigation'
+import { parseNotificationRouterTarget } from './features/notifications/utils/swPushLogic'
 import { AffectionHeartOverlay } from './features/realtime/components/AffectionHeartOverlay'
 import { CouplePairedCelebrationOverlay } from './features/realtime/components/CouplePairedCelebrationOverlay'
 import { useCoupleRealtime } from './features/realtime/hooks/useCoupleRealtime'
@@ -38,9 +35,7 @@ import type { AffectionPulse } from './features/realtime/realtime.context'
 import { RealtimeProvider } from './features/realtime/RealtimeProvider'
 import { preloadChromeAtlasImage } from './lib/chromeAtlasComposer'
 import { extractFirstName } from './lib/displayName'
-import { MomentsPage } from './pages/MomentsPage'
 import { TodayPage } from './pages/TodayPage'
-import { UsPage } from './pages/UsPage'
 import {
   authenticatedLayoutRoute,
   authenticatedRoute,
@@ -52,6 +47,30 @@ import {
   type UsOpenModal,
 } from './router'
 import type { TapIntent } from '../shared'
+
+// Secondary tabs & on-demand overlays loaded in independent chunks
+const loadMomentsPage = () => import('./pages/MomentsPage')
+const loadUsPage = () => import('./pages/UsPage')
+
+const LazyMomentsPage = lazy(() =>
+  loadMomentsPage().then((m) => ({ default: m.MomentsPage }))
+)
+const LazyUsPage = lazy(() => loadUsPage().then((m) => ({ default: m.UsPage })))
+const LazyPostAuthOnboarding = lazy(() =>
+  import('./features/couple/components/PostAuthOnboarding').then((m) => ({
+    default: m.PostAuthOnboarding,
+  }))
+)
+const LazyPairingSettingsModal = lazy(() =>
+  import('./features/couple/components/PairingSettingsModal').then((m) => ({
+    default: m.PairingSettingsModal,
+  }))
+)
+const LazyPushSettingsModal = lazy(() =>
+  import('./features/notifications/components/PushSettingsModal').then((m) => ({
+    default: m.PushSettingsModal,
+  }))
+)
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -91,6 +110,10 @@ export function AuthenticatedAppShell() {
   const navigate = useNavigate()
 
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(Boolean(openCode))
+  const [hasOpenedPairingModal, setHasOpenedPairingModal] = useState(Boolean(openCode))
+  if (isPairingModalOpen && !hasOpenedPairingModal) {
+    setHasOpenedPairingModal(true)
+  }
   const [hasPostponedOnboarding, setHasPostponedOnboarding] = useState(Boolean(postpone))
   const [isHoldingForOAuthBurst, setIsHoldingForOAuthBurst] = useState(() =>
     authTransitionStore.hasPendingOAuthBurst()
@@ -158,20 +181,26 @@ export function AuthenticatedAppShell() {
       ) : !partner && !hasPostponedOnboarding ? (
         <>
           <UnverifiedEmailBanner variant="floating" />
-          <PostAuthOnboarding
-            displayName={user?.displayName}
-            myTagsCount={myTags.length}
-            initialStep={latchedOnboardingStep}
-            initialNfcRadarOpen={latchedOpenRadar}
-            enteredFromAuthBurst={enteredFromAuthBurst}
-            onOpenDigitalCode={() => setIsPairingModalOpen(true)}
-            onPostpone={() => setHasPostponedOnboarding(true)}
-            onRefreshCouple={() => void currentCoupleQuery.refetch()}
-          />
-          <PairingSettingsModal
-            isOpen={isPairingModalOpen && !partner}
-            onClose={() => setIsPairingModalOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <LazyPostAuthOnboarding
+              displayName={user?.displayName}
+              myTagsCount={myTags.length}
+              initialStep={latchedOnboardingStep}
+              initialNfcRadarOpen={latchedOpenRadar}
+              enteredFromAuthBurst={enteredFromAuthBurst}
+              onOpenDigitalCode={() => setIsPairingModalOpen(true)}
+              onPostpone={() => setHasPostponedOnboarding(true)}
+              onRefreshCouple={() => void currentCoupleQuery.refetch()}
+            />
+          </Suspense>
+          {hasOpenedPairingModal && (
+            <Suspense fallback={null}>
+              <LazyPairingSettingsModal
+                isOpen={isPairingModalOpen && !partner}
+                onClose={() => setIsPairingModalOpen(false)}
+              />
+            </Suspense>
+          )}
         </>
       ) : (
         <PairedAppShellContent
@@ -212,6 +241,14 @@ function PairedAppShellContent({
   const navigate = useNavigate()
 
   const [isPushModalOpen, setIsPushModalOpen] = useState(false)
+  const [hasOpenedPushModal, setHasOpenedPushModal] = useState(false)
+  if (isPushModalOpen && !hasOpenedPushModal) {
+    setHasOpenedPushModal(true)
+  }
+  const [hasOpenedPairingModal, setHasOpenedPairingModal] = useState(isPairingModalOpen)
+  if (isPairingModalOpen && !hasOpenedPairingModal) {
+    setHasOpenedPairingModal(true)
+  }
   const [sentBurstId, setSentBurstId] = useState<number | null>(null)
   const [notificationAffectionPulse, setNotificationAffectionPulse] =
     useState<AffectionPulse | null>(null)
@@ -244,6 +281,25 @@ function PairedAppShellContent({
   }
   const showMoments = mountedTabs.moments || activeTab === 'moments'
   const showUs = mountedTabs.us || activeTab === 'us'
+
+  // Idle prefetch de pestañas secundarias tras montar TodayPage para conservar transiciones de 0 ms
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const prefetchSecondaryTabs = () => {
+      void loadMomentsPage()
+      void loadUsPage()
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(prefetchSecondaryTabs, { timeout: 2500 })
+      return () => {
+        if (typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleId)
+        }
+      }
+    }
+    const timerId = window.setTimeout(prefetchSecondaryTabs, 1200)
+    return () => window.clearTimeout(timerId)
+  }, [])
 
   useEffect(() => {
     if (!tapIntent) return
@@ -381,12 +437,16 @@ function PairedAppShellContent({
           </div>
           {showMoments && (
             <div className={activeTab === 'moments' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
-              <MomentsPage />
+              <Suspense fallback={null}>
+                <LazyMomentsPage />
+              </Suspense>
             </div>
           )}
           {showUs && (
             <div className={activeTab === 'us' ? 'w-full flex-1 flex flex-col' : 'hidden'}>
-              <UsPage />
+              <Suspense fallback={null}>
+                <LazyUsPage />
+              </Suspense>
             </div>
           )}
           <Outlet />
@@ -399,17 +459,25 @@ function PairedAppShellContent({
         />
 
         {/* Pairing Settings Modal (se cierra automáticamente al vincularse en tiempo real) */}
-        <PairingSettingsModal
-          isOpen={isPairingModalOpen && !partner}
-          onClose={() => setIsPairingModalOpen(false)}
-        />
+        {hasOpenedPairingModal && (
+          <Suspense fallback={null}>
+            <LazyPairingSettingsModal
+              isOpen={isPairingModalOpen && !partner}
+              onClose={() => setIsPairingModalOpen(false)}
+            />
+          </Suspense>
+        )}
 
         {/* Push Notifications Settings Modal */}
-        <PushSettingsModal
-          isOpen={isPushModalOpen}
-          onClose={() => setIsPushModalOpen(false)}
-          partnerName={partnerFirstName}
-        />
+        {hasOpenedPushModal && (
+          <Suspense fallback={null}>
+            <LazyPushSettingsModal
+              isOpen={isPushModalOpen}
+              onClose={() => setIsPushModalOpen(false)}
+              partnerName={partnerFirstName}
+            />
+          </Suspense>
+        )}
       </div>
     </AppShellContext.Provider>
   )
