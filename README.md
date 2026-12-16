@@ -194,6 +194,22 @@ pnpm run lint      # Oxlint
 pnpm run build     # TypeScript estricto + bundle PWA de producción
 ```
 
+### Pruebas E2E (Playwright)
+
+Las pruebas end-to-end viven en `e2e/` y levantan la app real (`vite` + `@cloudflare/vite-plugin` con Durable Objects y R2 local) contra una base de datos aislada `lazus_e2e` (con un catálogo determinista `text_only` y truncado automático entre tests).
+
+```bash
+pnpm run test:e2e                                  # Corre Chromium y WebKit (iPhone 14)
+pnpm exec playwright test --project=chromium       # Solo Chromium
+pnpm run test:e2e:ui                               # Modo interactivo con Inspector/Timeline
+pnpm exec playwright show-trace test-results/<caso>/trace.zip  # Inspeccionar trace tras un fallo
+```
+
+En GitHub Actions ([.github/workflows/e2e.yml](.github/workflows/e2e.yml)):
+- **PRs hacia `main`:** corre únicamente `chromium` como check requerido, en paralelo con `build-and-test`.
+- **`push` a `main` (post-merge):** corre `webkit-iphone` para detectar diferencias de motor (IndexedDB, Safari/iOS). **Política ante fallos:** un fallo de WebKit en `main` se trata como bug; se abre un fix inmediato o se revierte el PR causante (no se ignora).
+- **Pre-release (`workflow_dispatch`):** ejecuta manualmente ambos proyectos (`chromium` + `webkit-iphone`) desde la pestaña *Actions → E2E → Run workflow*.
+
 **Cobertura organizada por capas en `tests/`:**
 - `tests/unit/` — Criptografía (PBKDF2, PKCE, VAPID/RFC 8291), esquemas Zod, tiendas Dexie offline, motor de dibujo, cadencia de fotos, presupuesto de recortes y tematización.
 - `tests/middleware/` — `authMiddleware`, sliding expiration y control de sesiones.

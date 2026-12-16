@@ -131,6 +131,9 @@ export function useTodayActivity() {
   }, [isAuthenticated, hasActiveCouple, queryClient])
 
   const submitMutation = useMutation({
+    // Offline-first: ejecutar siempre la mutación local (Dexie + Outbox) incluso sin red;
+    // el valor por defecto 'online' de TanStack Query pausaría mutationFn antes de encolar.
+    networkMode: 'always',
     mutationFn: async (params: {
       activityId: string
       content?: string

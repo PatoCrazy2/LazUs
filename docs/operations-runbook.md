@@ -322,3 +322,20 @@ Recomendada cuando el daño afecta de forma generalizada al esquema o a múltipl
 
 - **Cloudflare Workers (`wrangler deployments list` — solo lectura):** Validado el `2026-12-15` sobre el Worker `lazus` con Wrangler `4.173.1`. Historial accesible con 10 versiones registradas (última versión activa `5d9d62db-12b8-42d0-8355-858e3237f810`, versión previa `a6ec0484-08e5-4ac9-a116-45c6d69a5cae`). No se ejecutó `wrangler rollback` sobre producción.
 - **Neon Console PITR (rama temporal de prueba):** Validado el `2026-12-15` en Neon Console mediante la creación de la rama `drill-pitr-test` (desde `production` a un punto en el tiempo pasado, `2026-12-15 19:45 GMT-06:00`) y su borrado inmediato para mantener el consumo de almacenamiento de Neon Free en `0` bytes adicionales.
+
+---
+
+## 6. Depuración de Traces E2E Fallidos en CI (Playwright)
+
+El workflow [.github/workflows/e2e.yml](../.github/workflows/e2e.yml) sube `playwright-report/` y `test-results/` como artefacto (`playwright-e2e-artifacts-<evento>-<run_id>`, retención de 7 días) **únicamente cuando falla** una corrida.
+
+1. En el run fallido de GitHub Actions (*Actions → E2E*), descarga el artefacto `playwright-e2e-artifacts-*` y descomprímelo en local.
+2. Abre el `trace.zip` del caso fallido dentro de `test-results/<nombre-del-test>/trace.zip`:
+   ```powershell
+   pnpm exec playwright show-trace .\ruta\al\trace.zip
+   ```
+3. En el Trace Viewer revisa:
+   - **Timeline / Actions:** qué selector o `expect.poll` expiró y el snapshot del DOM antes/después.
+   - **Network:** respuestas HTTP hacia `/api/*` (códigos `401`/`403`/`500` y payloads JSON en Blind Reveal).
+   - **Console:** errores de runtime, IndexedDB/Dexie o cierre inesperado de WebSocket (`/api/realtime/ws`).
+4. Si el fallo ocurrió en **`webkit-iphone`** tras un merge a `main`, trátalo como bug prioritario: abre un fix inmediato o revierte el PR causante.
