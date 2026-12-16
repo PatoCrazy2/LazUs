@@ -218,6 +218,7 @@ export async function renderMonthlyCollageCanvas(
       getOrCreateSubjectCutout({
         mediaKey,
         loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey, knownSignedUrl),
+        priority: 'high',
       }))
   const loadImageFromBlob = options.deps?.loadImageFromBlob ?? defaultLoadImageFromBlob
   const createCanvas = options.deps?.createCanvas ?? createDefaultExportCanvas

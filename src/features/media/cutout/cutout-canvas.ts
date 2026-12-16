@@ -59,10 +59,20 @@ export interface DownscaleImageOptions {
   preferWebP?: boolean
 }
 
-interface DecodedImageResource {
+export interface DecodedImageResource {
   source: CanvasImageSource
   width: number
   height: number
+  release: () => void
+}
+
+export interface PreparedInferenceRgba {
+  rgbaBlob: Blob
+  data: Uint8ClampedArray
+  width: number
+  height: number
+  /** Recurso fuente decodificado (hasta 1080px) reutilizable sin segunda decodificación en composición HD */
+  highResResource: DecodedImageResource | null
   release: () => void
 }
 
@@ -100,6 +110,12 @@ function get2dContext(
 function releaseCanvas(canvas: Any2dCanvas): void {
   canvas.width = 0
   canvas.height = 0
+}
+
+function isBlobOfMimeType(blob: Blob | null | undefined, expectedMime: string): boolean {
+  if (!blob || blob.size <= 0) return false
+  const normalized = (blob.type || '').toLowerCase().split(';')[0]?.trim()
+  return normalized === expectedMime
 }
 
 function canvasToBlob(
@@ -171,6 +187,107 @@ async function decodeBlobToResource(blob: Blob): Promise<DecodedImageResource | 
 }
 
 /**
+ * Parsea dimensiones `{ width, height }` de un Blob crudo `image/x-rgba8;width=W;height=H`
+ * usado por `@imgly/background-removal` para evitar codificación/decodificación PNG/JPEG intermedia.
+ */
+export function parseRawRgbaMimeDimensions(
+  mimeType: string | undefined | null
+): { width: number; height: number } | null {
+  if (!mimeType) return null
+  const [base, ...params] = mimeType.toLowerCase().split(';')
+  if (base?.trim() !== 'image/x-rgba8') return null
+  let width = 0
+  let height = 0
+  for (const part of params) {
+    const [k, v] = part.split('=')
+    const key = k?.trim()
+    const num = Number.parseInt(v?.trim() ?? '', 10)
+    if (key === 'width' && Number.isFinite(num) && num > 0) width = num
+    if (key === 'height' && Number.isFinite(num) && num > 0) height = num
+  }
+  return width > 0 && height > 0 ? { width, height } : null
+}
+
+/**
+ * Empaqueta un buffer RGBA8 en un Blob `image/x-rgba8;width=W;height=H` sin compresión codec.
+ */
+export function createRawRgbaBlob(
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number
+): Blob {
+  const copy = new Uint8Array(data.byteLength)
+  copy.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+  return new Blob([copy], { type: `image/x-rgba8;width=${width};height=${height}` })
+}
+
+/**
+ * Decodifica una sola vez la imagen fuente en el Worker para producir:
+ * 1) El buffer crudo `image/x-rgba8` acotado a `maxDimension` (600px) sin JPEG intermedio.
+ * 2) El recurso HD decodificado (`highResResource`) reutilizable en la composición final 1080px.
+ */
+export async function prepareInferenceRgbaFromBlob(
+  blob: Blob,
+  maxDimension: number = MAX_CUTOUT_INFERENCE_DIM
+): Promise<PreparedInferenceRgba | null> {
+  if (!hasCanvasSupport()) return null
+
+  const decoded = await decodeBlobToResource(blob)
+  if (!decoded || decoded.width <= 0 || decoded.height <= 0) {
+    return null
+  }
+
+  const longestSide = Math.max(decoded.width, decoded.height)
+  const scale = longestSide > maxDimension ? maxDimension / longestSide : 1
+  const targetWidth = Math.max(1, Math.round(decoded.width * scale))
+  const targetHeight = Math.max(1, Math.round(decoded.height * scale))
+
+  const canvas = create2dCanvas(targetWidth, targetHeight)
+  const ctx = canvas ? get2dContext(canvas, { willReadFrequently: true }) : null
+  if (!canvas || !ctx) {
+    if (canvas) releaseCanvas(canvas)
+    decoded.release()
+    return null
+  }
+
+  let data: Uint8ClampedArray
+  try {
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(decoded.source, 0, 0, targetWidth, targetHeight)
+    const imageData = ctx.getImageData(0, 0, targetWidth, targetHeight)
+    data = imageData.data
+  } catch {
+    decoded.release()
+    return null
+  } finally {
+    releaseCanvas(canvas)
+  }
+
+  const rgbaBlob = createRawRgbaBlob(data, targetWidth, targetHeight)
+  const hasHigherRes = decoded.width > targetWidth || decoded.height > targetHeight
+  if (!hasHigherRes) {
+    decoded.release()
+  }
+
+  let released = false
+  return {
+    rgbaBlob,
+    data,
+    width: targetWidth,
+    height: targetHeight,
+    highResResource: hasHigherRes ? decoded : null,
+    release: () => {
+      if (released) return
+      released = true
+      if (hasHigherRes) {
+        decoded.release()
+      }
+    },
+  }
+}
+
+/**
  * Redimensiona una foto al lado máximo indicado (600px para inferencia ONNX o 1080px para render HD),
  * liberando los buffers inmediatamente.
  */
@@ -220,12 +337,16 @@ export async function downscaleImageBlob(
       let resized: Blob | null = null
       if (preferWebP) {
         const webp = await canvasToBlob(canvas, 'image/webp', quality)
-        if (webp && webp.type === 'image/webp') {
+        // iOS Safari devuelve `image/png` al pedir `image/webp`; validar MIME estricto y tamaño > 0
+        if (webp && isBlobOfMimeType(webp, 'image/webp')) {
           resized = webp
         }
       }
       if (!resized) {
-        resized = await canvasToBlob(canvas, 'image/jpeg', quality)
+        const jpeg = await canvasToBlob(canvas, 'image/jpeg', quality)
+        if (jpeg && jpeg.size > 0) {
+          resized = jpeg
+        }
       }
 
       return {
@@ -536,7 +657,22 @@ export function processCutoutMaskPixels(
   }
 
   // 4. Descontaminación de color en bordes semitransparentes y escritura de alfa depurado
-  decontaminateEdgePixels(data, width, height, erodedAlphaBuf, rawAlphaBuf)
+  if (options?.skipEdgeDecontamination) {
+    for (let i = 0; i < totalPixels; i++) {
+      const alpha = erodedAlphaBuf[i]!
+      const p = i * 4
+      if (alpha === 0) {
+        data[p] = 0
+        data[p + 1] = 0
+        data[p + 2] = 0
+        data[p + 3] = 0
+      } else {
+        data[p + 3] = alpha
+      }
+    }
+  } else {
+    decontaminateEdgePixels(data, width, height, erodedAlphaBuf, rawAlphaBuf)
+  }
 
   // 5. Recálculo de bounding box, cobertura, `touchesEdges`, esquinas y métricas geométricas de calidad
   let opaqueCount = 0
@@ -822,6 +958,9 @@ export async function validateAndTrimCutoutPng(
     const imageData = ctx.getImageData(0, 0, decoded.width, decoded.height)
     const { data, width, height } = imageData
 
+    const willAttemptHd = Boolean(
+      options?.highResSourceBlob && maxDimension > Math.max(width, height)
+    )
     const processed = processCutoutMaskPixels(data, width, height, {
       minCoverage,
       maxCoverage,
@@ -829,6 +968,7 @@ export async function validateAndTrimCutoutPng(
       edgeTouchRatio: options?.edgeTouchRatio,
       maxUncertainRatio: options?.maxUncertainRatio,
       maxPerimeterComplexity: options?.maxPerimeterComplexity,
+      skipEdgeDecontamination: willAttemptHd,
     })
 
     if (!processed.valid) {
@@ -849,10 +989,175 @@ export async function validateAndTrimCutoutPng(
       maxDimension,
       highResSourceBlob: options?.highResSourceBlob,
       fallbackBlob: pngBlob,
+      needsFallbackDecontamination: willAttemptHd,
     })
   } finally {
     decoded.release()
     releaseCanvas(canvas)
+  }
+}
+
+/**
+ * Fast-path Zero-PNG para el Worker dedicado:
+ * Consume directamente el `Blob` crudo `image/x-rgba8` (ej. 1024×1024 con `rescale: false`),
+ * reescala el canal alfa en Canvas nativo (C++/GPU) a `targetWidth × targetHeight`,
+ * aplica las mismas reglas de `processCutoutMaskPixels` omitiendo la descontaminación RGB
+ * redundante en baja resolución y compone sobre `preDecodedHighRes` (0 re-decode de 1080px).
+ */
+export async function validateAndTrimCutoutRawRgba(
+  rawMaskBlob: Blob,
+  targetRgba: Uint8ClampedArray,
+  targetWidth: number,
+  targetHeight: number,
+  options?: {
+    minCoverage?: number
+    maxCoverage?: number
+    maxDimension?: number
+    highResSourceBlob?: Blob
+    preDecodedHighRes?: DecodedImageResource | null
+    minComponentAreaRatio?: number
+    edgeTouchRatio?: number
+    maxUncertainRatio?: number
+    maxPerimeterComplexity?: number
+  }
+): Promise<CutoutMaskEvaluation> {
+  const minCoverage = options?.minCoverage ?? MIN_MASK_COVERAGE
+  const maxCoverage = options?.maxCoverage ?? MAX_MASK_COVERAGE
+  const maxDimension = options?.maxDimension ?? MAX_RENDER_DIMENSION
+
+  const maskDims = parseRawRgbaMimeDimensions(rawMaskBlob.type)
+  const totalTargetPixels = targetWidth * targetHeight
+  if (
+    !maskDims ||
+    !hasCanvasSupport() ||
+    targetWidth <= 0 ||
+    targetHeight <= 0 ||
+    targetRgba.length < totalTargetPixels * 4
+  ) {
+    return {
+      valid: false,
+      coverage: 0,
+      qualityScore: 0,
+      blob: null,
+      width: 0,
+      height: 0,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+    }
+  }
+
+  const maskBytes = new Uint8ClampedArray(await rawMaskBlob.arrayBuffer())
+  if (maskBytes.length < maskDims.width * maskDims.height * 4) {
+    return {
+      valid: false,
+      coverage: 0,
+      qualityScore: 0,
+      blob: null,
+      width: 0,
+      height: 0,
+      touchesEdges: { ...EMPTY_EDGE_TOUCH },
+    }
+  }
+
+  // Trabajar sobre copia limpia para preservar `targetRgba` intacto si se requiere fallback posterior
+  const rgba = new Uint8ClampedArray(targetRgba.subarray(0, totalTargetPixels * 4))
+
+  if (maskDims.width === targetWidth && maskDims.height === targetHeight) {
+    for (let i = 0; i < totalTargetPixels; i++) {
+      rgba[i * 4 + 3] = maskBytes[i * 4 + 3]!
+    }
+  } else {
+    const srcCanvas = create2dCanvas(maskDims.width, maskDims.height)
+    const dstCanvas = create2dCanvas(targetWidth, targetHeight)
+    const srcCtx = srcCanvas ? get2dContext(srcCanvas) : null
+    const dstCtx = dstCanvas ? get2dContext(dstCanvas, { willReadFrequently: true }) : null
+
+    if (!srcCanvas || !dstCanvas || !srcCtx || !dstCtx) {
+      if (srcCanvas) releaseCanvas(srcCanvas)
+      if (dstCanvas) releaseCanvas(dstCanvas)
+      return {
+        valid: false,
+        coverage: 0,
+        qualityScore: 0,
+        blob: null,
+        width: 0,
+        height: 0,
+        touchesEdges: { ...EMPTY_EDGE_TOUCH },
+      }
+    }
+
+    try {
+      const srcImgData = srcCtx.createImageData(maskDims.width, maskDims.height)
+      srcImgData.data.set(maskBytes.subarray(0, maskDims.width * maskDims.height * 4))
+      srcCtx.putImageData(srcImgData, 0, 0)
+
+      dstCtx.imageSmoothingEnabled = true
+      dstCtx.imageSmoothingQuality = 'high'
+      dstCtx.drawImage(srcCanvas, 0, 0, maskDims.width, maskDims.height, 0, 0, targetWidth, targetHeight)
+      const scaledAlphaData = dstCtx.getImageData(0, 0, targetWidth, targetHeight).data
+
+      for (let i = 0; i < totalTargetPixels; i++) {
+        rgba[i * 4 + 3] = scaledAlphaData[i * 4 + 3]!
+      }
+    } finally {
+      releaseCanvas(srcCanvas)
+      releaseCanvas(dstCanvas)
+    }
+  }
+
+  const willAttemptHd = Boolean(
+    (options?.preDecodedHighRes || options?.highResSourceBlob) &&
+      maxDimension > Math.max(targetWidth, targetHeight)
+  )
+  const processed = processCutoutMaskPixels(rgba, targetWidth, targetHeight, {
+    minCoverage,
+    maxCoverage,
+    minComponentAreaRatio: options?.minComponentAreaRatio,
+    edgeTouchRatio: options?.edgeTouchRatio,
+    maxUncertainRatio: options?.maxUncertainRatio,
+    maxPerimeterComplexity: options?.maxPerimeterComplexity,
+    skipEdgeDecontamination: willAttemptHd,
+  })
+
+  if (!processed.valid) {
+    return {
+      valid: false,
+      coverage: processed.coverage,
+      qualityScore: 0,
+      blob: null,
+      width: 0,
+      height: 0,
+      touchesEdges: processed.touchesEdges,
+    }
+  }
+
+  const workCanvas = create2dCanvas(targetWidth, targetHeight)
+  const workCtx = workCanvas ? get2dContext(workCanvas) : null
+  if (!workCanvas || !workCtx) {
+    if (workCanvas) releaseCanvas(workCanvas)
+    return {
+      valid: false,
+      coverage: processed.coverage,
+      qualityScore: 0,
+      blob: null,
+      width: 0,
+      height: 0,
+      touchesEdges: processed.touchesEdges,
+    }
+  }
+
+  try {
+    const workImgData = workCtx.createImageData(targetWidth, targetHeight)
+    workImgData.data.set(rgba)
+    workCtx.putImageData(workImgData, 0, 0)
+
+    return await trimAndComposeCutoutCanvas(workCanvas, targetWidth, targetHeight, processed, {
+      maxDimension,
+      highResSourceBlob: options?.highResSourceBlob,
+      preDecodedHighRes: options?.preDecodedHighRes,
+      needsFallbackDecontamination: willAttemptHd,
+    })
+  } finally {
+    releaseCanvas(workCanvas)
   }
 }
 
@@ -864,10 +1169,18 @@ async function trimAndComposeCutoutCanvas(
   options: {
     maxDimension: number
     highResSourceBlob?: Blob
+    preDecodedHighRes?: DecodedImageResource | null
     fallbackBlob?: Blob
+    needsFallbackDecontamination?: boolean
   }
 ): Promise<CutoutMaskEvaluation> {
-  const { maxDimension, highResSourceBlob, fallbackBlob } = options
+  const {
+    maxDimension,
+    highResSourceBlob,
+    preDecodedHighRes,
+    fallbackBlob,
+    needsFallbackDecontamination = false,
+  } = options
   const { touchesEdges, coverage, qualityScore } = processed
   const cropMinX = processed.cropMinX <= processed.cropMaxX ? processed.cropMinX : processed.minX
   const cropMinY = processed.cropMinY <= processed.cropMaxY ? processed.cropMinY : processed.minY
@@ -887,16 +1200,28 @@ async function trimAndComposeCutoutCanvas(
 
   // Intentar composición HD cuando existe una imagen fuente de mayor resolución que la máscara (hasta 1080px)
   let hdDecoded: DecodedImageResource | null = null
-  if (highResSourceBlob && maxDimension > Math.max(width, height)) {
-    const candidate = await decodeBlobToResource(highResSourceBlob)
-    if (candidate && candidate.width > 0 && candidate.height > 0) {
-      const maskAspect = width / height
-      const hdAspect = candidate.width / candidate.height
-      const hasHigherResolution = candidate.width > width || candidate.height > height
+  let ownsHdDecoded = false
+  if (maxDimension > Math.max(width, height)) {
+    const maskAspect = width / height
+    if (preDecodedHighRes && preDecodedHighRes.width > 0 && preDecodedHighRes.height > 0) {
+      const hdAspect = preDecodedHighRes.width / preDecodedHighRes.height
+      const hasHigherResolution =
+        preDecodedHighRes.width > width || preDecodedHighRes.height > height
       if (hasHigherResolution && Math.abs(hdAspect - maskAspect) <= MAX_HD_ASPECT_DIFF) {
-        hdDecoded = candidate
-      } else {
-        candidate.release()
+        hdDecoded = preDecodedHighRes
+      }
+    }
+    if (!hdDecoded && highResSourceBlob) {
+      const candidate = await decodeBlobToResource(highResSourceBlob)
+      if (candidate && candidate.width > 0 && candidate.height > 0) {
+        const hdAspect = candidate.width / candidate.height
+        const hasHigherResolution = candidate.width > width || candidate.height > height
+        if (hasHigherResolution && Math.abs(hdAspect - maskAspect) <= MAX_HD_ASPECT_DIFF) {
+          hdDecoded = candidate
+          ownsHdDecoded = true
+        } else {
+          candidate.release()
+        }
       }
     }
   }
@@ -975,7 +1300,9 @@ async function trimAndComposeCutoutCanvas(
         releaseCanvas(outCanvas)
       }
     } finally {
-      hdDecoded.release()
+      if (ownsHdDecoded) {
+        hdDecoded.release()
+      }
     }
   }
 
@@ -992,7 +1319,12 @@ async function trimAndComposeCutoutCanvas(
   const scaledBoxH = Math.max(1, Math.round(boxH * scale))
 
   const outCanvas = create2dCanvas(outW, outH)
-  const outCtx = outCanvas ? get2dContext(outCanvas) : null
+  const outCtx = outCanvas
+    ? get2dContext(
+        outCanvas,
+        needsFallbackDecontamination ? { willReadFrequently: true } : undefined
+      )
+    : null
   if (!outCanvas || !outCtx) {
     if (outCanvas) releaseCanvas(outCanvas)
     if (!fallbackBlob) {
@@ -1023,6 +1355,15 @@ async function trimAndComposeCutoutCanvas(
       scaledBoxW,
       scaledBoxH
     )
+    if (needsFallbackDecontamination) {
+      try {
+        const outImg = outCtx.getImageData(0, 0, outW, outH)
+        decontaminateEdgePixels(outImg.data, outW, outH)
+        outCtx.putImageData(outImg, 0, 0)
+      } catch {
+        // Ignorar si el entorno restringe lectura de ImageData
+      }
+    }
     const trimmed = await canvasToBlob(outCanvas, 'image/png')
     if (!trimmed) {
       if (!fallbackBlob) {

@@ -3,7 +3,11 @@ import {
   downscaleImageBlob,
   extractUniformBackgroundCutout,
   MAX_RENDER_DIMENSION,
+  parseRawRgbaMimeDimensions,
+  prepareInferenceRgbaFromBlob,
   validateAndTrimCutoutPng,
+  validateAndTrimCutoutRawRgba,
+  type PreparedInferenceRgba,
 } from './cutout-canvas'
 import type { CutoutWorkerRequest, CutoutWorkerResponse } from './cutout.worker.protocol'
 
@@ -42,8 +46,9 @@ function resolveWorkerPublicPath(overridePath?: string): string | undefined {
 
 /**
  * Web Worker dedicado para el pipeline completo de recorte de silueta:
- * downscale (OffscreenCanvas) -> ONNX/WASM (@imgly isnet_quint8) -> limpieza alfa y recorte.
- * Evita por completo bloquear el hilo principal de la UI (60/120 fps en móvil).
+ * decode único -> tensor crudo `image/x-rgba8` (0 JPEG/PNG intermedio) -> ONNX/WASM
+ * (`@imgly isnet_quint8`, `rescale: false`) -> limpieza alfa + composición HD 1080px.
+ * Evita bloquear el hilo principal de la UI (60/120 fps en móvil).
  */
 workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
   const req = event.data
@@ -59,15 +64,24 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
         Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
       )
 
-    let inferenceBlob: Blob | null = null
+    let fallbackInferenceBlob: Blob | null = null
+    let preparedRgba: PreparedInferenceRgba | null = null
     const renderMaxDimension = req.renderMaxDimension ?? MAX_RENDER_DIMENSION
     const highResSourceBlob =
       req.highResSourceBlob ?? (req.alreadyDownscaled ? undefined : req.blob)
 
+    const resolveFallbackBlob = async (): Promise<Blob> => {
+      if (fallbackInferenceBlob) return fallbackInferenceBlob
+      fallbackInferenceBlob = req.alreadyDownscaled
+        ? req.blob
+        : (await downscaleImageBlob(req.blob, req.maxDimension)).blob
+      return fallbackInferenceBlob
+    }
+
     const tryUniformBackgroundFallback = async () => {
-      if (!inferenceBlob) return null
       try {
-        const uniformEval = await extractUniformBackgroundCutout(inferenceBlob, {
+        const sourceForUniform = await resolveFallbackBlob()
+        const uniformEval = await extractUniformBackgroundCutout(sourceForUniform, {
           maxDimension: renderMaxDimension,
           ...(highResSourceBlob ? { highResSourceBlob } : {}),
         })
@@ -81,16 +95,18 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
     }
 
     try {
-      inferenceBlob = req.alreadyDownscaled
-        ? req.blob
-        : (await downscaleImageBlob(req.blob, req.maxDimension)).blob
+      preparedRgba = await prepareInferenceRgbaFromBlob(req.blob, req.maxDimension)
       const removeBg = await loadRemoveBackground()
       const resolvedPublicPath = resolveWorkerPublicPath(req.publicPath)
+
+      const useRawFastPath = Boolean(preparedRgba)
+      const inferenceInput = preparedRgba ? preparedRgba.rgbaBlob : await resolveFallbackBlob()
 
       const config: Config = {
         model: 'isnet_quint8',
         device: 'cpu',
-        rescale: true,
+        // Con fast-path crudo omitimos el segundo tensorResizeBilinear JS de @imgly y el encode/decode PNG
+        rescale: !useRawFastPath,
         // Ya corremos dentro de nuestro propio Web Worker dedicado
         proxyToWorker: false,
         debug: false,
@@ -101,19 +117,36 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
             }
           : {}),
         output: {
-          format: 'image/png',
-          quality: 0.9,
+          format: useRawFastPath ? 'image/x-rgba8' : 'image/png',
+          quality: useRawFastPath ? 1 : 0.9,
         },
       }
 
-      const rawCutout = await removeBg(inferenceBlob, config)
-      let evaluated =
-        rawCutout && rawCutout.size > 0
-          ? await validateAndTrimCutoutPng(rawCutout, {
+      const rawCutout = await removeBg(inferenceInput, config)
+      let evaluated = null
+
+      if (rawCutout && rawCutout.size > 0) {
+        if (preparedRgba && parseRawRgbaMimeDimensions(rawCutout.type)) {
+          evaluated = await validateAndTrimCutoutRawRgba(
+            rawCutout,
+            preparedRgba.data,
+            preparedRgba.width,
+            preparedRgba.height,
+            {
               maxDimension: renderMaxDimension,
               ...(highResSourceBlob ? { highResSourceBlob } : {}),
-            })
-          : null
+              ...(!req.highResSourceBlob && preparedRgba.highResResource
+                ? { preDecodedHighRes: preparedRgba.highResResource }
+                : {}),
+            }
+          )
+        } else {
+          evaluated = await validateAndTrimCutoutPng(rawCutout, {
+            maxDimension: renderMaxDimension,
+            ...(highResSourceBlob ? { highResSourceBlob } : {}),
+          })
+        }
+      }
 
       if (!evaluated || !evaluated.valid || !evaluated.blob) {
         evaluated = await tryUniformBackgroundFallback()
@@ -180,6 +213,8 @@ workerSelf.onmessage = (event: MessageEvent<CutoutWorkerRequest>) => {
         error: sanitizedError,
         durationMs,
       })
+    } finally {
+      preparedRgba?.release()
     }
   })()
 }

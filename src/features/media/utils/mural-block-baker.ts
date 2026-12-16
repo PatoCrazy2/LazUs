@@ -3,11 +3,17 @@ import { recordBakeMetric } from '../../../lib/perfDiagnostics'
 import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
 import { mediaApi } from '../api/media.api'
 import {
+  createCutoutSessionBudget,
+  downscaleImageBlob,
   fetchPrivatePhotoBlob,
   getCachedSubjectCutout,
   getOrCreateSubjectCutout,
+  MAX_RENDER_DIMENSION,
+  prioritizeMuralCutoutKeys,
   runWithBoundedConcurrency,
+  SLOW_DEVICE_MAX_AUTO_SILHOUETTES,
   type CutoutEdgeTouch,
+  type CutoutQueuePriority,
   type SubjectCutoutResult,
 } from '../cutout'
 import {
@@ -25,6 +31,7 @@ import {
   type MuralBlockSurface,
 } from './mural-blocks'
 import {
+  getTargetBackdropCount,
   MURAL_CANVAS_ASPECT_RATIO,
   planMonthlyYopeComposition,
   type MonthlyWallLayoutPrefs,
@@ -36,6 +43,8 @@ export const BAKED_BLOCK_WIDTH = 780
 export const BAKED_BLOCK_HEIGHT = Math.round(BAKED_BLOCK_WIDTH / MURAL_CANVAS_ASPECT_RATIO)
 /** Calidad WebP equilibrada para bloques cerrados del mural */
 export const BAKED_BLOCK_WEBP_QUALITY = 0.82
+/** Calidad JPEG para navegadores sin encoder WebP en Canvas (ej. iOS Safari) */
+export const BAKED_BLOCK_JPEG_QUALITY = 0.82
 /** Límite máximo de bloques WebP retenidos en Dexie con política LRU */
 export const MAX_BAKED_BLOCKS = 24
 
@@ -65,9 +74,26 @@ export interface BakeMuralBlockParams {
   height?: number
   quality?: number
   signal?: AbortSignal
+  /**
+   * Callback progresivo opcional (ej. `MuralBlockBakedView`): cuando faltan recortes en Dexie,
+   * emite primero una vista estática rápida (~1–2 s) usando los recortes cacheados + fotos
+   * completas descargadas en paralelo, sin bloquear la UI en "Preparando..." mientras ONNX
+   * termina en segundo plano. No se persiste en `db.mural_baked_blocks`.
+   */
+  onPreviewReady?: (preview: { blob: Blob; width: number; height: number }) => void
+  /** Prioridad en la cola secuencial ONNX para fotos sin recorte en caché (default `'low'`). */
+  cutoutPriority?: CutoutQueuePriority
+  /** Activa presupuesto adaptativo compartido para diferir fotos de tapiz en dispositivos lentos. */
+  useAdaptiveBudget?: boolean
   /** Inyección opcional para tests unitarios sin DOM/red */
   deps?: {
-    resolveCutout?: (mediaKey: string, knownSignedUrl?: string | null) => Promise<SubjectCutoutResult>
+    getCachedCutout?: (mediaKey: string) => Promise<SubjectCutoutResult | null>
+    fetchSourceBlob?: (mediaKey: string, knownSignedUrl?: string | null) => Promise<Blob>
+    resolveCutout?: (
+      mediaKey: string,
+      knownSignedUrl?: string | null,
+      preloadedSourceBlob?: Blob
+    ) => Promise<SubjectCutoutResult>
     loadImageFromBlob?: (blob: Blob) => Promise<HTMLImageElement | null>
     createCanvas?: (width: number, height: number) => BakeCanvasTarget
     now?: () => number
@@ -76,6 +102,36 @@ export interface BakeMuralBlockParams {
 
 function hasIndexedDbSupport(): boolean {
   return typeof indexedDB !== 'undefined'
+}
+
+function isBlobOfMimeType(blob: Blob | null | undefined, expectedMime: string): boolean {
+  if (!blob || blob.size <= 0) return false
+  const normalized = (blob.type || '').toLowerCase().split(';')[0]?.trim()
+  return normalized === expectedMime
+}
+
+/**
+ * Codifica un Canvas a `image/webp` verificando estrictamente `blob.type === 'image/webp'`.
+ * En iOS Safari / WebKit, `canvas.toBlob('image/webp')` y `convertToBlob({ type: 'image/webp' })`
+ * degradan silenciosamente a `image/png` (~2 MB) en lugar de devolver `null`; en ese caso cae
+ * al encoder `image/jpeg` acelerado por hardware (~150–260 KB).
+ */
+export async function encodeCanvasWithWebPFallback(
+  encode: (mimeType: 'image/webp' | 'image/jpeg', quality: number) => Promise<Blob | null>,
+  quality: number
+): Promise<Blob | null> {
+  const webp = await encode('image/webp', quality).catch(() => null)
+  if (webp && isBlobOfMimeType(webp, 'image/webp')) {
+    return webp
+  }
+
+  const jpegQuality = Math.min(BAKED_BLOCK_JPEG_QUALITY, Math.max(0.5, quality))
+  const jpeg = await encode('image/jpeg', jpegQuality).catch(() => null)
+  if (jpeg && jpeg.size > 0) {
+    return jpeg
+  }
+
+  return webp && webp.size > 0 ? webp : null
 }
 
 export function buildBakedBlockKey(monthKey: string, blockId: string): string {
@@ -100,6 +156,10 @@ export async function getBakedMuralBlock(
     const existing = await db.mural_baked_blocks.get(key)
     if (!existing) return null
     if (existing.signatureHash !== expectedSignatureHash) {
+      return null
+    }
+    // Auto-sanar bloques PNG (~2 MB) cacheados previamente en iOS Safari por fallback silencioso de WebKit
+    if (!existing.blob || existing.blob.size === 0 || isBlobOfMimeType(existing.blob, 'image/png')) {
       return null
     }
     const touchedAt = now()
@@ -180,7 +240,7 @@ export async function invalidateBakedMuralBlock(
   }
 }
 
-function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarget {
+export function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarget {
   if (typeof document !== 'undefined') {
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -202,13 +262,16 @@ function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarge
         return canvas.getContext(contextId)
       },
       async encodeWebP(quality: number) {
-        const webp = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((out) => resolve(out), 'image/webp', quality)
-        )
-        if (webp && webp.size > 0) return webp
-        // Fallback seguro si algún navegador legado no soporta codificación WebP en Canvas
-        return await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((out) => resolve(out), 'image/jpeg', Math.min(0.88, quality + 0.04))
+        return await encodeCanvasWithWebPFallback(
+          (mimeType, q) =>
+            new Promise<Blob | null>((resolve) => {
+              try {
+                canvas.toBlob((out) => resolve(out), mimeType, q)
+              } catch {
+                resolve(null)
+              }
+            }),
+          quality
         )
       },
       release() {
@@ -237,14 +300,10 @@ function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarge
         return canvas.getContext(contextId)
       },
       async encodeWebP(quality: number) {
-        try {
-          return await canvas.convertToBlob({ type: 'image/webp', quality })
-        } catch {
-          return await canvas.convertToBlob({
-            type: 'image/jpeg',
-            quality: Math.min(0.88, quality + 0.04),
-          })
-        }
+        return await encodeCanvasWithWebPFallback(
+          (mimeType, q) => canvas.convertToBlob({ type: mimeType, quality: q }),
+          quality
+        )
       },
       release() {
         canvas.width = 0
@@ -277,13 +336,231 @@ async function defaultLoadImageFromBlob(blob: Blob): Promise<HTMLImageElement | 
 
 const inFlightBakes = new Map<string, Promise<BakedBlockLoadResult>>()
 
+const EMPTY_BAKE_EDGE_TOUCH: CutoutEdgeTouch = {
+  top: false,
+  right: false,
+  bottom: false,
+  left: false,
+}
+
+interface LoadedBakeEntry {
+  id: string
+  mediaKey: string
+  cutoutImage: HTMLImageElement
+  fullImage: HTMLImageElement
+  hasSilhouette: boolean
+  coverage?: number
+  qualityScore?: number
+  aspectRatio: number | null
+  touchesEdges: CutoutEdgeTouch
+}
+
+async function rasterizeMuralBlockToBlob(params: {
+  photos: readonly MonthlyYopePhotoItem[]
+  cutoutsByKey: ReadonlyMap<string, SubjectCutoutResult>
+  layoutPrefs?: MonthlyWallLayoutPrefs | null
+  surface: MuralBlockSurface
+  silkPalette: SilkThemePalette
+  width: number
+  height: number
+  quality: number
+  loadImageFromBlob: (blob: Blob) => Promise<HTMLImageElement | null>
+  createCanvas: (width: number, height: number) => BakeCanvasTarget
+  throwIfAborted: () => void
+}): Promise<Blob> {
+  const {
+    photos,
+    cutoutsByKey,
+    layoutPrefs,
+    surface,
+    silkPalette,
+    width,
+    height,
+    quality,
+    loadImageFromBlob,
+    createCanvas,
+    throwIfAborted,
+  } = params
+
+  const loadedEntries: LoadedBakeEntry[] = []
+  for (const photo of photos) {
+    throwIfAborted()
+    const cutout = cutoutsByKey.get(photo.mediaKey)
+    if (!cutout) continue
+
+    const cutoutImage = await loadImageFromBlob(cutout.blob)
+    if (!cutoutImage) continue
+
+    const fullImage =
+      cutout.fullBlob && cutout.fullBlob !== cutout.blob
+        ? (await loadImageFromBlob(cutout.fullBlob)) ?? cutoutImage
+        : cutoutImage
+
+    const natW = cutout.width || cutoutImage.naturalWidth || cutoutImage.width
+    const natH = cutout.height || cutoutImage.naturalHeight || cutoutImage.height
+
+    loadedEntries.push({
+      id: photo.id,
+      mediaKey: photo.mediaKey,
+      cutoutImage,
+      fullImage,
+      hasSilhouette: cutout.mode === 'silhouette',
+      coverage: cutout.coverage,
+      qualityScore: cutout.qualityScore,
+      aspectRatio: natW > 0 && natH > 0 ? natW / natH : null,
+      touchesEdges: cutout.touchesEdges,
+    })
+  }
+
+  if (loadedEntries.length === 0 && photos.length > 0) {
+    throw new Error('No se pudieron cargar imágenes para hornear el bloque del mural')
+  }
+
+  throwIfAborted()
+
+  const canvas = createCanvas(width, height)
+  let blob: Blob | null = null
+  try {
+    const rawCtx = canvas.getContext('2d')
+    if (!rawCtx) {
+      throw new Error('No se pudo inicializar Canvas 2D para hornear el bloque del mural')
+    }
+    const ctx = rawCtx as CanvasRenderingContext2D
+    const palette = getCollagePalette(silkPalette)
+
+    if (surface === 'obsidian') {
+      drawObsidianSilkBackdrop(ctx, width, height, palette)
+    } else {
+      drawCollageBackdrop(ctx, width, height, palette)
+    }
+
+    if (loadedEntries.length > 0) {
+      const entryById = new Map(loadedEntries.map((entry) => [entry.id, entry]))
+      const placements = planMonthlyYopeComposition(
+        loadedEntries.map((entry) => ({
+          id: entry.id,
+          mediaKey: entry.mediaKey,
+          hasSilhouette: entry.hasSilhouette,
+          coverage: entry.coverage ?? null,
+          qualityScore: entry.qualityScore ?? null,
+          aspectRatio: entry.aspectRatio,
+          touchesEdges: entry.touchesEdges,
+        })),
+        layoutPrefs ?? { shuffleSeed: 0, modeOverrides: {} }
+      )
+
+      const ordered = [...placements].sort((a, b) => a.slot.zOrder - b.slot.zOrder)
+      const edgeBleedPx = Math.round(width * 0.008)
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(0, 0, width, height)
+      ctx.clip()
+
+      for (const placement of ordered) {
+        const entry = entryById.get(placement.id)
+        if (!entry) continue
+        const { slot } = placement
+
+        const boxW = Math.round((slot.widthPct / 100) * width)
+        const boxH = Math.round((slot.maxHeightPct / 100) * height)
+
+        if (placement.renderMode === 'full') {
+          const cx = Math.round((slot.cxPct / 100) * width)
+          const cy = Math.round((slot.cyPct / 100) * height)
+          const imgW = entry.fullImage.naturalWidth || entry.fullImage.width || 1
+          const imgH = entry.fullImage.naturalHeight || entry.fullImage.height || 1
+          const imgRatio = imgW / Math.max(1, imgH)
+          const boxRatio = boxW / Math.max(1, boxH)
+          const focalY = shouldUseUpperBackdropFocal(imgRatio, boxRatio)
+            ? PORTRAIT_BACKDROP_FOCAL_Y
+            : 0.5
+
+          ctx.save()
+          ctx.translate(cx, cy)
+          ctx.rotate((slot.angleDeg * Math.PI) / 180)
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.32)'
+          ctx.shadowBlur = 14
+          ctx.shadowOffsetX = 0
+          ctx.shadowOffsetY = 6
+          drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 4, focalY)
+          ctx.restore()
+        } else {
+          const img = entry.cutoutImage
+          const natW = Math.max(1, img.naturalWidth || img.width)
+          const natH = Math.max(1, img.naturalHeight || img.height)
+          const scale = Math.min(boxW / natW, boxH / natH)
+          const drawW = Math.round(natW * scale)
+          const drawH = Math.round(natH * scale)
+
+          let cx = Math.round((slot.cxPct / 100) * width)
+          let cy = Math.round((slot.cyPct / 100) * height)
+          const hasManualOffset = Boolean(layoutPrefs?.positionOffsets?.[entry.mediaKey])
+
+          if (!hasManualOffset) {
+            if (
+              slot.anchor === 'top-center' &&
+              entry.touchesEdges.top &&
+              !entry.touchesEdges.bottom
+            ) {
+              cy = Math.round(drawH / 2 - edgeBleedPx)
+            } else if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
+              cy = Math.round(height - drawH / 2 + edgeBleedPx)
+            } else if (
+              slot.anchor === 'right-edge' &&
+              entry.touchesEdges.right &&
+              !entry.touchesEdges.left
+            ) {
+              cx = Math.round(width - drawW / 2 + edgeBleedPx)
+            } else if (
+              slot.anchor === 'left-edge' &&
+              entry.touchesEdges.left &&
+              !entry.touchesEdges.right
+            ) {
+              cx = Math.round(drawW / 2 - edgeBleedPx)
+            }
+          }
+
+          drawDieCutSilhouette(ctx, {
+            cx,
+            cy,
+            maxWidth: boxW,
+            maxHeight: boxH,
+            angleDeg: slot.angleDeg,
+            image: img,
+            borderWidth: 0,
+            shadowColor: 'rgba(15, 23, 42, 0.30)',
+          })
+        }
+      }
+
+      ctx.restore()
+    }
+
+    blob = await canvas.encodeWebP(quality)
+  } finally {
+    // Liberar inmediatamente la memoria del backing store del canvas en iOS Safari (Jetsam)
+    canvas.release()
+  }
+
+  if (!blob) {
+    throw new Error('No se pudo codificar la imagen WebP del bloque horneado')
+  }
+
+  return blob
+}
+
 /**
  * Resuelve un bloque cerrado del mural:
  * 1. Busca primero en `db.mural_baked_blocks` por `monthKey:blockId` y `signatureHash` exacto
  *    (0 llamadas ONNX, 0 descargas de red, 0 Canvas si coincide).
- * 2. Si no existe o cambió `signatureHash`, resuelve los recortes bajo demanda (usando Dexie + lote
- *    de firmas R2), rasteriza a WebP ~780×1300 @ 0.82 liberando `canvas.width = 0; canvas.height = 0`
- *    en `finally`, y guarda con poda LRU (`MAX_BAKED_BLOCKS = 24`).
+ * 2. Si no existe o cambió `signatureHash`:
+ *    - Si se proporciona `onPreviewReady` y faltan recortes en Dexie, emite primero un bloque
+ *      estático rápido (~1–2 s) con los recortes cacheados + fotos descargadas en paralelo,
+ *      evitando bloquear la UI en "Preparando..." durante la cola ONNX.
+ *    - Resuelve los recortes faltantes priorizando slots `foreground` con baja prioridad (`low`)
+ *      y presupuesto adaptativo compartido, rasteriza a WebP/JPEG ~780×1300 liberando el Canvas
+ *      en `finally`, y guarda el resultado definitivo en `db.mural_baked_blocks` (LRU 24).
  */
 export async function bakeOrLoadMuralBlock(
   params: BakeMuralBlockParams
@@ -294,13 +571,15 @@ export async function bakeOrLoadMuralBlock(
   const height = params.height ?? BAKED_BLOCK_HEIGHT
   const quality = params.quality ?? BAKED_BLOCK_WEBP_QUALITY
   const now = params.deps?.now ?? Date.now
+  const cutoutPriority: CutoutQueuePriority = params.cutoutPriority ?? 'low'
+  const useAdaptiveBudget = params.useAdaptiveBudget ?? false
 
   const signatureHash = computeMuralBlockSignatureHash(params.photos, params.layoutPrefs, {
     surface,
     themeId: silkPalette.id,
   })
 
-  const bakeStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const cacheLookupStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
 
   // 1. Acierto de caché en Dexie -> 0 ONNX, 0 red, 0 Canvas
   const cached = await getBakedMuralBlock(params.monthKey, params.blockId, signatureHash, now)
@@ -308,7 +587,7 @@ export async function bakeOrLoadMuralBlock(
     recordBakeMetric({
       durationMs: Math.max(
         0,
-        (typeof performance !== 'undefined' ? performance.now() : Date.now()) - bakeStartedAt
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) - cacheLookupStartedAt
       ),
       fromCache: true,
       blobBytes: cached.blob.size,
@@ -333,31 +612,72 @@ export async function bakeOrLoadMuralBlock(
 
     throwIfAborted()
 
-    const resolveCutout =
-      params.deps?.resolveCutout ??
-      ((mediaKey: string, knownSignedUrl?: string | null) =>
-        getOrCreateSubjectCutout({
-          mediaKey,
-          loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey, knownSignedUrl),
-        }))
-
+    const getCachedCutout = params.deps?.getCachedCutout ?? getCachedSubjectCutout
+    const fetchSourceBlob = params.deps?.fetchSourceBlob ?? fetchPrivatePhotoBlob
     const loadImageFromBlob = params.deps?.loadImageFromBlob ?? defaultLoadImageFromBlob
     const createCanvas = params.deps?.createCanvas ?? createDefaultBakeCanvas
 
-    // 2. Pre-firmar en un solo lote las claves no presentes en Dexie cuando se usa el proveedor por defecto
+    const targetBackdrop = getTargetBackdropCount(params.photos.length)
+    const foregroundTarget = Math.max(1, params.photos.length - targetBackdrop)
+    const maxSlowSilhouettes = Math.min(SLOW_DEVICE_MAX_AUTO_SILHOUETTES, foregroundTarget)
+    const blockBudget = useAdaptiveBudget
+      ? createCutoutSessionBudget({ maxAutoSilhouettes: maxSlowSilhouettes })
+      : null
+
+    let cachedSilhouettesCount = 0
+    const shouldDeferPhoto = (mediaKey: string): boolean => {
+      if (params.layoutPrefs?.modeOverrides?.[mediaKey] === 'full') {
+        return true
+      }
+      if (!blockBudget) return false
+      if (!blockBudget.isSlowDevice()) return false
+      return cachedSilhouettesCount + blockBudget.getAutoComputedCount() >= maxSlowSilhouettes
+    }
+
+    const resolveCutout =
+      params.deps?.resolveCutout ??
+      ((mediaKey: string, knownSignedUrl?: string | null, preloadedSourceBlob?: Blob) =>
+        getOrCreateSubjectCutout({
+          mediaKey,
+          loadSourceBlob: () =>
+            preloadedSourceBlob
+              ? Promise.resolve(preloadedSourceBlob)
+              : fetchSourceBlob(mediaKey, knownSignedUrl),
+          priority: cutoutPriority,
+          ...(blockBudget || params.layoutPrefs?.modeOverrides?.[mediaKey] === 'full'
+            ? {
+                shouldDeferInference: () => shouldDeferPhoto(mediaKey),
+                onInferenceCompleted: (durationMs) => {
+                  blockBudget?.recordInference(durationMs)
+                },
+              }
+            : {}),
+        }))
+
+    const cutoutsByKey = new Map<string, SubjectCutoutResult>()
+    const downloadedSourcesByKey = new Map<string, Blob>()
     const batchSignedUrls = new Map<string, string>()
-    if (!params.deps?.resolveCutout && params.photos.length > 1) {
-      const uncachedKeys: string[] = []
+
+    const canInspectCache = !params.deps?.resolveCutout || Boolean(params.deps?.getCachedCutout)
+    const uncachedPhotos: MonthlyYopePhotoItem[] = []
+
+    if (canInspectCache && params.photos.length > 0) {
       for (const photo of params.photos) {
         throwIfAborted()
-        const cachedCutout = await getCachedSubjectCutout(photo.mediaKey)
-        if (!cachedCutout) {
-          uncachedKeys.push(photo.mediaKey)
+        const cachedCutout = await getCachedCutout(photo.mediaKey)
+        if (cachedCutout) {
+          cutoutsByKey.set(photo.mediaKey, cachedCutout)
+          if (cachedCutout.mode === 'silhouette') {
+            cachedSilhouettesCount += 1
+          }
+        } else {
+          uncachedPhotos.push(photo)
         }
       }
-      if (uncachedKeys.length > 1) {
+
+      if (!params.deps?.fetchSourceBlob && !params.deps?.resolveCutout && uncachedPhotos.length > 1) {
         try {
-          const batch = await mediaApi.requestViewUrls(uncachedKeys)
+          const batch = await mediaApi.requestViewUrls(uncachedPhotos.map((p) => p.mediaKey))
           for (const item of batch.items) {
             batchSignedUrls.set(item.media_key, item.view_url)
           }
@@ -369,200 +689,145 @@ export async function bakeOrLoadMuralBlock(
 
     throwIfAborted()
 
-    // 3. Resolver recortes del bloque con concurrencia de descarga acotada (= 3); ONNX sigue secuencial (= 1)
-    const cutoutsByKey = new Map<string, SubjectCutoutResult>()
-    await runWithBoundedConcurrency(
-      [...params.photos],
-      MAX_PARALLEL_BAKE_DOWNLOADS,
-      async (photo) => {
-        if (params.signal?.aborted) return
+    // 2. Fase rápida opcional: si faltan recortes y el caller acepta preview progresivo,
+    //    descargar las fotos faltantes en paralelo (=3) y emitir un bloque estático inmediato (~1–2 s)
+    if (params.onPreviewReady && uncachedPhotos.length > 0) {
+      const previewCutoutsByKey = new Map<string, SubjectCutoutResult>(cutoutsByKey)
+
+      await runWithBoundedConcurrency(
+        uncachedPhotos,
+        MAX_PARALLEL_BAKE_DOWNLOADS,
+        async (photo) => {
+          if (params.signal?.aborted) return
+          try {
+            const rawBlob = await fetchSourceBlob(
+              photo.mediaKey,
+              batchSignedUrls.get(photo.mediaKey)
+            )
+            const compact = await downscaleImageBlob(rawBlob, MAX_RENDER_DIMENSION, {
+              quality: 0.86,
+              preferWebP: true,
+            })
+            downloadedSourcesByKey.set(photo.mediaKey, compact.blob)
+            previewCutoutsByKey.set(photo.mediaKey, {
+              mediaKey: photo.mediaKey,
+              blob: compact.blob,
+              fullBlob: compact.blob,
+              mode: 'organic_fallback',
+              width: compact.width,
+              height: compact.height,
+              coverage: 1,
+              touchesEdges: { ...EMPTY_BAKE_EDGE_TOUCH },
+              fromCache: false,
+              deferred: true,
+            })
+          } catch {
+            // Si falla una descarga puntual, continuar con el resto del preview
+          }
+        }
+      )
+
+      throwIfAborted()
+
+      if (previewCutoutsByKey.size > 0) {
         try {
-          const cutout = await resolveCutout(photo.mediaKey, batchSignedUrls.get(photo.mediaKey))
-          cutoutsByKey.set(photo.mediaKey, cutout)
-        } catch {
-          // Si falla una foto puntual, continuar horneando el resto del bloque sin romper el mural
+          const previewBlob = await rasterizeMuralBlockToBlob({
+            photos: params.photos,
+            cutoutsByKey: previewCutoutsByKey,
+            layoutPrefs: params.layoutPrefs,
+            surface,
+            silkPalette,
+            width,
+            height,
+            quality,
+            loadImageFromBlob,
+            createCanvas,
+            throwIfAborted,
+          })
+          params.onPreviewReady({ blob: previewBlob, width, height })
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            throw err
+          }
+          // Nunca abortar el horneado definitivo si falla el preview provisional
         }
       }
-    )
-
-    throwIfAborted()
-
-    interface LoadedBakeEntry {
-      id: string
-      mediaKey: string
-      cutoutImage: HTMLImageElement
-      fullImage: HTMLImageElement
-      hasSilhouette: boolean
-      coverage?: number
-      qualityScore?: number
-      aspectRatio: number | null
-      touchesEdges: CutoutEdgeTouch
-    }
-
-    const loadedEntries: LoadedBakeEntry[] = []
-    for (const photo of params.photos) {
-      const cutout = cutoutsByKey.get(photo.mediaKey)
-      if (!cutout) continue
-
-      const cutoutImage = await loadImageFromBlob(cutout.blob)
-      if (!cutoutImage) continue
-
-      const fullImage =
-        cutout.fullBlob && cutout.fullBlob !== cutout.blob
-          ? (await loadImageFromBlob(cutout.fullBlob)) ?? cutoutImage
-          : cutoutImage
-
-      const natW = cutout.width || cutoutImage.naturalWidth || cutoutImage.width
-      const natH = cutout.height || cutoutImage.naturalHeight || cutoutImage.height
-
-      loadedEntries.push({
-        id: photo.id,
-        mediaKey: photo.mediaKey,
-        cutoutImage,
-        fullImage,
-        hasSilhouette: cutout.mode === 'silhouette',
-        coverage: cutout.coverage,
-        qualityScore: cutout.qualityScore,
-        aspectRatio: natW > 0 && natH > 0 ? natW / natH : null,
-        touchesEdges: cutout.touchesEdges,
-      })
-    }
-
-    if (loadedEntries.length === 0 && params.photos.length > 0) {
-      throw new Error('No se pudieron cargar imágenes para hornear el bloque del mural')
     }
 
     throwIfAborted()
 
-    // 4. Rasterizar bloque 9:15 a WebP ~780 px y liberar Canvas explícitamente en finally
-    const canvas = createCanvas(width, height)
-    let blob: Blob | null = null
-    try {
-      const rawCtx = canvas.getContext('2d')
-      if (!rawCtx) {
-        throw new Error('No se pudo inicializar Canvas 2D para hornear el bloque del mural')
-      }
-      const ctx = rawCtx as CanvasRenderingContext2D
-      const palette = getCollagePalette(silkPalette)
+    // 3. Resolver recortes faltantes priorizando slots frontales; ONNX sigue secuencial (= 1)
+    const pendingToResolve = canInspectCache ? uncachedPhotos : [...params.photos]
+    const orderedKeys = prioritizeMuralCutoutKeys(pendingToResolve.map((p) => p.mediaKey))
+    const photoByKey = new Map(pendingToResolve.map((p) => [p.mediaKey, p]))
+    const orderedPendingPhotos = orderedKeys
+      .map((key) => photoByKey.get(key))
+      .filter((p): p is MonthlyYopePhotoItem => Boolean(p))
 
-      if (surface === 'obsidian') {
-        drawObsidianSilkBackdrop(ctx, width, height, palette)
-      } else {
-        drawCollageBackdrop(ctx, width, height, palette)
-      }
-
-      if (loadedEntries.length > 0) {
-        const entryById = new Map(loadedEntries.map((entry) => [entry.id, entry]))
-        const placements = planMonthlyYopeComposition(
-          loadedEntries.map((entry) => ({
-            id: entry.id,
-            mediaKey: entry.mediaKey,
-            hasSilhouette: entry.hasSilhouette,
-            coverage: entry.coverage ?? null,
-            qualityScore: entry.qualityScore ?? null,
-            aspectRatio: entry.aspectRatio,
-            touchesEdges: entry.touchesEdges,
-          })),
-          params.layoutPrefs ?? { shuffleSeed: 0, modeOverrides: {} }
-        )
-
-        const ordered = [...placements].sort((a, b) => a.slot.zOrder - b.slot.zOrder)
-        const edgeBleedPx = Math.round(width * 0.008)
-
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(0, 0, width, height)
-        ctx.clip()
-
-        for (const placement of ordered) {
-          const entry = entryById.get(placement.id)
-          if (!entry) continue
-          const { slot } = placement
-
-          const boxW = Math.round((slot.widthPct / 100) * width)
-          const boxH = Math.round((slot.maxHeightPct / 100) * height)
-
-          if (placement.renderMode === 'full') {
-            const cx = Math.round((slot.cxPct / 100) * width)
-            const cy = Math.round((slot.cyPct / 100) * height)
-            const imgW = entry.fullImage.naturalWidth || entry.fullImage.width || 1
-            const imgH = entry.fullImage.naturalHeight || entry.fullImage.height || 1
-            const imgRatio = imgW / Math.max(1, imgH)
-            const boxRatio = boxW / Math.max(1, boxH)
-            const focalY = shouldUseUpperBackdropFocal(imgRatio, boxRatio)
-              ? PORTRAIT_BACKDROP_FOCAL_Y
-              : 0.5
-
-            ctx.save()
-            ctx.translate(cx, cy)
-            ctx.rotate((slot.angleDeg * Math.PI) / 180)
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.32)'
-            ctx.shadowBlur = 14
-            ctx.shadowOffsetX = 0
-            ctx.shadowOffsetY = 6
-            drawCoverImage(ctx, entry.fullImage, -boxW / 2, -boxH / 2, boxW, boxH, 4, focalY)
-            ctx.restore()
-          } else {
-            const img = entry.cutoutImage
-            const natW = Math.max(1, img.naturalWidth || img.width)
-            const natH = Math.max(1, img.naturalHeight || img.height)
-            const scale = Math.min(boxW / natW, boxH / natH)
-            const drawW = Math.round(natW * scale)
-            const drawH = Math.round(natH * scale)
-
-            let cx = Math.round((slot.cxPct / 100) * width)
-            let cy = Math.round((slot.cyPct / 100) * height)
-            const hasManualOffset = Boolean(params.layoutPrefs?.positionOffsets?.[entry.mediaKey])
-
-            if (!hasManualOffset) {
-              if (
-                slot.anchor === 'top-center' &&
-                entry.touchesEdges.top &&
-                !entry.touchesEdges.bottom
-              ) {
-                cy = Math.round(drawH / 2 - edgeBleedPx)
-              } else if (slot.anchor.startsWith('bottom') && entry.touchesEdges.bottom) {
-                cy = Math.round(height - drawH / 2 + edgeBleedPx)
-              } else if (
-                slot.anchor === 'right-edge' &&
-                entry.touchesEdges.right &&
-                !entry.touchesEdges.left
-              ) {
-                cx = Math.round(width - drawW / 2 + edgeBleedPx)
-              } else if (
-                slot.anchor === 'left-edge' &&
-                entry.touchesEdges.left &&
-                !entry.touchesEdges.right
-              ) {
-                cx = Math.round(drawW / 2 - edgeBleedPx)
-              }
-            }
-
-            drawDieCutSilhouette(ctx, {
-              cx,
-              cy,
-              maxWidth: boxW,
-              maxHeight: boxH,
-              angleDeg: slot.angleDeg,
-              image: img,
-              borderWidth: 0,
-              shadowColor: 'rgba(15, 23, 42, 0.30)',
+    // Si ya se descargaron los Blobs en la fase de preview, recorrer secuencialmente en orden prioritario
+    // para respetar el orden exacto de presupuesto y permitir abortar de inmediato al salir del viewport.
+    if (downloadedSourcesByKey.size > 0) {
+      for (const photo of orderedPendingPhotos) {
+        throwIfAborted()
+        try {
+          const cutout = await resolveCutout(
+            photo.mediaKey,
+            batchSignedUrls.get(photo.mediaKey),
+            downloadedSourcesByKey.get(photo.mediaKey)
+          )
+          cutoutsByKey.set(photo.mediaKey, cutout)
+        } catch {
+          // Si falla una foto puntual, usar su foto completa ya descargada si existe
+          const fallbackBlob = downloadedSourcesByKey.get(photo.mediaKey)
+          if (fallbackBlob) {
+            cutoutsByKey.set(photo.mediaKey, {
+              mediaKey: photo.mediaKey,
+              blob: fallbackBlob,
+              fullBlob: fallbackBlob,
+              mode: 'organic_fallback',
+              width: MAX_RENDER_DIMENSION,
+              height: MAX_RENDER_DIMENSION,
+              coverage: 1,
+              touchesEdges: { ...EMPTY_BAKE_EDGE_TOUCH },
+              fromCache: false,
+              deferred: true,
             })
           }
         }
-
-        ctx.restore()
       }
-
-      blob = await canvas.encodeWebP(quality)
-    } finally {
-      // Liberar inmediatamente la memoria del backing store del canvas en iOS Safari (Jetsam)
-      canvas.release()
+    } else {
+      await runWithBoundedConcurrency(
+        orderedPendingPhotos,
+        MAX_PARALLEL_BAKE_DOWNLOADS,
+        async (photo) => {
+          if (params.signal?.aborted) return
+          try {
+            const cutout = await resolveCutout(photo.mediaKey, batchSignedUrls.get(photo.mediaKey))
+            cutoutsByKey.set(photo.mediaKey, cutout)
+          } catch {
+            // Si falla una foto puntual, continuar horneando el resto del bloque sin romper el mural
+          }
+        }
+      )
     }
 
-    if (!blob) {
-      throw new Error('No se pudo codificar la imagen WebP del bloque horneado')
-    }
+    throwIfAborted()
+
+    // 4. Rasterizar bloque 9:15 definitivo (midiendo solo rasterización + codificación + guardado Dexie)
+    const rasterizeStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const blob = await rasterizeMuralBlockToBlob({
+      photos: params.photos,
+      cutoutsByKey,
+      layoutPrefs: params.layoutPrefs,
+      surface,
+      silkPalette,
+      width,
+      height,
+      quality,
+      loadImageFromBlob,
+      createCanvas,
+      throwIfAborted,
+    })
 
     const record = await saveBakedMuralBlock(
       {
@@ -580,7 +845,7 @@ export async function bakeOrLoadMuralBlock(
     recordBakeMetric({
       durationMs: Math.max(
         0,
-        (typeof performance !== 'undefined' ? performance.now() : Date.now()) - bakeStartedAt
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) - rasterizeStartedAt
       ),
       fromCache: false,
       blobBytes: blob.size,

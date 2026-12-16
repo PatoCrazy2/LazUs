@@ -3,6 +3,7 @@ export {
   detectLowEndCutoutHardware,
   isSlowCutoutDeviceDetected,
   prioritizeMuralCutoutKeys,
+  recordCutoutInferenceDuration,
   resetSlowCutoutDeviceDetection,
   SLOW_DEVICE_INFERENCE_MS,
   SLOW_DEVICE_MAX_AUTO_SILHOUETTES,
@@ -23,11 +24,13 @@ export {
   runWithBoundedConcurrency,
   SequentialCutoutQueue,
   setSubjectCutoutProvider,
+  type CutoutQueuePriority,
   type GetOrCreateSubjectCutoutParams,
   type PrewarmSubjectCutoutOptions,
 } from './cutout-cache.service'
 export {
   createOrganicDieCutFallback,
+  createRawRgbaBlob,
   decontaminateEdgePixels,
   downscaleImageBlob,
   EDGE_TOUCH_RATIO,
@@ -44,6 +47,8 @@ export {
   MAX_RENDER_DIMENSION,
   MIN_COMPONENT_AREA_RATIO,
   MIN_MASK_COVERAGE,
+  parseRawRgbaMimeDimensions,
+  prepareInferenceRgbaFromBlob,
   processCutoutMaskPixels,
   readImageBlobDimensions,
   traceOrganicBlobPath,
@@ -52,7 +57,10 @@ export {
   UNIFORM_BG_CORNER_PAIR_MAX_DIST,
   UNIFORM_BG_FEATHER_RADIUS,
   validateAndTrimCutoutPng,
+  validateAndTrimCutoutRawRgba,
+  type DecodedImageResource,
   type DownscaleImageOptions,
+  type PreparedInferenceRgba,
 } from './cutout-canvas'
 export type {
   CompactImageBlob,

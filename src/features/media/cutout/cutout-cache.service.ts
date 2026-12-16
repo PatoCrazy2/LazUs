@@ -24,7 +24,7 @@ const DEFAULT_EDGE_TOUCH: CutoutEdgeTouch = {
   bottom: false,
   left: false,
 }
-import { isSlowCutoutDeviceDetected } from './cutout-budget'
+import { isSlowCutoutDeviceDetected, recordCutoutInferenceDuration } from './cutout-budget'
 import {
   supportsDedicatedCutoutWorker,
   WebSubjectCutoutProvider,
@@ -33,20 +33,64 @@ import {
 export const MAX_CACHED_CUTOUTS = 48
 export const DEFAULT_PREWARM_DELAY_MS = 1_500
 
+export type CutoutQueuePriority = 'high' | 'normal' | 'low'
+
+const CUTOUT_PRIORITY_RANK: Record<CutoutQueuePriority, number> = {
+  high: 0,
+  normal: 1,
+  low: 2,
+}
+
 /**
- * Cola estrictamente secuencial (concurrencia = 1) para evitar procesar
- * múltiples recortes ONNX/Canvas simultáneamente y prevenir picos de RAM en iOS Safari.
+ * Cola estrictamente secuencial (concurrencia = 1) con soporte de prioridad
+ * (`high` para bloque `live` / export PNG / demanda manual, `low` para refinamiento
+ * de bloques cerrados y prewarm) para proteger la RAM en iOS Safari sin bloquear la vista activa.
  */
 export class SequentialCutoutQueue {
-  private tail: Promise<unknown> = Promise.resolve()
+  private running = false
+  private readonly pending: Array<{
+    priority: number
+    run: () => void
+  }> = []
 
-  enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.tail.then(task, task)
-    this.tail = run.then(
-      () => undefined,
-      () => undefined
-    )
-    return run
+  enqueue<T>(task: () => Promise<T>, priority: CutoutQueuePriority = 'normal'): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const rank = CUTOUT_PRIORITY_RANK[priority] ?? CUTOUT_PRIORITY_RANK.normal
+      const entry = {
+        priority: rank,
+        run: () => {
+          Promise.resolve()
+            .then(task)
+            .then(resolve, reject)
+            .finally(() => {
+              this.running = false
+              this.drainNext()
+            })
+        },
+      }
+
+      // Mantener prioridad ascendente y orden FIFO estricto dentro del mismo nivel
+      let insertAt = this.pending.length
+      for (let i = 0; i < this.pending.length; i++) {
+        if (rank < this.pending[i]!.priority) {
+          insertAt = i
+          break
+        }
+      }
+      this.pending.splice(insertAt, 0, entry)
+
+      if (!this.running) {
+        this.drainNext()
+      }
+    })
+  }
+
+  private drainNext(): void {
+    if (this.running) return
+    const next = this.pending.shift()
+    if (!next) return
+    this.running = true
+    next.run()
   }
 }
 
@@ -143,6 +187,8 @@ export interface GetOrCreateSubjectCutoutParams {
   queue?: SequentialCutoutQueue
   forceRecompute?: boolean
   maxCachedEntries?: number
+  /** Prioridad en la cola secuencial ONNX (`high` > `normal` > `low`). */
+  priority?: CutoutQueuePriority
   /** Si retorna true, omite la inferencia ONNX y devuelve la foto completa sin escribir en Dexie. */
   shouldDeferInference?: () => boolean
   /** Notifica la duración real de la inferencia recién ejecutada para el presupuesto adaptativo. */
@@ -191,6 +237,7 @@ export async function getOrCreateSubjectCutout(
     queue = cutoutQueue,
     forceRecompute = false,
     maxCachedEntries = MAX_CACHED_CUTOUTS,
+    priority = 'normal',
     shouldDeferInference,
     onInferenceCompleted,
   } = params
@@ -230,7 +277,7 @@ export async function getOrCreateSubjectCutout(
       }
     }
 
-    // 2. Inferencia ONNX estrictamente secuencial (concurrencia = 1) a 600px
+    // 2. Inferencia ONNX estrictamente secuencial (concurrencia = 1) a 600px respetando prioridad
     return await queue.enqueue(async (): Promise<SubjectCutoutResult> => {
       // Re-verificar caché justo al obtener el turno en la cola
       if (!forceRecompute) {
@@ -387,6 +434,7 @@ export async function getOrCreateSubjectCutout(
         qualityScore = 0
       }
 
+      recordCutoutInferenceDuration(inferenceDurationMs)
       onInferenceCompleted?.(inferenceDurationMs)
 
       try {
@@ -430,7 +478,7 @@ export async function getOrCreateSubjectCutout(
         fromCache: false,
         inferenceDurationMs,
       }
-    })
+    }, priority)
   })().finally(() => {
     inFlightByMediaKey.delete(mediaKey)
   })
@@ -520,6 +568,7 @@ export function prewarmSubjectCutout(
         loadSourceBlob: () => Promise.resolve(sourceBlob),
         provider: options?.provider,
         queue: options?.queue,
+        priority: 'low',
       })
         .then((result) => resolve(result))
         .catch(() => resolve(null))

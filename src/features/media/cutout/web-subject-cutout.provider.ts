@@ -16,7 +16,8 @@ import type {
 } from './subject-cutout.types'
 
 const DEFAULT_SEGMENTATION_TIMEOUT_MS = 25_000
-export const DEFAULT_WORKER_IDLE_TERMINATE_MS = 8_000
+/** Mantiene el Worker ONNX caliente 30s entre bloques para evitar cold starts de ~17s en iOS Safari */
+export const DEFAULT_WORKER_IDLE_TERMINATE_MS = 30_000
 
 const EMPTY_EDGE_TOUCH: CutoutEdgeTouch = {
   top: false,

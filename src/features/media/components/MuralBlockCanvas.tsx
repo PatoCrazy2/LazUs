@@ -271,6 +271,7 @@ function useBlockWallAssets(
             })
           },
           forceRecompute,
+          priority: 'high',
           shouldDeferInference: bypassBudget
             ? undefined
             : () => sessionBudgetRef.current.shouldDeferAutoCutout(),
@@ -654,6 +655,16 @@ function MuralBlockBakedView({
           surface,
           silkPalette,
           signal: controller.signal,
+          cutoutPriority: 'low',
+          useAdaptiveBudget: true,
+          onPreviewReady: ({ blob }) => {
+            if (cancelled) return
+            const previewUrl = URL.createObjectURL(blob)
+            revokeOwnedUrl()
+            ownedObjectUrlRef.current = previewUrl
+            setBakedUrl(previewUrl)
+            setIsBaking(false)
+          },
         })
         if (cancelled) return
 
