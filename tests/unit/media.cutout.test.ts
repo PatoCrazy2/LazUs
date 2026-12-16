@@ -23,6 +23,7 @@ import {
   prioritizeMuralCutoutKeys,
   processCutoutMaskPixels,
   recordCutoutInferenceDuration,
+  resetCanvasWebPEncodingCache,
   resetSlowCutoutDeviceDetection,
   runWithBoundedConcurrency,
   SequentialCutoutQueue,
@@ -39,6 +40,7 @@ import {
 describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
   beforeEach(async () => {
     await clearLocalSessionData()
+    resetCanvasWebPEncodingCache()
     resetSlowCutoutDeviceDetection()
     vi.restoreAllMocks()
   })
@@ -1298,10 +1300,10 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     }
   })
 
-  it('21. Fase 3 iOS: downscaleImageBlob rechaza fallback silencioso image/png de Safari al pedir WebP y cae a image/jpeg', async () => {
+  it('21. Fase 3 iOS: downscaleImageBlob detecta soporte WebP con sonda 1×1 una sola vez y va directo a image/jpeg en 1080px', async () => {
     const originalOffscreen = globalThis.OffscreenCanvas
     const originalCreateImageBitmap = globalThis.createImageBitmap
-    const convertCalls: Array<{ type?: string; quality?: number }> = []
+    const convertCalls: Array<{ w: number; h: number; type?: string; quality?: number }> = []
     let bitmapClosed = false
     let lastCanvasReleased = false
 
@@ -1320,7 +1322,7 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
         }
       }
       async convertToBlob(opts?: { type?: string; quality?: number }) {
-        convertCalls.push(opts ?? {})
+        convertCalls.push({ w: this.width, h: this.height, ...opts })
         if (opts?.type === 'image/webp') {
           // Simula WebKit/iOS Safari degradando silenciosamente a PNG
           return new Blob([new Uint8Array(2048)], { type: 'image/png' })
@@ -1354,17 +1356,21 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
       }))
 
       const input = new Blob([new Uint8Array(4096)], { type: 'image/jpeg' })
-      const out = await downscaleImageBlob(input, 1080, { preferWebP: true, quality: 0.86 })
+      const out1 = await downscaleImageBlob(input, 1080, { preferWebP: true, quality: 0.86 })
+      const out2 = await downscaleImageBlob(input, 1080, { preferWebP: true, quality: 0.86 })
 
-      expect(out.width).toBe(1080)
-      expect(out.height).toBe(810)
-      expect(out.blob.type).toBe('image/jpeg')
-      expect(out.blob.size).toBe(312)
+      expect(out1.width).toBe(1080)
+      expect(out1.height).toBe(810)
+      expect(out1.blob.type).toBe('image/jpeg')
+      expect(out1.blob.size).toBe(312)
+      expect(out2.blob.type).toBe('image/jpeg')
       expect(bitmapClosed).toBe(true)
       expect(lastCanvasReleased).toBe(true)
+      // Sonda WebP 1×1 ejecutada UNA sola vez; las dos imágenes 1080×810 van directo a JPEG (0 PNG desechable)
       expect(convertCalls).toEqual([
-        { type: 'image/webp', quality: 0.86 },
-        { type: 'image/jpeg', quality: 0.86 },
+        { w: 1, h: 1, type: 'image/webp', quality: 0.8 },
+        { w: 1080, h: 810, type: 'image/jpeg', quality: 0.86 },
+        { w: 1080, h: 810, type: 'image/jpeg', quality: 0.86 },
       ])
     } finally {
       vi.stubGlobal('OffscreenCanvas', originalOffscreen)

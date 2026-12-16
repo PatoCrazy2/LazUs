@@ -12,6 +12,7 @@ import {
   prioritizeMuralCutoutKeys,
   runWithBoundedConcurrency,
   SLOW_DEVICE_MAX_AUTO_SILHOUETTES,
+  supportsCanvasWebPEncoding,
   type CutoutEdgeTouch,
   type CutoutQueuePriority,
   type SubjectCutoutResult,
@@ -45,6 +46,8 @@ export const BAKED_BLOCK_HEIGHT = Math.round(BAKED_BLOCK_WIDTH / MURAL_CANVAS_AS
 export const BAKED_BLOCK_WEBP_QUALITY = 0.82
 /** Calidad JPEG para navegadores sin encoder WebP en Canvas (ej. iOS Safari) */
 export const BAKED_BLOCK_JPEG_QUALITY = 0.82
+/** Umbral de inferencia ONNX en bloques cerrados para diferir fotos de tapiz (`backdrop`) en dispositivos lentos */
+export const BAKED_BLOCK_SLOW_INFERENCE_MS = 5_000
 /** Límite máximo de bloques WebP retenidos en Dexie con política LRU */
 export const MAX_BAKED_BLOCKS = 24
 
@@ -118,11 +121,15 @@ function isBlobOfMimeType(blob: Blob | null | undefined, expectedMime: string): 
  */
 export async function encodeCanvasWithWebPFallback(
   encode: (mimeType: 'image/webp' | 'image/jpeg', quality: number) => Promise<Blob | null>,
-  quality: number
+  quality: number,
+  options?: { skipWebP?: boolean }
 ): Promise<Blob | null> {
-  const webp = await encode('image/webp', quality).catch(() => null)
-  if (webp && isBlobOfMimeType(webp, 'image/webp')) {
-    return webp
+  let webp: Blob | null = null
+  if (!options?.skipWebP) {
+    webp = await encode('image/webp', quality).catch(() => null)
+    if (webp && isBlobOfMimeType(webp, 'image/webp')) {
+      return webp
+    }
   }
 
   const jpegQuality = Math.min(BAKED_BLOCK_JPEG_QUALITY, Math.max(0.5, quality))
@@ -262,6 +269,7 @@ export function createDefaultBakeCanvas(width: number, height: number): BakeCanv
         return canvas.getContext(contextId)
       },
       async encodeWebP(quality: number) {
+        const canEncodeWebP = await supportsCanvasWebPEncoding()
         return await encodeCanvasWithWebPFallback(
           (mimeType, q) =>
             new Promise<Blob | null>((resolve) => {
@@ -271,7 +279,8 @@ export function createDefaultBakeCanvas(width: number, height: number): BakeCanv
                 resolve(null)
               }
             }),
-          quality
+          quality,
+          { skipWebP: !canEncodeWebP }
         )
       },
       release() {
@@ -300,9 +309,11 @@ export function createDefaultBakeCanvas(width: number, height: number): BakeCanv
         return canvas.getContext(contextId)
       },
       async encodeWebP(quality: number) {
+        const canEncodeWebP = await supportsCanvasWebPEncoding()
         return await encodeCanvasWithWebPFallback(
           (mimeType, q) => canvas.convertToBlob({ type: mimeType, quality: q }),
-          quality
+          quality,
+          { skipWebP: !canEncodeWebP }
         )
       },
       release() {
@@ -334,7 +345,72 @@ async function defaultLoadImageFromBlob(blob: Blob): Promise<HTMLImageElement | 
   })
 }
 
-const inFlightBakes = new Map<string, Promise<BakedBlockLoadResult>>()
+interface InFlightBakePreview {
+  blob: Blob
+  width: number
+  height: number
+}
+
+interface InFlightBakeSubscriber {
+  signal?: AbortSignal
+  onPreviewReady?: (preview: InFlightBakePreview) => void
+}
+
+interface InFlightBakeEntry {
+  promise: Promise<BakedBlockLoadResult>
+  subscribers: Set<InFlightBakeSubscriber>
+  latestPreview: InFlightBakePreview | null
+}
+
+const inFlightBakes = new Map<string, InFlightBakeEntry>()
+
+function awaitFlightForSubscriber(
+  flight: InFlightBakeEntry,
+  subscriber: InFlightBakeSubscriber
+): Promise<BakedBlockLoadResult> {
+  const signal = subscriber.signal
+  if (signal?.aborted) {
+    flight.subscribers.delete(subscriber)
+    return Promise.reject(new DOMException('Baking cancelado al salir del viewport', 'AbortError'))
+  }
+
+  return new Promise<BakedBlockLoadResult>((resolve, reject) => {
+    let settled = false
+    const cleanup = () => {
+      flight.subscribers.delete(subscriber)
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort)
+      }
+    }
+    const onAbort = signal
+      ? () => {
+          if (settled) return
+          settled = true
+          cleanup()
+          reject(new DOMException('Baking cancelado al salir del viewport', 'AbortError'))
+        }
+      : null
+
+    if (signal && onAbort) {
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+
+    flight.promise.then(
+      (result) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        resolve(result)
+      },
+      (err) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(err)
+      }
+    )
+  })
+}
 
 const EMPTY_BAKE_EDGE_TOUCH: CutoutEdgeTouch = {
   top: false,
@@ -598,14 +674,45 @@ export async function bakeOrLoadMuralBlock(
   }
 
   const dedupeKey = `${buildBakedBlockKey(params.monthKey, params.blockId)}:${signatureHash}`
+  const subscriber: InFlightBakeSubscriber = {
+    signal: params.signal,
+    onPreviewReady: params.onPreviewReady,
+  }
+
   const existingFlight = inFlightBakes.get(dedupeKey)
   if (existingFlight) {
-    return await existingFlight
+    if (params.signal?.aborted) {
+      throw new DOMException('Baking cancelado al salir del viewport', 'AbortError')
+    }
+    existingFlight.subscribers.add(subscriber)
+    if (existingFlight.latestPreview && subscriber.onPreviewReady) {
+      try {
+        subscriber.onPreviewReady(existingFlight.latestPreview)
+      } catch {
+        // Nunca interrumpir la suscripción al vuelo compartido si falla el callback de preview
+      }
+    }
+    return await awaitFlightForSubscriber(existingFlight, subscriber)
+  }
+
+  const subscribers = new Set<InFlightBakeSubscriber>([subscriber])
+  const flightEntry: InFlightBakeEntry = {
+    promise: Promise.resolve() as unknown as Promise<BakedBlockLoadResult>,
+    subscribers,
+    latestPreview: null,
+  }
+
+  const isFlightAborted = (): boolean => {
+    if (flightEntry.subscribers.size === 0) return true
+    for (const sub of flightEntry.subscribers) {
+      if (!sub.signal?.aborted) return false
+    }
+    return true
   }
 
   const bakePromise = (async (): Promise<BakedBlockLoadResult> => {
     const throwIfAborted = () => {
-      if (params.signal?.aborted) {
+      if (isFlightAborted()) {
         throw new DOMException('Baking cancelado al salir del viewport', 'AbortError')
       }
     }
@@ -621,7 +728,10 @@ export async function bakeOrLoadMuralBlock(
     const foregroundTarget = Math.max(1, params.photos.length - targetBackdrop)
     const maxSlowSilhouettes = Math.min(SLOW_DEVICE_MAX_AUTO_SILHOUETTES, foregroundTarget)
     const blockBudget = useAdaptiveBudget
-      ? createCutoutSessionBudget({ maxAutoSilhouettes: maxSlowSilhouettes })
+      ? createCutoutSessionBudget({
+          slowThresholdMs: BAKED_BLOCK_SLOW_INFERENCE_MS,
+          maxAutoSilhouettes: maxSlowSilhouettes,
+        })
       : null
 
     let cachedSilhouettesCount = 0
@@ -689,16 +799,19 @@ export async function bakeOrLoadMuralBlock(
 
     throwIfAborted()
 
-    // 2. Fase rápida opcional: si faltan recortes y el caller acepta preview progresivo,
+    // 2. Fase rápida opcional: si faltan recortes y algún suscriptor acepta preview progresivo,
     //    descargar las fotos faltantes en paralelo (=3) y emitir un bloque estático inmediato (~1–2 s)
-    if (params.onPreviewReady && uncachedPhotos.length > 0) {
+    const hasPreviewListener = Array.from(flightEntry.subscribers).some((s) =>
+      Boolean(s.onPreviewReady)
+    )
+    if (hasPreviewListener && uncachedPhotos.length > 0) {
       const previewCutoutsByKey = new Map<string, SubjectCutoutResult>(cutoutsByKey)
 
       await runWithBoundedConcurrency(
         uncachedPhotos,
         MAX_PARALLEL_BAKE_DOWNLOADS,
         async (photo) => {
-          if (params.signal?.aborted) return
+          if (isFlightAborted()) return
           try {
             const rawBlob = await fetchSourceBlob(
               photo.mediaKey,
@@ -744,7 +857,17 @@ export async function bakeOrLoadMuralBlock(
             createCanvas,
             throwIfAborted,
           })
-          params.onPreviewReady({ blob: previewBlob, width, height })
+          const previewPayload: InFlightBakePreview = { blob: previewBlob, width, height }
+          flightEntry.latestPreview = previewPayload
+          for (const sub of flightEntry.subscribers) {
+            if (!sub.signal?.aborted && sub.onPreviewReady) {
+              try {
+                sub.onPreviewReady(previewPayload)
+              } catch {
+                // Ignorar errores de callback de preview en un suscriptor puntual
+              }
+            }
+          }
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') {
             throw err
@@ -800,7 +923,7 @@ export async function bakeOrLoadMuralBlock(
         orderedPendingPhotos,
         MAX_PARALLEL_BAKE_DOWNLOADS,
         async (photo) => {
-          if (params.signal?.aborted) return
+          if (isFlightAborted()) return
           try {
             const cutout = await resolveCutout(photo.mediaKey, batchSignedUrls.get(photo.mediaKey))
             cutoutsByKey.set(photo.mediaKey, cutout)
@@ -856,14 +979,14 @@ export async function bakeOrLoadMuralBlock(
     return { record, fromCache: false }
   })()
 
-  inFlightBakes.set(dedupeKey, bakePromise)
-  try {
-    return await bakePromise
-  } finally {
-    if (inFlightBakes.get(dedupeKey) === bakePromise) {
+  flightEntry.promise = bakePromise.finally(() => {
+    if (inFlightBakes.get(dedupeKey) === flightEntry) {
       inFlightBakes.delete(dedupeKey)
     }
-  }
+  })
+
+  inFlightBakes.set(dedupeKey, flightEntry)
+  return await awaitFlightForSubscriber(flightEntry, subscriber)
 }
 
 /**

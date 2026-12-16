@@ -75,11 +75,12 @@ export function createCutoutSessionBudget(
   const slowThresholdMs = options.slowThresholdMs ?? SLOW_DEVICE_INFERENCE_MS
   const maxAutoSilhouettes = options.maxAutoSilhouettes ?? SLOW_DEVICE_MAX_AUTO_SILHOUETTES
   const lowEndHardware = detectLowEndCutoutHardware(options.hardware)
+  let localSlowDetected = false
   let autoComputedCount = 0
 
   return {
     isSlowDevice(): boolean {
-      return sessionSlowDeviceDetected || lowEndHardware
+      return localSlowDetected || sessionSlowDeviceDetected || lowEndHardware
     },
     shouldDeferAutoCutout(): boolean {
       if (!this.isSlowDevice()) return false
@@ -87,8 +88,13 @@ export function createCutoutSessionBudget(
     },
     recordInference(durationMs?: number): void {
       autoComputedCount += 1
-      if (typeof durationMs === 'number' && durationMs >= slowThresholdMs) {
-        sessionSlowDeviceDetected = true
+      if (typeof durationMs === 'number' && Number.isFinite(durationMs)) {
+        if (durationMs >= slowThresholdMs) {
+          localSlowDetected = true
+        }
+        if (durationMs >= SLOW_DEVICE_INFERENCE_MS) {
+          sessionSlowDeviceDetected = true
+        }
       }
     },
     getAutoComputedCount(): number {
