@@ -197,7 +197,10 @@ export function PairingSettingsModal({ isOpen, onClose }: PairingSettingsModalPr
                       {/* Respaldo compacto: solo el código LZ-XXXXXX */}
                       <div className="pt-1 flex items-center justify-between gap-2 rounded-2xl bg-white/40 border border-white/75 px-3.5 py-2.5">
                         <div className="text-left min-w-0">
-                          <p className="text-[18px] font-mono font-bold tracking-[0.08em] text-[#1D0E1B] leading-tight">
+                          <p
+                            data-testid="generated-invite-code"
+                            className="text-[18px] font-mono font-bold tracking-[0.08em] text-[#1D0E1B] leading-tight"
+                          >
                             {generatedCode}
                           </p>
                           <div className="flex items-center gap-1 text-[11px] font-medium text-[#4E2340]/80 mt-0.5">
