@@ -27,9 +27,12 @@ export class ActivityImmutableConflictError extends Error {
 }
 
 export class MusicSearchUpstreamError extends Error {
-  constructor(message = 'El catálogo musical respondió con un error') {
+  readonly code?: string
+
+  constructor(message = 'El catálogo musical respondió con un error', code?: string) {
     super(message)
     this.name = 'MusicSearchUpstreamError'
+    this.code = code
   }
 }
 

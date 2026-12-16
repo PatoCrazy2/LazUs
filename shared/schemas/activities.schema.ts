@@ -77,14 +77,55 @@ const HttpsUrlSchema = z
     { message: 'La URL debe usar protocolo HTTPS' }
   )
 
+const EMPTY_HOSTS: ReadonlySet<string> = new Set()
+const APPLE_ARTWORK_ALLOWED_SUFFIXES = ['.mzstatic.com'] as const
+const APPLE_PREVIEW_ALLOWED_SUFFIXES = ['.itunes.apple.com', '.mzstatic.com'] as const
+const APPLE_EXTERNAL_ALLOWED_HOSTS: ReadonlySet<string> = new Set([
+  'music.apple.com',
+  'itunes.apple.com',
+])
+const APPLE_EXTERNAL_ALLOWED_SUFFIXES = ['.music.apple.com', '.itunes.apple.com'] as const
+
+function isAllowedAppleHost(
+  value: string,
+  exactHosts: ReadonlySet<string>,
+  allowedSuffixes: readonly string[]
+): boolean {
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'https:') return false
+    const host = parsed.hostname.toLowerCase()
+    if (exactHosts.has(host)) return true
+    return allowedSuffixes.some((suffix) => host.endsWith(suffix) && host.length > suffix.length)
+  } catch {
+    return false
+  }
+}
+
+const AppleArtworkUrlSchema = HttpsUrlSchema.refine(
+  (value) => isAllowedAppleHost(value, EMPTY_HOSTS, APPLE_ARTWORK_ALLOWED_SUFFIXES),
+  { message: 'La portada debe provenir de un dominio oficial de Apple (*.mzstatic.com)' }
+)
+
+const ApplePreviewUrlSchema = HttpsUrlSchema.refine(
+  (value) => isAllowedAppleHost(value, EMPTY_HOSTS, APPLE_PREVIEW_ALLOWED_SUFFIXES),
+  { message: 'El audio preview debe provenir de un dominio oficial de Apple' }
+)
+
+const AppleExternalUrlSchema = HttpsUrlSchema.refine(
+  (value) =>
+    isAllowedAppleHost(value, APPLE_EXTERNAL_ALLOWED_HOSTS, APPLE_EXTERNAL_ALLOWED_SUFFIXES),
+  { message: 'El enlace externo debe provenir de Apple Music o iTunes' }
+)
+
 export const MusicTrackSchema = z.object({
   track_id: z.string().min(1).max(100),
   title: z.string().min(1).max(200),
   artist: z.string().min(1).max(200),
   album: z.string().max(200).optional(),
-  artwork_url: HttpsUrlSchema,
-  preview_url: HttpsUrlSchema,
-  external_url: HttpsUrlSchema.optional(),
+  artwork_url: AppleArtworkUrlSchema,
+  preview_url: ApplePreviewUrlSchema,
+  external_url: AppleExternalUrlSchema.optional(),
   note: z.string().max(500).optional(),
 })
 export type MusicTrack = z.infer<typeof MusicTrackSchema>
