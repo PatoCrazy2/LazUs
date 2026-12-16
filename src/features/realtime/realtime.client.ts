@@ -1,4 +1,9 @@
 import { SafeRealtimeEventSchema, type SafeRealtimeEvent } from '../../../shared'
+import {
+  recordRealtimePongTimeout,
+  recordRealtimeReconnect,
+  type PerfReconnectTrigger,
+} from '../../lib/perfDiagnostics'
 
 export type RealtimeConnectionStatus = 'disconnected' | 'connecting' | 'connected'
 
@@ -70,6 +75,8 @@ export class CoupleRealtimeClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectAttempt = 0
   private isStarted = false
+  private pendingReconnectStartedAt: number | null = null
+  private pendingReconnectTrigger: PerfReconnectTrigger | null = null
 
   constructor(options: CoupleRealtimeClientOptions) {
     this.url = options.url ?? buildRealtimeWsUrl()
@@ -121,6 +128,8 @@ export class CoupleRealtimeClient {
   stop(): void {
     if (!this.isStarted) return
     this.isStarted = false
+    this.pendingReconnectStartedAt = null
+    this.pendingReconnectTrigger = null
     this.removeWindowListener('online', this.handleOnline)
     this.removeWindowListener('offline', this.handleOffline)
     this.removeDocumentListener('visibilitychange', this.handleVisibilityChange)
@@ -192,6 +201,15 @@ export class CoupleRealtimeClient {
     ws.onopen = () => {
       if (!this.isStarted || this.socket !== ws) return
       this.reconnectAttempt = 0
+      if (this.pendingReconnectStartedAt !== null) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        recordRealtimeReconnect({
+          durationMs: Math.max(0, now - this.pendingReconnectStartedAt),
+          trigger: this.pendingReconnectTrigger ?? 'visibility',
+        })
+        this.pendingReconnectStartedAt = null
+        this.pendingReconnectTrigger = null
+      }
       this.onStatusChange?.('connected')
       this.startHeartbeat(ws)
     }
@@ -237,6 +255,12 @@ export class CoupleRealtimeClient {
     if (this.pongTimer !== null) return
     this.pongTimer = setTimeout(() => {
       this.pongTimer = null
+      recordRealtimePongTimeout()
+      if (this.pendingReconnectStartedAt === null) {
+        this.pendingReconnectStartedAt =
+          typeof performance !== 'undefined' ? performance.now() : Date.now()
+        this.pendingReconnectTrigger = 'pong_timeout'
+      }
       this.forceReconnectZombieSocket(ws)
     }, this.pongTimeoutMs)
   }
@@ -300,6 +324,11 @@ export class CoupleRealtimeClient {
   private readonly handleOnline = (): void => {
     if (!this.isStarted) return
     this.reconnectAttempt = 0
+    if (this.pendingReconnectStartedAt === null) {
+      this.pendingReconnectStartedAt =
+        typeof performance !== 'undefined' ? performance.now() : Date.now()
+      this.pendingReconnectTrigger = 'online'
+    }
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
@@ -327,6 +356,11 @@ export class CoupleRealtimeClient {
       return
     }
 
+    if (this.pendingReconnectStartedAt === null) {
+      this.pendingReconnectStartedAt =
+        typeof performance !== 'undefined' ? performance.now() : Date.now()
+      this.pendingReconnectTrigger = 'visibility'
+    }
     this.reconnectAttempt = 0
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer)

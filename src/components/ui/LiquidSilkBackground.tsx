@@ -14,6 +14,7 @@ import {
   type LiquidSilkBackdropSnapshot,
 } from '../../lib/liquidSilkBackdropStore'
 import { LIQUID_SILK_AMBIENT_GLSL } from '../../lib/liquidSilkShader'
+import { recordWebglContextLost } from '../../lib/perfDiagnostics'
 import {
   createMutableSilkColors,
   silkThemeStore,
@@ -435,6 +436,7 @@ const LiquidSilkCanvasLayer: React.FC<LiquidSilkBackgroundProps> = memo(
 
       const handleContextLost = (event: Event) => {
         event.preventDefault()
+        recordWebglContextLost()
         stopLoop()
         pipeline = null
         setIsWebGLReady(false)
