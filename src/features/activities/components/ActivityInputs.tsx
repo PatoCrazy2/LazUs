@@ -20,6 +20,7 @@ import {
   type RecordedVoiceNote,
   type SelectedPhotoMedia,
 } from '../../media/primitives'
+import { MusicSearchError } from '../api/activities.api'
 import { useMusicSearch } from '../hooks/useMusicSearch'
 import { buildDrawingPayload } from '../utils/drawing-engine'
 import { DrawingCanvasInput } from './DrawingCanvasInput'
@@ -71,9 +72,29 @@ export function ActivityInputs({
     tracks,
     isSearching,
     isError,
+    error: musicSearchError,
     hasSearched,
     retry: retryMusicSearch,
   } = useMusicSearch(musicQuery)
+
+  const musicSearchErrorMessage = (() => {
+    if (musicSearchError instanceof MusicSearchError) {
+      switch (musicSearchError.code) {
+        case 'offline':
+          return 'Sin conexión a internet. Revisa tu red e inténtalo de nuevo.'
+        case 'rate_limited':
+          return 'Demasiadas búsquedas seguidas. Espera unos segundos e intenta de nuevo.'
+        case 'timeout':
+          return 'El catálogo musical tardó demasiado en responder. Intenta de nuevo.'
+        case 'upstream':
+          return 'El catálogo musical no está disponible en este momento. Intenta de nuevo.'
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'Sin conexión a internet. Revisa tu red e inténtalo de nuevo.'
+    }
+    return 'No pudimos buscar canciones en este momento. Intenta de nuevo.'
+  })()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -355,7 +376,7 @@ export function ActivityInputs({
                   className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--brand-pink)]/50 bg-[var(--brand-blush)]/75 px-3.5 py-2.5 backdrop-blur-sm"
                 >
                   <p className="text-xs font-ui-soft text-[var(--brand-text)]">
-                    No pudimos buscar canciones. Revisa tu conexión e inténtalo de nuevo.
+                    {musicSearchErrorMessage}
                   </p>
                   <button
                     type="button"

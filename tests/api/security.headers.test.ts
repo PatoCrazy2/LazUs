@@ -438,6 +438,7 @@ describe('Fase 2: CORS Estricto, Cabeceras de Seguridad y Sanitización de Error
     expect(directives.get('worker-src')).toContain('blob:')
     expect(directives.get('connect-src')).toContain('wss://lazus.app')
     expect(directives.get('connect-src')).toContain('https://*.r2.cloudflarestorage.com')
+    expect(directives.get('connect-src')).toContain('https://itunes.apple.com')
     expect(directives.get('img-src')).toContain('https://*.r2.cloudflarestorage.com')
     expect(directives.get('img-src')).toContain('https://*.mzstatic.com')
     expect(directives.get('img-src')).toContain('https://*.googleusercontent.com')

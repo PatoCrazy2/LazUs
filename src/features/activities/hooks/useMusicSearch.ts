@@ -8,7 +8,7 @@ export function useMusicSearch(rawQuery: string) {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(rawQuery.trim())
-    }, 350)
+    }, 450)
     return () => clearTimeout(timer)
   }, [rawQuery])
 
@@ -17,7 +17,7 @@ export function useMusicSearch(rawQuery: string) {
     enabled: debouncedQuery.length >= 2,
     staleTime: 5 * 60 * 1000,
     retry: false,
-    queryFn: () => activitiesApi.searchMusic(debouncedQuery),
+    queryFn: ({ signal }) => activitiesApi.searchMusic(debouncedQuery, signal),
   })
 
   return {

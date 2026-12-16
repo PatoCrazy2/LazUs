@@ -257,13 +257,17 @@ export class ActivitiesService {
     })
 
     if (!response.ok) {
-      throw new MusicSearchUpstreamError(`Error al consultar catálogo musical (${response.status})`)
+      throw new MusicSearchUpstreamError(
+        `Error al consultar catálogo musical (${response.status})`,
+        `http_${response.status}`
+      )
     }
 
     const contentType = response.headers.get('content-type') ?? ''
     if (!/json|javascript/i.test(contentType)) {
       throw new MusicSearchUpstreamError(
-        `Respuesta no JSON del catálogo musical (${contentType || 'sin content-type'})`
+        `Respuesta no JSON del catálogo musical (${contentType || 'sin content-type'})`,
+        'non_json_content_type'
       )
     }
 
