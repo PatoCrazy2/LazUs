@@ -4,6 +4,7 @@ import type { MonthlyCollageItem } from '../../shared'
 import { clearLocalSessionData, db } from '../../src/db'
 import {
   BAKED_BLOCK_HEIGHT,
+  BAKED_BLOCK_JPEG_QUALITY,
   BAKED_BLOCK_WEBP_QUALITY,
   BAKED_BLOCK_WIDTH,
   COLLAGE_HEIGHT,
@@ -16,6 +17,8 @@ import {
   clearInFlightMuralBakes,
   computeActiveMuralBlockIndices,
   computeMuralBlockSignatureHash,
+  createDefaultBakeCanvas,
+  encodeCanvasWithWebPFallback,
   findCenteredMuralBlockIndex,
   formatMuralBlockDateRange,
   getBakedMuralBlock,
@@ -657,5 +660,98 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
     expect(failingCanvas.isReleased()).toBe(true)
     // Con todas las fotos en caché Dexie para blockLatest, no se volvió a invocar requestViewUrls
     expect(requestViewUrls).toHaveBeenCalledTimes(1)
+  })
+
+  it('Fase 3 iOS: detecta fallback silencioso image/png de Safari en toBlob/convertToBlob(image/webp), cae a image/jpeg y auto-invalida bloques PNG previos en Dexie', async () => {
+    // 1. Si el navegador soporta WebP real, lo devuelve sin invocar JPEG
+    const webpCalls: Array<{ mime: string; quality: number }> = []
+    const realWebp = await encodeCanvasWithWebPFallback(async (mime, quality) => {
+      webpCalls.push({ mime, quality })
+      return new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' })
+    }, BAKED_BLOCK_WEBP_QUALITY)
+    expect(realWebp?.type).toBe('image/webp')
+    expect(webpCalls).toEqual([{ mime: 'image/webp', quality: BAKED_BLOCK_WEBP_QUALITY }])
+
+    // 2. Caso exacto de iOS Safari: `image/webp` devuelve un Blob `image/png` (~2 MB) en vez de null
+    const iosCalls: Array<{ mime: string; quality: number }> = []
+    const iosFallback = await encodeCanvasWithWebPFallback(async (mime, quality) => {
+      iosCalls.push({ mime, quality })
+      if (mime === 'image/webp') {
+        return new Blob([new Uint8Array(2048)], { type: 'image/png' })
+      }
+      return new Blob([new Uint8Array(256)], { type: 'image/jpeg' })
+    }, BAKED_BLOCK_WEBP_QUALITY)
+    expect(iosFallback?.type).toBe('image/jpeg')
+    expect(iosFallback?.size).toBe(256)
+    expect(iosCalls).toEqual([
+      { mime: 'image/webp', quality: BAKED_BLOCK_WEBP_QUALITY },
+      { mime: 'image/jpeg', quality: BAKED_BLOCK_JPEG_QUALITY },
+    ])
+
+    // 3. OffscreenCanvas también rechaza `image/png` silencioso y cae a `image/jpeg`
+    const originalOffscreen = globalThis.OffscreenCanvas
+    const originalDocument = globalThis.document
+    try {
+      const convertCalls: Array<{ type?: string; quality?: number }> = []
+      class FakeIosOffscreenCanvas {
+        width: number
+        height: number
+        constructor(w: number, h: number) {
+          this.width = w
+          this.height = h
+        }
+        getContext() {
+          return createFake2dContext()
+        }
+        async convertToBlob(opts?: { type?: string; quality?: number }) {
+          convertCalls.push(opts ?? {})
+          if (opts?.type === 'image/webp') {
+            return new Blob([new Uint8Array(1024)], { type: 'image/png' })
+          }
+          return new Blob([new Uint8Array(180)], { type: 'image/jpeg' })
+        }
+      }
+      vi.stubGlobal('document', undefined)
+      vi.stubGlobal('OffscreenCanvas', FakeIosOffscreenCanvas)
+
+      const canvas = createDefaultBakeCanvas(BAKED_BLOCK_WIDTH, BAKED_BLOCK_HEIGHT)
+      const encoded = await canvas.encodeWebP(BAKED_BLOCK_WEBP_QUALITY)
+      canvas.release()
+
+      expect(encoded?.type).toBe('image/jpeg')
+      expect(encoded?.size).toBe(180)
+      expect(convertCalls).toEqual([
+        { type: 'image/webp', quality: BAKED_BLOCK_WEBP_QUALITY },
+        { type: 'image/jpeg', quality: BAKED_BLOCK_JPEG_QUALITY },
+      ])
+    } finally {
+      vi.stubGlobal('OffscreenCanvas', originalOffscreen)
+      vi.stubGlobal('document', originalDocument)
+    }
+
+    // 4. Auto-saneamiento en Dexie: un bloque previo `image/png` se invalida, mientras `image/jpeg` y `image/webp` aciertan caché
+    await saveBakedMuralBlock({
+      monthKey: '2026-12',
+      blockId: 'block-png-legacy',
+      signatureHash: 'sig-png',
+      blob: new Blob([new Uint8Array(4096)], { type: 'image/png' }),
+      width: BAKED_BLOCK_WIDTH,
+      height: BAKED_BLOCK_HEIGHT,
+      updatedAt: 1000,
+    })
+    await saveBakedMuralBlock({
+      monthKey: '2026-12',
+      blockId: 'block-jpeg-ok',
+      signatureHash: 'sig-jpeg',
+      blob: new Blob([new Uint8Array(256)], { type: 'image/jpeg' }),
+      width: BAKED_BLOCK_WIDTH,
+      height: BAKED_BLOCK_HEIGHT,
+      updatedAt: 1000,
+    })
+
+    expect(await getBakedMuralBlock('2026-12', 'block-png-legacy', 'sig-png')).toBeNull()
+    const jpegHit = await getBakedMuralBlock('2026-12', 'block-jpeg-ok', 'sig-jpeg')
+    expect(jpegHit).not.toBeNull()
+    expect(jpegHit?.blob.type).toBe('image/jpeg')
   })
 })

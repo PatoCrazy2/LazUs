@@ -36,6 +36,8 @@ export const BAKED_BLOCK_WIDTH = 780
 export const BAKED_BLOCK_HEIGHT = Math.round(BAKED_BLOCK_WIDTH / MURAL_CANVAS_ASPECT_RATIO)
 /** Calidad WebP equilibrada para bloques cerrados del mural */
 export const BAKED_BLOCK_WEBP_QUALITY = 0.82
+/** Calidad JPEG para navegadores sin encoder WebP en Canvas (ej. iOS Safari) */
+export const BAKED_BLOCK_JPEG_QUALITY = 0.82
 /** Límite máximo de bloques WebP retenidos en Dexie con política LRU */
 export const MAX_BAKED_BLOCKS = 24
 
@@ -78,6 +80,36 @@ function hasIndexedDbSupport(): boolean {
   return typeof indexedDB !== 'undefined'
 }
 
+function isBlobOfMimeType(blob: Blob | null | undefined, expectedMime: string): boolean {
+  if (!blob || blob.size <= 0) return false
+  const normalized = (blob.type || '').toLowerCase().split(';')[0]?.trim()
+  return normalized === expectedMime
+}
+
+/**
+ * Codifica un Canvas a `image/webp` verificando estrictamente `blob.type === 'image/webp'`.
+ * En iOS Safari / WebKit, `canvas.toBlob('image/webp')` y `convertToBlob({ type: 'image/webp' })`
+ * degradan silenciosamente a `image/png` (~2 MB) en lugar de devolver `null`; en ese caso cae
+ * al encoder `image/jpeg` acelerado por hardware (~150–260 KB).
+ */
+export async function encodeCanvasWithWebPFallback(
+  encode: (mimeType: 'image/webp' | 'image/jpeg', quality: number) => Promise<Blob | null>,
+  quality: number
+): Promise<Blob | null> {
+  const webp = await encode('image/webp', quality).catch(() => null)
+  if (webp && isBlobOfMimeType(webp, 'image/webp')) {
+    return webp
+  }
+
+  const jpegQuality = Math.min(BAKED_BLOCK_JPEG_QUALITY, Math.max(0.5, quality))
+  const jpeg = await encode('image/jpeg', jpegQuality).catch(() => null)
+  if (jpeg && jpeg.size > 0) {
+    return jpeg
+  }
+
+  return webp && webp.size > 0 ? webp : null
+}
+
 export function buildBakedBlockKey(monthKey: string, blockId: string): string {
   return `${monthKey}:${blockId}`
 }
@@ -100,6 +132,10 @@ export async function getBakedMuralBlock(
     const existing = await db.mural_baked_blocks.get(key)
     if (!existing) return null
     if (existing.signatureHash !== expectedSignatureHash) {
+      return null
+    }
+    // Auto-sanar bloques PNG (~2 MB) cacheados previamente en iOS Safari por fallback silencioso de WebKit
+    if (!existing.blob || existing.blob.size === 0 || isBlobOfMimeType(existing.blob, 'image/png')) {
       return null
     }
     const touchedAt = now()
@@ -180,7 +216,7 @@ export async function invalidateBakedMuralBlock(
   }
 }
 
-function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarget {
+export function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarget {
   if (typeof document !== 'undefined') {
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -202,13 +238,16 @@ function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarge
         return canvas.getContext(contextId)
       },
       async encodeWebP(quality: number) {
-        const webp = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((out) => resolve(out), 'image/webp', quality)
-        )
-        if (webp && webp.size > 0) return webp
-        // Fallback seguro si algún navegador legado no soporta codificación WebP en Canvas
-        return await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((out) => resolve(out), 'image/jpeg', Math.min(0.88, quality + 0.04))
+        return await encodeCanvasWithWebPFallback(
+          (mimeType, q) =>
+            new Promise<Blob | null>((resolve) => {
+              try {
+                canvas.toBlob((out) => resolve(out), mimeType, q)
+              } catch {
+                resolve(null)
+              }
+            }),
+          quality
         )
       },
       release() {
@@ -237,14 +276,10 @@ function createDefaultBakeCanvas(width: number, height: number): BakeCanvasTarge
         return canvas.getContext(contextId)
       },
       async encodeWebP(quality: number) {
-        try {
-          return await canvas.convertToBlob({ type: 'image/webp', quality })
-        } catch {
-          return await canvas.convertToBlob({
-            type: 'image/jpeg',
-            quality: Math.min(0.88, quality + 0.04),
-          })
-        }
+        return await encodeCanvasWithWebPFallback(
+          (mimeType, q) => canvas.convertToBlob({ type: mimeType, quality: q }),
+          quality
+        )
       },
       release() {
         canvas.width = 0

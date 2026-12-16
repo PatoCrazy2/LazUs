@@ -4,6 +4,7 @@ import { clearLocalSessionData, db } from '../../src/db'
 import {
   createCutoutSessionBudget,
   DEFAULT_WORKER_IDLE_TERMINATE_MS,
+  downscaleImageBlob,
   EDGE_TOUCH_RATIO,
   extractUniformBackgroundCutoutPixels,
   FOREGROUND_SAFE_TOP_MARGIN_PCT,
@@ -1289,6 +1290,80 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     if (outcome.status === 'silhouette') {
       expect(outcome.result.blob).toBe(uniformBlob)
       expect(outcome.result.qualityScore).toBe(0.9)
+    }
+  })
+
+  it('21. Fase 3 iOS: downscaleImageBlob rechaza fallback silencioso image/png de Safari al pedir WebP y cae a image/jpeg', async () => {
+    const originalOffscreen = globalThis.OffscreenCanvas
+    const originalCreateImageBitmap = globalThis.createImageBitmap
+    const convertCalls: Array<{ type?: string; quality?: number }> = []
+    let bitmapClosed = false
+    let lastCanvasReleased = false
+
+    class FakeIosOffscreenCanvas {
+      width: number
+      height: number
+      constructor(w: number, h: number) {
+        this.width = w
+        this.height = h
+      }
+      getContext() {
+        return {
+          imageSmoothingEnabled: true,
+          imageSmoothingQuality: 'high',
+          drawImage: vi.fn(),
+        }
+      }
+      async convertToBlob(opts?: { type?: string; quality?: number }) {
+        convertCalls.push(opts ?? {})
+        if (opts?.type === 'image/webp') {
+          // Simula WebKit/iOS Safari degradando silenciosamente a PNG
+          return new Blob([new Uint8Array(2048)], { type: 'image/png' })
+        }
+        return new Blob([new Uint8Array(312)], { type: 'image/jpeg' })
+      }
+    }
+
+    const proxyCanvasCtor = new Proxy(FakeIosOffscreenCanvas, {
+      construct(Target, args) {
+        const inst = new Target(args[0] as number, args[1] as number)
+        return new Proxy(inst, {
+          set(target, prop, value) {
+            if (prop === 'width' && value === 0) {
+              lastCanvasReleased = true
+            }
+            return Reflect.set(target, prop, value)
+          },
+        })
+      },
+    })
+
+    try {
+      vi.stubGlobal('OffscreenCanvas', proxyCanvasCtor)
+      vi.stubGlobal('createImageBitmap', async () => ({
+        width: 2400,
+        height: 1800,
+        close: () => {
+          bitmapClosed = true
+        },
+      }))
+
+      const input = new Blob([new Uint8Array(4096)], { type: 'image/jpeg' })
+      const out = await downscaleImageBlob(input, 1080, { preferWebP: true, quality: 0.86 })
+
+      expect(out.width).toBe(1080)
+      expect(out.height).toBe(810)
+      expect(out.blob.type).toBe('image/jpeg')
+      expect(out.blob.size).toBe(312)
+      expect(bitmapClosed).toBe(true)
+      expect(lastCanvasReleased).toBe(true)
+      expect(convertCalls).toEqual([
+        { type: 'image/webp', quality: 0.86 },
+        { type: 'image/jpeg', quality: 0.86 },
+      ])
+    } finally {
+      vi.stubGlobal('OffscreenCanvas', originalOffscreen)
+      vi.stubGlobal('createImageBitmap', originalCreateImageBitmap)
     }
   })
 })

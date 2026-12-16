@@ -93,11 +93,14 @@ export {
 } from './utils/mural-blocks'
 export {
   BAKED_BLOCK_HEIGHT,
+  BAKED_BLOCK_JPEG_QUALITY,
   BAKED_BLOCK_WEBP_QUALITY,
   BAKED_BLOCK_WIDTH,
   bakeOrLoadMuralBlock,
   buildBakedBlockKey,
   clearInFlightMuralBakes,
+  createDefaultBakeCanvas,
+  encodeCanvasWithWebPFallback,
   getBakedMuralBlock,
   invalidateBakedMuralBlock,
   MAX_BAKED_BLOCKS,

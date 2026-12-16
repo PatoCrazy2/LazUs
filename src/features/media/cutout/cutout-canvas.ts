@@ -102,6 +102,12 @@ function releaseCanvas(canvas: Any2dCanvas): void {
   canvas.height = 0
 }
 
+function isBlobOfMimeType(blob: Blob | null | undefined, expectedMime: string): boolean {
+  if (!blob || blob.size <= 0) return false
+  const normalized = (blob.type || '').toLowerCase().split(';')[0]?.trim()
+  return normalized === expectedMime
+}
+
 function canvasToBlob(
   canvas: Any2dCanvas,
   mimeType: string,
@@ -220,12 +226,16 @@ export async function downscaleImageBlob(
       let resized: Blob | null = null
       if (preferWebP) {
         const webp = await canvasToBlob(canvas, 'image/webp', quality)
-        if (webp && webp.type === 'image/webp') {
+        // iOS Safari devuelve `image/png` al pedir `image/webp`; validar MIME estricto y tamaño > 0
+        if (webp && isBlobOfMimeType(webp, 'image/webp')) {
           resized = webp
         }
       }
       if (!resized) {
-        resized = await canvasToBlob(canvas, 'image/jpeg', quality)
+        const jpeg = await canvasToBlob(canvas, 'image/jpeg', quality)
+        if (jpeg && jpeg.size > 0) {
+          resized = jpeg
+        }
       }
 
       return {
