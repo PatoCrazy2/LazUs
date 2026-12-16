@@ -339,3 +339,22 @@ El workflow [.github/workflows/e2e.yml](../.github/workflows/e2e.yml) sube `play
    - **Network:** respuestas HTTP hacia `/api/*` (códigos `401`/`403`/`500` y payloads JSON en Blind Reveal).
    - **Console:** errores de runtime, IndexedDB/Dexie o cierre inesperado de WebSocket (`/api/realtime/ws`).
 4. Si el fallo ocurrió en **`webkit-iphone`** tras un merge a `main`, trátalo como bug prioritario: abre un fix inmediato o revierte el PR causante.
+
+---
+
+## 7. QA en Dispositivo Físico iOS (Safari / PWA Standalone) y Diagnóstico `?perf=1`
+
+Para validar cambios que afecten el **Mural / ONNX / Baking**, **WebGL / shaders**, **Service Worker / Web Push (APNs)**, **IndexedDB (Dexie)** o **reconexión WebSocket** en un iPhone físico (lo que Playwright WebKit en Linux no puede simular):
+
+- **Protocolo ejecutable paso a paso (7 escenarios + umbrales):** [docs/qa/IOS_REAL_DEVICE_QA_PROTOCOL.md](./qa/IOS_REAL_DEVICE_QA_PROTOCOL.md)
+- **Baseline medido en iPhone 16e (iOS 27.2.1):** [docs/qa/IOS_BASELINE_REPORT.md](./qa/IOS_BASELINE_REPORT.md)
+
+### Uso rápido del overlay opt-in `?perf=1` (100% cliente, Zero-PII, $0/mes)
+1. **Activar:** Abrir la URL de preview o producción añadiendo `?perf=1` (persiste solo en `sessionStorage.lazus_perf` durante esa sesión; sin `?perf=1` no monta el overlay ni instala `PerformanceObserver`, y jamás envía tráfico al Worker).
+2. **Capturar:** Tocar la pill `PERF` → **Medir FPS 5s** (opcional) → **Copiar JSON** (schema v1 con whitelist estricta Zero-PII).
+3. **Desactivar:** Tocar **Cerrar** en el panel o navegar con `?perf=0`.
+
+### Cuándo re-ejecutar el protocolo antes de un release
+- Cambios en `src/features/media/cutout/`, `mural-block-baker.ts`, `collage-renderer.ts` o `MuralBlockCanvas.tsx` (verificar `bake.samples` en `image/jpeg` `≤ 350 KB`, `exportPng` `< 3,000 ms` abriendo Share Sheet nativo y `0` Jetsam).
+- Cambios en shaders WebGL (`src/lib/liquidSilkShader.ts`, `LiquidSilkBackground`, `LiquidCrystalCard`) o `src/sw.ts` / Web Push / `realtime.client.ts`.
+
