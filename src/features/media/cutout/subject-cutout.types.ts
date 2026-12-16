@@ -113,6 +113,11 @@ export interface CutoutMaskProcessingOptions {
   maxFourEdgeAvgContactRatio?: number
   maxUncertainRatio?: number
   maxPerimeterComplexity?: number
+  /**
+   * Omite la pasada 5×5 de descontaminación RGB en la máscara de baja resolución cuando
+   * la composición HD posterior la ejecutará una sola vez sobre el recorte final.
+   */
+  skipEdgeDecontamination?: boolean
 }
 
 export interface CutoutMaskProcessingResult {

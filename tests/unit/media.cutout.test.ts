@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearLocalSessionData, db } from '../../src/db'
 import {
   createCutoutSessionBudget,
+  createRawRgbaBlob,
   DEFAULT_WORKER_IDLE_TERMINATE_MS,
   downscaleImageBlob,
   EDGE_TOUCH_RATIO,
@@ -16,6 +17,8 @@ import {
   MAX_MASK_UNCERTAIN_RATIO,
   MAX_PERIMETER_COMPLEXITY,
   MAX_RENDER_DIMENSION,
+  parseRawRgbaMimeDimensions,
+  prepareInferenceRgbaFromBlob,
   prewarmSubjectCutout,
   prioritizeMuralCutoutKeys,
   processCutoutMaskPixels,
@@ -24,6 +27,7 @@ import {
   SequentialCutoutQueue,
   SLOW_DEVICE_INFERENCE_MS,
   SLOW_DEVICE_MAX_AUTO_SILHOUETTES,
+  validateAndTrimCutoutRawRgba,
   WebSubjectCutoutProvider,
   type CutoutWorkerLike,
   type CutoutWorkerRequest,
@@ -824,10 +828,10 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
     })
   })
 
-  it('15. Resolución dual (600px ONNX / 1080px render), idle terminate 8s y omisión de doble downscale con alreadyDownscaled', async () => {
+  it('15. Resolución dual (600px ONNX / 1080px render), idle terminate 30s y omisión de doble downscale con alreadyDownscaled', async () => {
     expect(MAX_CUTOUT_INFERENCE_DIM).toBe(600)
     expect(MAX_RENDER_DIMENSION).toBe(1080)
-    expect(DEFAULT_WORKER_IDLE_TERMINATE_MS).toBe(8_000)
+    expect(DEFAULT_WORKER_IDLE_TERMINATE_MS).toBe(30_000)
 
     const smallBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/webp' })
     const hdBlob = new Blob([new Uint8Array([4, 5, 6, 7])], { type: 'image/webp' })
@@ -1361,6 +1365,190 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
         { type: 'image/webp', quality: 0.86 },
         { type: 'image/jpeg', quality: 0.86 },
       ])
+    } finally {
+      vi.stubGlobal('OffscreenCanvas', originalOffscreen)
+      vi.stubGlobal('createImageBitmap', originalCreateImageBitmap)
+    }
+  })
+
+  it('22. Fase 3 iOS: fast-path Zero-PNG (image/x-rgba8 + skipEdgeDecontamination) preserva paridad 1:1 de métricas y reutiliza el bitmap HD con 1 sola decodificación', async () => {
+    // 1. Round-trip de cabecera MIME `image/x-rgba8;width=W;height=H`
+    expect(parseRawRgbaMimeDimensions('image/x-rgba8;width=1024;height=1024')).toEqual({
+      width: 1024,
+      height: 1024,
+    })
+    expect(parseRawRgbaMimeDimensions('image/png')).toBeNull()
+    expect(parseRawRgbaMimeDimensions('image/x-rgba8;width=0;height=100')).toBeNull()
+
+    // 2. Paridad exacta de métricas geométricas y máscara alfa entre `skipEdgeDecontamination: true` y `false`
+    const w = 60
+    const h = 80
+    const baseData = new Uint8ClampedArray(w * h * 4)
+    for (let y = 14; y < 66; y++) {
+      for (let x = 12; x < 48; x++) {
+        const p = (y * w + x) * 4
+        const isBorder = x === 12 || x === 47 || y === 14 || y === 65
+        baseData[p] = 210
+        baseData[p + 1] = 175
+        baseData[p + 2] = 150
+        baseData[p + 3] = isBorder ? 140 : 255
+      }
+    }
+    const copyFull = new Uint8ClampedArray(baseData)
+    const copySkipped = new Uint8ClampedArray(baseData)
+    const fullRes = processCutoutMaskPixels(copyFull, w, h, { skipEdgeDecontamination: false })
+    const skippedRes = processCutoutMaskPixels(copySkipped, w, h, { skipEdgeDecontamination: true })
+
+    expect(skippedRes).toEqual(fullRes)
+    expect(skippedRes.valid).toBe(true)
+    for (let i = 0; i < w * h; i++) {
+      expect(copySkipped[i * 4 + 3]).toBe(copyFull[i * 4 + 3])
+      if (copySkipped[i * 4 + 3] === 0) {
+        expect(copySkipped[i * 4]).toBe(0)
+        expect(copySkipped[i * 4 + 1]).toBe(0)
+        expect(copySkipped[i * 4 + 2]).toBe(0)
+      }
+    }
+
+    // 3. Flujo `prepareInferenceRgbaFromBlob` -> `validateAndTrimCutoutRawRgba` con 1 sola decodificación HD
+    const originalOffscreen = globalThis.OffscreenCanvas
+    const originalCreateImageBitmap = globalThis.createImageBitmap
+    let decodeCalls = 0
+    let bitmapClosed = false
+    const createdCanvases: Array<{ width: number; height: number; released: boolean }> = []
+
+    class FakeRgbaOffscreenCanvas {
+      private _w: number
+      private _h: number
+      private buffer: Uint8ClampedArray
+      private tracker: { width: number; height: number; released: boolean }
+
+      constructor(cw: number, ch: number) {
+        this._w = cw
+        this._h = ch
+        this.buffer = new Uint8ClampedArray(cw * ch * 4)
+        this.tracker = { width: cw, height: ch, released: false }
+        createdCanvases.push(this.tracker)
+      }
+      get width() {
+        return this._w
+      }
+      set width(v: number) {
+        this._w = v
+        if (v === 0) this.tracker.released = true
+      }
+      get height() {
+        return this._h
+      }
+      set height(v: number) {
+        this._h = v
+      }
+      getContext() {
+        return {
+          imageSmoothingEnabled: true,
+          imageSmoothingQuality: 'high',
+          globalCompositeOperation: 'source-over',
+          createImageData: (iw: number, ih: number) => ({
+            data: new Uint8ClampedArray(iw * ih * 4),
+            width: iw,
+            height: ih,
+          }),
+          putImageData: (img: { data: Uint8ClampedArray }) => {
+            this.buffer.set(img.data.subarray(0, this.buffer.length))
+          },
+          getImageData: (_sx: number, _sy: number, sw: number, sh: number) => ({
+            data: new Uint8ClampedArray(this.buffer.subarray(0, sw * sh * 4)),
+            width: sw,
+            height: sh,
+          }),
+          drawImage: (source: unknown) => {
+            if (source instanceof FakeRgbaOffscreenCanvas) {
+              // Rellenar sujeto sólido centrado en el lienzo de destino preservando el alfa de la máscara
+              for (let y = 0; y < this._h; y++) {
+                for (let x = 0; x < this._w; x++) {
+                  const p = (y * this._w + x) * 4
+                  const inSubject =
+                    x >= Math.floor(this._w * 0.2) &&
+                    x < Math.ceil(this._w * 0.8) &&
+                    y >= Math.floor(this._h * 0.2) &&
+                    y < Math.ceil(this._h * 0.8)
+                  this.buffer[p] = 200
+                  this.buffer[p + 1] = 160
+                  this.buffer[p + 2] = 140
+                  this.buffer[p + 3] = inSubject ? 255 : 0
+                }
+              }
+            } else {
+              // Fuente ImageBitmap inicial: opaca RGB
+              for (let i = 0; i < this._w * this._h; i++) {
+                const p = i * 4
+                this.buffer[p] = 200
+                this.buffer[p + 1] = 160
+                this.buffer[p + 2] = 140
+                this.buffer[p + 3] = 255
+              }
+            }
+          },
+        }
+      }
+      async convertToBlob(opts?: { type?: string }) {
+        return new Blob([new Uint8Array([137, 80, 78, 71])], { type: opts?.type || 'image/png' })
+      }
+    }
+
+    try {
+      vi.stubGlobal('OffscreenCanvas', FakeRgbaOffscreenCanvas)
+      vi.stubGlobal('createImageBitmap', async () => {
+        decodeCalls += 1
+        return {
+          width: 810,
+          height: 1080,
+          close: () => {
+            bitmapClosed = true
+          },
+        }
+      })
+
+      const hdInputBlob = new Blob([new Uint8Array(1024)], { type: 'image/jpeg' })
+      const prepared = await prepareInferenceRgbaFromBlob(hdInputBlob, 600)
+      expect(prepared).not.toBeNull()
+      expect(prepared!.width).toBe(450)
+      expect(prepared!.height).toBe(600)
+      expect(prepared!.rgbaBlob.type).toBe('image/x-rgba8;width=450;height=600')
+      expect(prepared!.highResResource).not.toBeNull()
+      expect(decodeCalls).toBe(1)
+
+      // Simular salida `image/x-rgba8;width=450;height=600` (0 encode PNG)
+      const maskRgba = new Uint8ClampedArray(450 * 600 * 4)
+      for (let y = 120; y < 480; y++) {
+        for (let x = 90; x < 360; x++) {
+          maskRgba[(y * 450 + x) * 4 + 3] = 255
+        }
+      }
+      const rawMaskBlob = createRawRgbaBlob(maskRgba, 450, 600)
+
+      const evaluated = await validateAndTrimCutoutRawRgba(
+        rawMaskBlob,
+        prepared!.data,
+        prepared!.width,
+        prepared!.height,
+        {
+          maxDimension: MAX_RENDER_DIMENSION,
+          highResSourceBlob: hdInputBlob,
+          preDecodedHighRes: prepared!.highResResource,
+        }
+      )
+
+      prepared!.release()
+
+      expect(evaluated.valid).toBe(true)
+      expect(evaluated.blob?.type).toBe('image/png')
+      expect(evaluated.width).toBeGreaterThan(450)
+      expect(evaluated.height).toBeGreaterThan(600)
+      // Reutilizó `preDecodedHighRes` sin volver a llamar a `createImageBitmap`
+      expect(decodeCalls).toBe(1)
+      expect(bitmapClosed).toBe(true)
+      expect(createdCanvases.every((c) => c.released)).toBe(true)
     } finally {
       vi.stubGlobal('OffscreenCanvas', originalOffscreen)
       vi.stubGlobal('createImageBitmap', originalCreateImageBitmap)
