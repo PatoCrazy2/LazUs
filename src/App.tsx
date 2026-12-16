@@ -6,7 +6,7 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router'
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ensureStoragePersistence } from './db'
 import { initPerfDiagnostics, recordStoragePersisted } from './lib/perfDiagnostics'
 import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
@@ -71,6 +71,28 @@ const LazyPushSettingsModal = lazy(() =>
     default: m.PushSettingsModal,
   }))
 )
+
+class LazyModalErrorBoundary extends Component<
+  { children: ReactNode; onError?: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  componentDidCatch() {
+    this.props.onError?.()
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return null
+    }
+    return this.props.children
+  }
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -286,8 +308,9 @@ function PairedAppShellContent({
   useEffect(() => {
     if (typeof window === 'undefined') return
     const prefetchSecondaryTabs = () => {
-      void loadMomentsPage()
-      void loadUsPage()
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+      void loadMomentsPage().catch(() => undefined)
+      void loadUsPage().catch(() => undefined)
     }
     if (typeof window.requestIdleCallback === 'function') {
       const idleId = window.requestIdleCallback(prefetchSecondaryTabs, { timeout: 2500 })
@@ -460,23 +483,27 @@ function PairedAppShellContent({
 
         {/* Pairing Settings Modal (se cierra automáticamente al vincularse en tiempo real) */}
         {hasOpenedPairingModal && (
-          <Suspense fallback={null}>
-            <LazyPairingSettingsModal
-              isOpen={isPairingModalOpen && !partner}
-              onClose={() => setIsPairingModalOpen(false)}
-            />
-          </Suspense>
+          <LazyModalErrorBoundary onError={() => setIsPairingModalOpen(false)}>
+            <Suspense fallback={null}>
+              <LazyPairingSettingsModal
+                isOpen={isPairingModalOpen && !partner}
+                onClose={() => setIsPairingModalOpen(false)}
+              />
+            </Suspense>
+          </LazyModalErrorBoundary>
         )}
 
         {/* Push Notifications Settings Modal */}
         {hasOpenedPushModal && (
-          <Suspense fallback={null}>
-            <LazyPushSettingsModal
-              isOpen={isPushModalOpen}
-              onClose={() => setIsPushModalOpen(false)}
-              partnerName={partnerFirstName}
-            />
-          </Suspense>
+          <LazyModalErrorBoundary onError={() => setIsPushModalOpen(false)}>
+            <Suspense fallback={null}>
+              <LazyPushSettingsModal
+                isOpen={isPushModalOpen}
+                onClose={() => setIsPushModalOpen(false)}
+                partnerName={partnerFirstName}
+              />
+            </Suspense>
+          </LazyModalErrorBoundary>
         )}
       </div>
     </AppShellContext.Provider>

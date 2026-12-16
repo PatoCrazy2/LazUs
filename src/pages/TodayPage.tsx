@@ -108,6 +108,9 @@ export function TodayPage() {
 
   const handleActivitySealed = () => {
     setIsSealing(false)
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return
+    }
     if (shouldShowPostSealPushModal(pushUiState, user?.id)) {
       markPostSealPushModalSeen(user?.id)
       openPushModal()
