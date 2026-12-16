@@ -3,6 +3,7 @@ export {
   detectLowEndCutoutHardware,
   isSlowCutoutDeviceDetected,
   prioritizeMuralCutoutKeys,
+  recordCutoutInferenceDuration,
   resetSlowCutoutDeviceDetection,
   SLOW_DEVICE_INFERENCE_MS,
   SLOW_DEVICE_MAX_AUTO_SILHOUETTES,
@@ -23,6 +24,7 @@ export {
   runWithBoundedConcurrency,
   SequentialCutoutQueue,
   setSubjectCutoutProvider,
+  type CutoutQueuePriority,
   type GetOrCreateSubjectCutoutParams,
   type PrewarmSubjectCutoutOptions,
 } from './cutout-cache.service'

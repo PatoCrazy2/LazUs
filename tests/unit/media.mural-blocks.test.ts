@@ -12,6 +12,7 @@ import {
   MAX_ACTIVE_MURAL_BLOCKS,
   MAX_BAKED_BLOCKS,
   PORTRAIT_BACKDROP_FOCAL_Y,
+  SLOW_DEVICE_INFERENCE_MS,
   bakeOrLoadMuralBlock,
   buildBakedBlockKey,
   clearInFlightMuralBakes,
@@ -22,13 +23,18 @@ import {
   findCenteredMuralBlockIndex,
   formatMuralBlockDateRange,
   getBakedMuralBlock,
+  getCachedSubjectCutout,
   partitionPhotosIntoMuralBlocks,
   pruneBakedMuralBlocks,
   renderMonthlyCollageCanvas,
+  resetSlowCutoutDeviceDetection,
+  resetSubjectCutoutProvider,
   saveBakedMuralBlock,
+  setSubjectCutoutProvider,
   type BakeCanvasTarget,
   type ExportCanvasTarget,
   type MonthlyYopePhotoItem,
+  type SubjectCutoutProvider,
   type SubjectCutoutResult,
 } from '../../src/features/media'
 
@@ -149,11 +155,15 @@ function createFakeCutout(mediaKey: string, hasSilhouette = true): SubjectCutout
 describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización O(1)', () => {
   beforeEach(async () => {
     clearInFlightMuralBakes()
+    resetSlowCutoutDeviceDetection()
+    resetSubjectCutoutProvider()
     await clearLocalSessionData()
   })
 
   afterEach(async () => {
     clearInFlightMuralBakes()
+    resetSlowCutoutDeviceDetection()
+    resetSubjectCutoutProvider()
     await clearLocalSessionData()
     vi.restoreAllMocks()
   })
@@ -753,5 +763,160 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
     const jpegHit = await getBakedMuralBlock('2026-12', 'block-jpeg-ok', 'sig-jpeg')
     expect(jpegHit).not.toBeNull()
     expect(jpegHit?.blob.type).toBe('image/jpeg')
+  })
+
+  it('Fase 3 iOS: baking progresivo en 2 fases emite preview estático inmediato antes de ONNX, prioriza frontales y libera todos los Canvas', async () => {
+    const photos = makePhotosNewestFirst(6)
+    const events: string[] = []
+    const resolvedOrder: string[] = []
+    const preloadedChecks: boolean[] = []
+    const canvases: Array<ReturnType<typeof createMockBakeCanvas>> = []
+
+    const fakeImg = {
+      width: 600,
+      height: 800,
+      naturalWidth: 600,
+      naturalHeight: 800,
+    } as HTMLImageElement
+
+    const fetchSourceBlob = vi.fn(async (mediaKey: string) => {
+      events.push(`fetch:${mediaKey}`)
+      return new Blob([`src-${mediaKey}`], { type: 'image/jpeg' })
+    })
+
+    const resolveCutout = vi.fn(
+      async (mediaKey: string, _signedUrl?: string | null, preloadedBlob?: Blob) => {
+        events.push(`onnx:${mediaKey}`)
+        resolvedOrder.push(mediaKey)
+        preloadedChecks.push(Boolean(preloadedBlob))
+        return createFakeCutout(mediaKey, true)
+      }
+    )
+
+    let previewDbCount = -1
+    const onPreviewReady = vi.fn(() => {
+      events.push('preview-ready')
+    })
+
+    const result = await bakeOrLoadMuralBlock({
+      monthKey: '2026-12',
+      blockId: 'block-progressive',
+      photos,
+      layoutPrefs: { shuffleSeed: 0, modeOverrides: {} },
+      surface: 'obsidian',
+      cutoutPriority: 'low',
+      onPreviewReady: (preview) => {
+        onPreviewReady(preview)
+        // En el instante del preview todavía no se ha ejecutado ninguna inferencia ONNX
+        expect(resolveCutout).not.toHaveBeenCalled()
+        void db.mural_baked_blocks.count().then((c) => {
+          previewDbCount = c
+        })
+      },
+      deps: {
+        getCachedCutout: async () => null,
+        fetchSourceBlob,
+        resolveCutout,
+        loadImageFromBlob: async () => fakeImg,
+        createCanvas: () => {
+          const mock = createMockBakeCanvas()
+          canvases.push(mock)
+          return mock.target
+        },
+        now: () => 5_000,
+      },
+    })
+
+    expect(onPreviewReady).toHaveBeenCalledTimes(1)
+    expect(fetchSourceBlob).toHaveBeenCalledTimes(6)
+    expect(resolveCutout).toHaveBeenCalledTimes(6)
+    // Todas las llamadas a resolveCutout reutilizaron el Blob ya descargado (0 descargas duplicadas)
+    expect(preloadedChecks.every(Boolean)).toBe(true)
+    // El preview se emitió ANTES de iniciar la primera inferencia ONNX
+    expect(events.indexOf('preview-ready')).toBeLessThan(events.indexOf(`onnx:${resolvedOrder[0]!}`))
+    // Para 6 fotos (4 backdrop + 2 foreground), las 2 frontales (índices 4 y 5) se procesan primero
+    expect(resolvedOrder.slice(0, 2)).toEqual([photos[4]!.mediaKey, photos[5]!.mediaKey])
+    // Ambos Canvas (preview y definitivo) fueron liberados en finally
+    expect(canvases).toHaveLength(2)
+    expect(canvases.every((c) => c.released())).toBe(true)
+    // Solo el bloque definitivo se persistió en Dexie
+    expect(result.fromCache).toBe(false)
+    expect(previewDbCount).toBe(0)
+    expect(await db.mural_baked_blocks.count()).toBe(1)
+  })
+
+  it('Fase 3 iOS: en dispositivo lento con useAdaptiveBudget=true, un bloque de 10 fotos solo recorta las 6 frontales, difiere las 4 de tapiz sin envenenar Dexie y queda estático en caché', async () => {
+    const photos = makePhotosNewestFirst(10)
+    const extractOutcome = vi.fn(async () => ({
+      status: 'silhouette' as const,
+      result: {
+        blob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' }),
+        width: 600,
+        height: 800,
+        coverage: 0.35,
+        qualityScore: 0.88,
+        touchesEdges: { top: false, right: false, bottom: false, left: false },
+        durationMs: SLOW_DEVICE_INFERENCE_MS + 1_200,
+      },
+    }))
+    const slowProvider: SubjectCutoutProvider = {
+      id: 'ios-slow-mock',
+      extractSubjectCutout: vi.fn(),
+      extractSubjectCutoutOutcome: extractOutcome,
+    }
+    setSubjectCutoutProvider(slowProvider)
+
+    const fakeImg = {
+      width: 600,
+      height: 800,
+      naturalWidth: 600,
+      naturalHeight: 800,
+    } as HTMLImageElement
+
+    const previewSpy = vi.fn()
+    const first = await bakeOrLoadMuralBlock({
+      monthKey: '2026-12',
+      blockId: 'block-slow-10',
+      photos,
+      layoutPrefs: { shuffleSeed: 0, modeOverrides: {} },
+      surface: 'obsidian',
+      cutoutPriority: 'low',
+      useAdaptiveBudget: true,
+      onPreviewReady: previewSpy,
+      deps: {
+        fetchSourceBlob: async (k) => new Blob([`img-${k}`], { type: 'image/jpeg' }),
+        loadImageFromBlob: async () => fakeImg,
+        createCanvas: () => createMockBakeCanvas().target,
+        now: () => 10_000,
+      },
+    })
+
+    expect(previewSpy).toHaveBeenCalledTimes(1)
+    expect(first.fromCache).toBe(false)
+    // En un bloque de 10 fotos (4 backdrop + 6 foreground), solo corre ONNX en las 6 frontales
+    expect(extractOutcome).toHaveBeenCalledTimes(6)
+    // Las 4 fotos diferidas del tapiz NO envenenaron `db.subject_cutouts` con falsos paisajes
+    expect(await db.subject_cutouts.count()).toBe(6)
+    for (const backdropPhoto of photos.slice(0, 4)) {
+      expect(await getCachedSubjectCutout(backdropPhoto.mediaKey)).toBeNull()
+    }
+
+    // Siguiente apertura: carga 100% estática desde `db.mural_baked_blocks` (0 ONNX, 0 red)
+    extractOutcome.mockClear()
+    const second = await bakeOrLoadMuralBlock({
+      monthKey: '2026-12',
+      blockId: 'block-slow-10',
+      photos,
+      layoutPrefs: { shuffleSeed: 0, modeOverrides: {} },
+      surface: 'obsidian',
+      useAdaptiveBudget: true,
+      deps: {
+        loadImageFromBlob: async () => fakeImg,
+        createCanvas: () => createMockBakeCanvas().target,
+        now: () => 11_000,
+      },
+    })
+    expect(second.fromCache).toBe(true)
+    expect(extractOutcome).not.toHaveBeenCalled()
   })
 })

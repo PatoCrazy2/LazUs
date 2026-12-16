@@ -37,6 +37,21 @@ export function isSlowCutoutDeviceDetected(): boolean {
   return sessionSlowDeviceDetected || detectLowEndCutoutHardware()
 }
 
+/**
+ * Registra la duración real de una inferencia ONNX a nivel de sesión (compartida entre
+ * bloque `live`, bloques `baked` y prewarm) para activar el presupuesto adaptativo en iOS
+ * donde `navigator.deviceMemory` no existe.
+ */
+export function recordCutoutInferenceDuration(
+  durationMs?: number,
+  slowThresholdMs: number = SLOW_DEVICE_INFERENCE_MS
+): boolean {
+  if (typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= slowThresholdMs) {
+    sessionSlowDeviceDetected = true
+  }
+  return sessionSlowDeviceDetected
+}
+
 export function resetSlowCutoutDeviceDetection(): void {
   sessionSlowDeviceDetected = false
 }
@@ -91,7 +106,7 @@ export function prioritizeMuralCutoutKeys(mediaKeys: readonly string[]): string[
   const count = mediaKeys.length
   if (count <= 3) return [...mediaKeys]
 
-  const targetBackdropCount = count <= 5 ? 2 : count <= 9 ? 4 : 6
+  const targetBackdropCount = count <= 5 ? 2 : count <= 10 ? 4 : 6
   if (targetBackdropCount >= count) return [...mediaKeys]
 
   const foregroundCandidates = mediaKeys.slice(targetBackdropCount)

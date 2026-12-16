@@ -22,6 +22,7 @@ import {
   prewarmSubjectCutout,
   prioritizeMuralCutoutKeys,
   processCutoutMaskPixels,
+  recordCutoutInferenceDuration,
   resetSlowCutoutDeviceDetection,
   runWithBoundedConcurrency,
   SequentialCutoutQueue,
@@ -1553,5 +1554,53 @@ describe('SubjectCutoutProvider + Limpieza HD de máscara + Dexie v7', () => {
       vi.stubGlobal('OffscreenCanvas', originalOffscreen)
       vi.stubGlobal('createImageBitmap', originalCreateImageBitmap)
     }
+  })
+
+  it('23. Fase 3 iOS: SequentialCutoutQueue prioriza high > normal > low manteniendo concurrencia = 1 y recordCutoutInferenceDuration comparte detección de dispositivo lento', async () => {
+    const queue = new SequentialCutoutQueue()
+    let active = 0
+    let maxConcurrent = 0
+    const executionOrder: string[] = []
+
+    const makeTask = (label: string, delayMs: number, priority: 'high' | 'normal' | 'low') =>
+      queue.enqueue(async () => {
+        active += 1
+        maxConcurrent = Math.max(maxConcurrent, active)
+        executionOrder.push(label)
+        await new Promise((r) => setTimeout(r, delayMs))
+        active -= 1
+        return label
+      }, priority)
+
+    // Primer tarea inicia de inmediato; las siguientes se ordenan por prioridad y FIFO dentro del mismo nivel
+    const pFirst = makeTask('running-low', 20, 'low')
+    const pLow1 = makeTask('low-1', 5, 'low')
+    const pLow2 = makeTask('low-2', 5, 'low')
+    const pNormal = makeTask('normal-1', 5, 'normal')
+    const pHigh1 = makeTask('high-1', 5, 'high')
+    const pHigh2 = makeTask('high-2', 5, 'high')
+
+    await Promise.all([pFirst, pLow1, pLow2, pNormal, pHigh1, pHigh2])
+
+    expect(maxConcurrent).toBe(1)
+    expect(executionOrder).toEqual([
+      'running-low',
+      'high-1',
+      'high-2',
+      'normal-1',
+      'low-1',
+      'low-2',
+    ])
+
+    // Detección compartida de dispositivo lento por duración >= SLOW_DEVICE_INFERENCE_MS
+    resetSlowCutoutDeviceDetection()
+    const freshBudget = createCutoutSessionBudget({
+      hardware: { deviceMemory: 8, hardwareConcurrency: 6 },
+    })
+    expect(freshBudget.isSlowDevice()).toBe(false)
+    expect(recordCutoutInferenceDuration(4_000)).toBe(false)
+    expect(freshBudget.isSlowDevice()).toBe(false)
+    expect(recordCutoutInferenceDuration(SLOW_DEVICE_INFERENCE_MS + 100)).toBe(true)
+    expect(freshBudget.isSlowDevice()).toBe(true)
   })
 })

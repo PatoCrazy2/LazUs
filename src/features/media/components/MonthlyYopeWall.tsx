@@ -201,6 +201,8 @@ export function MonthlyYopeWall({
             layoutPrefs: savedPrefs,
             surface: isFullScreen ? 'obsidian' : 'light',
             silkPalette: silkThemeStore.getPalette(),
+            cutoutPriority: 'low',
+            useAdaptiveBudget: true,
           })
         )
         .catch(() => undefined)
