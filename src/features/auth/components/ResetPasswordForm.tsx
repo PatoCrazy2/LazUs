@@ -1,6 +1,6 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowRight, Check, CheckCircle2, Eye, EyeOff, Loader2, Lock, X } from 'lucide-react'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import lazusChromeButton from '../../../assets/lazus-chrome-button.webp'
 import { ResetPasswordInputSchema } from '../../../../shared'
 import { AuthApiError, authApi } from '../api/auth.api'
@@ -11,9 +11,12 @@ export function ResetPasswordForm() {
   // Extract token from search params: /reset-password?token=...
   const search = useSearch({ strict: false }) as { token?: string }
 
-  // Retain token in memory ref, then purge it from URL immediately
-  const tokenRef = useRef<string>(search.token || '')
-  const [hasPurgedUrl, setHasPurgedUrl] = useState(false)
+  // Retain token in component state, then purge it from URL immediately
+  const [capturedToken, setCapturedToken] = useState<string | null>(() => search.token ?? null)
+  if (search.token && search.token !== capturedToken) {
+    setCapturedToken(search.token)
+  }
+  const activeToken = capturedToken ?? search.token ?? null
 
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -36,12 +39,10 @@ export function ResetPasswordForm() {
 
   // 1.4: Purga sincronizada del token con TanStack Router
   useEffect(() => {
-    if (search.token && !hasPurgedUrl) {
-      tokenRef.current = search.token
-      setHasPurgedUrl(true)
+    if (search.token) {
       void navigate({ to: '/reset-password', search: {}, replace: true })
     }
-  }, [search.token, hasPurgedUrl, navigate])
+  }, [search.token, navigate])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -50,7 +51,7 @@ export function ResetPasswordForm() {
     setServerError(null)
     setFieldErrors({})
 
-    if (!tokenRef.current) {
+    if (!activeToken) {
       setServerError('No se encontró un token de recuperación válido o el enlace ya expiró.')
       return
     }
@@ -61,7 +62,7 @@ export function ResetPasswordForm() {
     }
 
     const validation = ResetPasswordInputSchema.safeParse({
-      token: tokenRef.current,
+      token: activeToken,
       newPassword,
     })
 
@@ -152,7 +153,7 @@ export function ResetPasswordForm() {
               </div>
             )}
 
-            {!tokenRef.current && !search.token ? (
+            {!activeToken ? (
               <div className="text-center space-y-4 py-5 px-4 rounded-[22px] bg-white/70 backdrop-blur-md border border-white/80 shadow-sm">
                 <p className="text-[13.5px] text-[#52525B]">
                   El enlace es inválido o no contiene un token de recuperación.

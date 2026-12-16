@@ -2,41 +2,22 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  Outlet,
+  lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
 import { type TapIntent, TapIntentSchema } from '../shared'
-import {
-  AuthLayout,
-  ForgotPasswordModal,
-  LoginForm,
-  RegisterForm,
-  ResetPasswordForm,
-  VerifyEmailCard,
-} from './features/auth/components'
+import { GuestLayout, RootComponent } from './components/layout/RouteShells'
+import { LoginForm } from './features/auth/components/LoginForm'
+import { RegisterForm } from './features/auth/components/RegisterForm'
 import type { AuthContextValue } from './features/auth/hooks/useAuth'
-import { LinkResolverPage } from './features/couple/components/LinkResolverPage'
-import { TapResolverPage } from './features/nfc'
-import { PrivacyPolicyPage, TermsOfServicePage } from './pages/LegalPages'
 
 export interface RouterContext {
   auth: AuthContextValue
 }
 
 // 1. Root Route: Instant-On rendering (no double splash on /login or guest routes)
-const PROTECTED_APP_PATHS = new Set(['/', '/moments', '/us'])
-
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: function RootComponent() {
-    const context = rootRoute.useRouteContext()
-    const isProtectedAppPath =
-      typeof window !== 'undefined' && PROTECTED_APP_PATHS.has(window.location.pathname)
-
-    if (isProtectedAppPath && !context.auth?.hasResolvedInitialAuth) {
-      return <div className="min-h-[100dvh] bg-white" aria-busy="true" />
-    }
-    return <Outlet />
-  },
+  component: RootComponent,
 })
 
 // 2. Guest Layout Route: Shell for Login, Register, Forgot Password, Reset Password
@@ -61,9 +42,7 @@ const guestLayoutRoute = createRoute({
       throw redirect({ to: '/' })
     }
   },
-  component: function GuestLayout() {
-    return <AuthLayout />
-  },
+  component: GuestLayout,
 })
 
 // Guest child routes
@@ -82,7 +61,10 @@ const registerRoute = createRoute({
 const forgotPasswordRoute = createRoute({
   getParentRoute: () => guestLayoutRoute,
   path: '/forgot-password',
-  component: ForgotPasswordModal,
+  component: lazyRouteComponent(
+    () => import('./features/auth/components/ForgotPasswordModal'),
+    'ForgotPasswordModal'
+  ),
 })
 
 const resetPasswordRoute = createRoute({
@@ -93,7 +75,10 @@ const resetPasswordRoute = createRoute({
       token: typeof search.token === 'string' ? search.token : undefined,
     }
   },
-  component: ResetPasswordForm,
+  component: lazyRouteComponent(
+    () => import('./features/auth/components/ResetPasswordForm'),
+    'ResetPasswordForm'
+  ),
 })
 
 // 3. Dual-Access Verify Email Route: accessible with or without active session
@@ -105,33 +90,33 @@ const verifyEmailRoute = createRoute({
       token: typeof search.token === 'string' ? search.token : undefined,
     }
   },
-  component: function VerifyEmailPage() {
-    return (
-      <AuthLayout>
-        <VerifyEmailCard />
-      </AuthLayout>
-    )
-  },
+  component: lazyRouteComponent(
+    () => import('./features/auth/components/VerifyEmailPage'),
+    'VerifyEmailPage'
+  ),
 })
 
 // 4. Dual-Access NFC / Deep Link Route (/link/:identifier)
 const linkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/link/$identifier',
-  component: LinkResolverPage,
+  component: lazyRouteComponent(
+    () => import('./features/couple/components/LinkResolverPage'),
+    'LinkResolverPage'
+  ),
 })
 
 // 4b. Public Legal Routes (/privacy, /terms) — accessible with or without session (required for OAuth / stores)
 const privacyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/privacy',
-  component: PrivacyPolicyPage,
+  component: lazyRouteComponent(() => import('./pages/LegalPages'), 'PrivacyPolicyPage'),
 })
 
 const termsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/terms',
-  component: TermsOfServicePage,
+  component: lazyRouteComponent(() => import('./pages/LegalPages'), 'TermsOfServicePage'),
 })
 
 // 5. Instant NFC Bracelet Deep Link Route (/tap/:tagId) - Zero Web NFC API dependency
@@ -147,7 +132,10 @@ export const tapRoute = createRoute({
       })
     }
   },
-  component: TapResolverPage,
+  component: lazyRouteComponent(
+    () => import('./features/nfc/components/TapResolverPage'),
+    'TapResolverPage'
+  ),
 })
 
 // 6. Authenticated Layout & Child Routes: Guarded couple space (/, /moments, /us)

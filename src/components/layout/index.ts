@@ -8,6 +8,7 @@ export {
   type AppNavTab,
   type FloatingBottomNavProps,
 } from './FloatingBottomNav'
+export { buildPinchedPillPath } from './pinchedPillPath'
 export { PwaUpdateToast } from './PwaUpdateToast'
 export {
   TabCascadeContainer,

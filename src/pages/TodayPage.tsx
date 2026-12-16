@@ -18,12 +18,12 @@ import { AffectionGestureCard } from '../features/affection'
 import { useAuth } from '../features/auth/hooks/useAuth'
 import { useCouple } from '../features/couple/hooks/useCouple'
 import { CaptureMomentButton } from '../features/media/capture'
+import { ContextualPushPrompt } from '../features/notifications/components/ContextualPushPrompt'
+import { usePushNotifications } from '../features/notifications/hooks/usePushNotifications'
 import {
-  ContextualPushPrompt,
   markPostSealPushModalSeen,
   shouldShowPostSealPushModal,
-  usePushNotifications,
-} from '../features/notifications'
+} from '../features/notifications/utils/postSealModal'
 import type { TodayFocusTarget } from '../router'
 
 const NFC_TIP_STORAGE_KEY_PREFIX = 'lazus_nfc_bracelet_tip_dismissed'

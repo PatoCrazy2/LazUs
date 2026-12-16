@@ -85,6 +85,15 @@ export function PostAuthOnboarding({
   const shouldReduceMotion = Boolean(useReducedMotion())
   const [step, setStep] = useState<OnboardingStep>(initialStep ?? 'welcome')
   const [isNfcRadarOpen, setIsNfcRadarOpen] = useState(Boolean(initialNfcRadarOpen))
+  const [prevInitialNfcRadarOpen, setPrevInitialNfcRadarOpen] = useState(
+    Boolean(initialNfcRadarOpen)
+  )
+  if (Boolean(initialNfcRadarOpen) !== prevInitialNfcRadarOpen) {
+    setPrevInitialNfcRadarOpen(Boolean(initialNfcRadarOpen))
+    if (initialNfcRadarOpen) {
+      setIsNfcRadarOpen(true)
+    }
+  }
   const firstName = extractFirstName(displayName)
 
   // Auto-advance from Step 1 to Step 2 as soon as a claimed bracelet is detected
@@ -92,12 +101,6 @@ export function PostAuthOnboarding({
     step === 'step_bracelet' && myTagsCount > 0 ? 'step_partner' : step
   const showNfcRadar =
     (effectiveStep === 'step_bracelet' || effectiveStep === 'step_partner') && isNfcRadarOpen
-
-  useEffect(() => {
-    if (initialNfcRadarOpen) {
-      setIsNfcRadarOpen(true)
-    }
-  }, [initialNfcRadarOpen])
 
   useEffect(() => {
     if (effectiveStep !== 'step_bracelet' || !onRefreshCouple || typeof window === 'undefined') {
