@@ -2,17 +2,15 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  Outlet,
   redirect,
 } from '@tanstack/react-router'
 import { type TapIntent, TapIntentSchema } from '../shared'
+import { GuestLayout, RootComponent, VerifyEmailPage } from './components/layout/RouteShells'
 import {
-  AuthLayout,
   ForgotPasswordModal,
   LoginForm,
   RegisterForm,
   ResetPasswordForm,
-  VerifyEmailCard,
 } from './features/auth/components'
 import type { AuthContextValue } from './features/auth/hooks/useAuth'
 import { LinkResolverPage } from './features/couple/components/LinkResolverPage'
@@ -24,19 +22,8 @@ export interface RouterContext {
 }
 
 // 1. Root Route: Instant-On rendering (no double splash on /login or guest routes)
-const PROTECTED_APP_PATHS = new Set(['/', '/moments', '/us'])
-
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: function RootComponent() {
-    const context = rootRoute.useRouteContext()
-    const isProtectedAppPath =
-      typeof window !== 'undefined' && PROTECTED_APP_PATHS.has(window.location.pathname)
-
-    if (isProtectedAppPath && !context.auth?.hasResolvedInitialAuth) {
-      return <div className="min-h-[100dvh] bg-white" aria-busy="true" />
-    }
-    return <Outlet />
-  },
+  component: RootComponent,
 })
 
 // 2. Guest Layout Route: Shell for Login, Register, Forgot Password, Reset Password
@@ -61,9 +48,7 @@ const guestLayoutRoute = createRoute({
       throw redirect({ to: '/' })
     }
   },
-  component: function GuestLayout() {
-    return <AuthLayout />
-  },
+  component: GuestLayout,
 })
 
 // Guest child routes
@@ -105,13 +90,7 @@ const verifyEmailRoute = createRoute({
       token: typeof search.token === 'string' ? search.token : undefined,
     }
   },
-  component: function VerifyEmailPage() {
-    return (
-      <AuthLayout>
-        <VerifyEmailCard />
-      </AuthLayout>
-    )
-  },
+  component: VerifyEmailPage,
 })
 
 // 4. Dual-Access NFC / Deep Link Route (/link/:identifier)

@@ -19,7 +19,7 @@ export function VerifyEmailCard() {
   const search = useSearch({ strict: false }) as { token?: string }
   const token = search.token || ''
 
-  const [isVerifying, setIsVerifying] = useState(Boolean(token))
+  const [hasFinishedVerify, setHasFinishedVerify] = useState(false)
   const [isVerified, setIsVerified] = useState(false)
   const [verifyError, setVerifyError] = useState<string | null>(null)
   const hasTriggeredVerifyRef = useRef(false)
@@ -34,6 +34,17 @@ export function VerifyEmailCard() {
   const [turnstileResetSeq, setTurnstileResetSeq] = useState(0)
 
   const alreadyVerified = Boolean(isAuthenticated && user?.emailVerified)
+  const tokenValidation = token ? VerifyEmailInputSchema.safeParse({ token }) : null
+  const hasInvalidTokenFormat = Boolean(tokenValidation && !tokenValidation.success)
+
+  const effectiveVerified = alreadyVerified || isVerified
+  const effectiveError =
+    verifyError ??
+    (hasInvalidTokenFormat
+      ? 'El enlace de verificación no contiene un formato de token válido.'
+      : null)
+  const effectiveVerifying =
+    !effectiveVerified && !effectiveError && Boolean(token) && !hasFinishedVerify
 
   // Invariant 2.2: Ensure referrer policy is set to prevent email scanner token leakage
   useEffect(() => {
@@ -48,32 +59,15 @@ export function VerifyEmailCard() {
 
   // Auto-verify on mount via POST (protects against GET email prefetching while removing extra click)
   useEffect(() => {
-    if (!hasResolvedInitialAuth) return
+    if (!hasResolvedInitialAuth || alreadyVerified || !token) return
 
-    if (alreadyVerified) {
-      setIsVerifying(false)
-      setIsVerified(true)
-      return
-    }
-
-    if (!token) {
-      setIsVerifying(false)
-      return
-    }
+    const validation = VerifyEmailInputSchema.safeParse({ token })
+    if (!validation.success) return
 
     if (hasTriggeredVerifyRef.current) return
     hasTriggeredVerifyRef.current = true
 
-    const validation = VerifyEmailInputSchema.safeParse({ token })
-    if (!validation.success) {
-      setIsVerifying(false)
-      setVerifyError('El enlace de verificación no contiene un formato de token válido.')
-      return
-    }
-
     let cancelled = false
-    setIsVerifying(true)
-    setVerifyError(null)
 
     void (async () => {
       try {
@@ -97,7 +91,7 @@ export function VerifyEmailCard() {
         }
       } finally {
         if (!cancelled) {
-          setIsVerifying(false)
+          setHasFinishedVerify(true)
         }
       }
     })()
@@ -109,7 +103,7 @@ export function VerifyEmailCard() {
 
   // Auto-redirect to / after 2s when verified with an active session
   useEffect(() => {
-    if (!isVerified || !isAuthenticated) return
+    if (!effectiveVerified || !isAuthenticated) return
     const timer = window.setTimeout(() => {
       void navigate({ to: '/', replace: true })
     }, AUTO_REDIRECT_DELAY_MS)
@@ -117,7 +111,7 @@ export function VerifyEmailCard() {
     return () => {
       window.clearTimeout(timer)
     }
-  }, [isAuthenticated, isVerified, navigate])
+  }, [effectiveVerified, isAuthenticated, navigate])
 
   const handleResend = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -169,7 +163,7 @@ export function VerifyEmailCard() {
 
       {/* Contenido principal */}
       <section className="space-y-4 my-auto pt-1 pb-1">
-        {isVerified ? (
+        {effectiveVerified ? (
           /* Case A: Success (immediate auto-verify complete) */
           <div className="text-center space-y-5 py-6 px-5 rounded-[26px] bg-white/65 backdrop-blur-xl border border-white/85 shadow-[0_14px_34px_rgba(42,24,41,0.1)]">
             <div className="w-14 h-14 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 flex items-center justify-center mx-auto">
@@ -225,7 +219,7 @@ export function VerifyEmailCard() {
               )}
             </div>
           </div>
-        ) : isVerifying ? (
+        ) : effectiveVerifying ? (
           /* Case B: Auto-verifying in progress */
           <div className="text-center space-y-4 py-8 px-5 rounded-[26px] bg-white/60 backdrop-blur-xl border border-white/80 shadow-[0_14px_34px_rgba(42,24,41,0.08)]">
             <div className="w-12 h-12 rounded-full bg-white/85 border border-white text-[var(--brand-magenta)] flex items-center justify-center mx-auto shadow-xs">
@@ -250,7 +244,7 @@ export function VerifyEmailCard() {
                   {!token ? 'Enlace incompleto' : 'Enlace expirado o inválido'}
                 </p>
                 <p className="text-amber-900/85 mt-0.5">
-                  {verifyError ||
+                  {effectiveError ||
                     (!token
                       ? 'No detectamos un token en la dirección del enlace.'
                       : 'Este enlace de verificación ya fue utilizado o ha caducado.')}

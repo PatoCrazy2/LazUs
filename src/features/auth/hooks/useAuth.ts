@@ -16,7 +16,7 @@ function clearNonAuthQueries(queryClient: ReturnType<typeof useQueryClient>) {
 
 export function useAuth() {
   const queryClient = useQueryClient()
-  const [hasResolvedInitialAuth, setHasResolvedInitialAuth] = useState(false)
+  const [latchedAuthResolved, setLatchedAuthResolved] = useState(false)
   const [isDexieResolved, setIsDexieResolved] = useState(false)
   const isAuthTransitioning = useSyncExternalStore(
     authTransitionStore.subscribe,
@@ -92,7 +92,7 @@ export function useAuth() {
               hasPassword: localUser.hasPassword ?? true,
             })
           }
-          setHasResolvedInitialAuth(true)
+          setLatchedAuthResolved(true)
         }
         setIsDexieResolved(true)
       })
@@ -101,12 +101,9 @@ export function useAuth() {
       })
   }, [queryClient])
 
-  // 2. Resolución normal de arranque: cuando Dexie y meQuery (éxito o error) han respondido
-  useEffect(() => {
-    if (!hasResolvedInitialAuth && isDexieResolved && meQuery.isFetched) {
-      setHasResolvedInitialAuth(true)
-    }
-  }, [hasResolvedInitialAuth, isDexieResolved, meQuery.isFetched])
+  // 2. Resolución normal de arranque: derivada en render cuando Dexie y meQuery han respondido
+  const hasResolvedInitialAuth =
+    latchedAuthResolved || (isDexieResolved && meQuery.isFetched)
 
   // 3. Timeout de seguridad anti-splash infinito (4s):
   // Si la red se cuelga o no responde, forzamos hasResolvedInitialAuth para no atrapar al usuario.
@@ -114,7 +111,7 @@ export function useAuth() {
   useEffect(() => {
     if (hasResolvedInitialAuth) return
     const timer = setTimeout(() => {
-      setHasResolvedInitialAuth(true)
+      setLatchedAuthResolved(true)
     }, 4000)
     return () => clearTimeout(timer)
   }, [hasResolvedInitialAuth])

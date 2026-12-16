@@ -1,10 +1,7 @@
 import { MotionConfig } from 'framer-motion'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  FloatingBottomNav,
-  buildPinchedPillPath,
-} from '../../src/components/layout/FloatingBottomNav'
+import { FloatingBottomNav, buildPinchedPillPath } from '../../src/components/layout'
 
 describe('FloatingBottomNav — Liquid Glass Navigation Bar', () => {
   afterEach(() => {

@@ -132,8 +132,8 @@ describe('Feature Couple - Hito 2 (Pairing & NFC)', () => {
   })
 
   it('6. Vinculación Atómica (1 Confirmación): B llama a POST /api/couple/pair con el tag de A', async () => {
-    const { cookie: cookieA, user: userA } = await createUser('a@example.com', 'Usuario A')
-    const { cookie: cookieB, user: userB } = await createUser('b@example.com', 'Usuario B')
+    const { cookie: cookieA } = await createUser('a@example.com', 'Usuario A')
+    const { cookie: cookieB } = await createUser('b@example.com', 'Usuario B')
     
     await app.request(
       '/api/couple/claim-tag',
@@ -291,7 +291,7 @@ describe('Feature Couple - Hito 2 (Pairing & NFC)', () => {
   })
 
   it('11. Respaldo Digital: Generación de código LZ-XXXX, resolución y vinculación exitosa', async () => {
-    const { cookie: cookieA, user: userA } = await createUser('a@example.com', 'Usuario A')
+    const { cookie: cookieA } = await createUser('a@example.com', 'Usuario A')
     const { cookie: cookieB, user: userB } = await createUser('b@example.com', 'Usuario B')
     
     // A genera código

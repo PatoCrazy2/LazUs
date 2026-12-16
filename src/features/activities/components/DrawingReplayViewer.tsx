@@ -48,6 +48,13 @@ export function DrawingReplayViewer({
 
   const [localReplaySeq, setLocalReplaySeq] = useState(0)
   const [isReplaying, setIsReplaying] = useState(() => autoReplay && !shouldReduceMotion)
+  const [prevReplayTrigger, setPrevReplayTrigger] = useState(replayTrigger)
+  if (replayTrigger !== prevReplayTrigger) {
+    setPrevReplayTrigger(replayTrigger)
+    if (replayTrigger !== undefined && replayTrigger > 0 && !shouldReduceMotion) {
+      setIsReplaying(true)
+    }
+  }
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -118,7 +125,6 @@ export function DrawingReplayViewer({
     }
 
     progressRef.current = 0
-    setIsReplaying(true)
     drawFrame(0)
 
     const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now()
@@ -170,6 +176,7 @@ export function DrawingReplayViewer({
 
   const handleReplayClick = () => {
     if (shouldReduceMotion) return
+    setIsReplaying(true)
     setLocalReplaySeq((n) => n + 1)
   }
 
