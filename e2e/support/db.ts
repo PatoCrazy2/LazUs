@@ -129,3 +129,133 @@ export async function seedDeterministicPrompt(
     }
   }, databaseUrl)
 }
+
+export interface SeedNfcTagInput {
+  tagIdentifier: string
+  ownerUserId?: string | null
+  coupleId?: string | null
+}
+
+export interface E2eNfcTagRow {
+  id: string
+  tagIdentifier: string
+  ownerUserId: string | null
+  coupleId: string | null
+}
+
+/**
+ * Siembra una fila en `nfc_tags` (no reclamada si `ownerUserId` y `coupleId` son null,
+ * o reclamada/emparejada si se especifican) dentro de `lazus_e2e`.
+ */
+export async function seedNfcTag(
+  input: SeedNfcTagInput,
+  databaseUrl: string = E2E_DATABASE_URL
+): Promise<E2eNfcTagRow> {
+  return await withE2eClient(async (client) => {
+    const result = await client.query<{
+      id: string
+      tag_identifier: string
+      owner_user_id: string | null
+      couple_id: string | null
+    }>(
+      `
+        INSERT INTO nfc_tags (tag_identifier, owner_user_id, couple_id)
+        VALUES ($1, $2, $3)
+        RETURNING id, tag_identifier, owner_user_id, couple_id
+      `,
+      [input.tagIdentifier, input.ownerUserId ?? null, input.coupleId ?? null]
+    )
+
+    const row = result.rows[0]
+    return {
+      id: row.id,
+      tagIdentifier: row.tag_identifier,
+      ownerUserId: row.owner_user_id,
+      coupleId: row.couple_id,
+    }
+  }, databaseUrl)
+}
+
+/**
+ * Consulta una pulsera NFC por su `tag_identifier` en `lazus_e2e`.
+ */
+export async function getNfcTagByIdentifier(
+  tagIdentifier: string,
+  databaseUrl: string = E2E_DATABASE_URL
+): Promise<E2eNfcTagRow | null> {
+  return await withE2eClient(async (client) => {
+    const result = await client.query<{
+      id: string
+      tag_identifier: string
+      owner_user_id: string | null
+      couple_id: string | null
+    }>(
+      `
+        SELECT id, tag_identifier, owner_user_id, couple_id
+        FROM nfc_tags
+        WHERE tag_identifier = $1
+        LIMIT 1
+      `,
+      [tagIdentifier]
+    )
+
+    const row = result.rows[0]
+    if (!row) return null
+    return {
+      id: row.id,
+      tagIdentifier: row.tag_identifier,
+      ownerUserId: row.owner_user_id,
+      coupleId: row.couple_id,
+    }
+  }, databaseUrl)
+}
+
+export interface CountSubmissionsFilter {
+  activityId?: string
+  userId?: string
+}
+
+/**
+ * Cuenta filas en `submissions` en `lazus_e2e`, opcionalmente filtrando por `activityId` y/o `userId`.
+ */
+export async function countSubmissions(
+  filter: CountSubmissionsFilter = {},
+  databaseUrl: string = E2E_DATABASE_URL
+): Promise<number> {
+  return await withE2eClient(async (client) => {
+    const conditions: string[] = []
+    const params: string[] = []
+
+    if (filter.activityId) {
+      params.push(filter.activityId)
+      conditions.push(`activity_id = $${params.length}`)
+    }
+    if (filter.userId) {
+      params.push(filter.userId)
+      conditions.push(`user_id = $${params.length}`)
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+    const result = await client.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total FROM submissions ${whereClause}`,
+      params
+    )
+    return Number.parseInt(result.rows[0]?.total ?? '0', 10)
+  }, databaseUrl)
+}
+
+/**
+ * Cuenta eventos de afecto registrados en `affection_events` para una pareja en `lazus_e2e`.
+ */
+export async function countAffectionEvents(
+  coupleId: string,
+  databaseUrl: string = E2E_DATABASE_URL
+): Promise<number> {
+  return await withE2eClient(async (client) => {
+    const result = await client.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total FROM affection_events WHERE couple_id = $1`,
+      [coupleId]
+    )
+    return Number.parseInt(result.rows[0]?.total ?? '0', 10)
+  }, databaseUrl)
+}
