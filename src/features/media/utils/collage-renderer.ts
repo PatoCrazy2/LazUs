@@ -219,6 +219,10 @@ export async function renderMonthlyCollageCanvas(
         mediaKey,
         loadSourceBlob: () => fetchPrivatePhotoBlob(mediaKey, knownSignedUrl),
         priority: 'high',
+        // Durante el tap de "Compartir" nunca bloquear >5s corriendo ONNX en vivo sobre fotos sin caché
+        // (p. ej. fotos en modo 'full' o diferidas del tapiz): preserva Transient User Activation en iOS Safari
+        // para abrir el Share Sheet nativo al primer toque y mantiene paridad 1:1 con lo visible en pantalla.
+        shouldDeferInference: () => true,
       }))
   const loadImageFromBlob = options.deps?.loadImageFromBlob ?? defaultLoadImageFromBlob
   const createCanvas = options.deps?.createCanvas ?? createDefaultExportCanvas

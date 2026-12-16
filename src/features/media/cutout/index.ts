@@ -51,6 +51,8 @@ export {
   prepareInferenceRgbaFromBlob,
   processCutoutMaskPixels,
   readImageBlobDimensions,
+  resetCanvasWebPEncodingCache,
+  supportsCanvasWebPEncoding,
   traceOrganicBlobPath,
   UNIFORM_BG_COLOR_TOLERANCE,
   UNIFORM_BG_CORNER_MAX_STDDEV,

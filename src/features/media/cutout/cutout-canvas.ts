@@ -118,6 +118,42 @@ function isBlobOfMimeType(blob: Blob | null | undefined, expectedMime: string): 
   return normalized === expectedMime
 }
 
+let cachedCanvasWebPSupport: boolean | null = null
+
+/**
+ * Detecta una sola vez por sesión si el navegador realmente codifica `image/webp` en Canvas
+ * usando un lienzo 1×1 (< 1 ms). Evita que iOS Safari codifique PNGs desechables de 1080px
+ * o 780×1300 en cada foto/bloque antes de caer a `image/jpeg`.
+ */
+export async function supportsCanvasWebPEncoding(): Promise<boolean> {
+  if (cachedCanvasWebPSupport !== null) {
+    return cachedCanvasWebPSupport
+  }
+  if (!hasCanvasSupport()) {
+    cachedCanvasWebPSupport = false
+    return false
+  }
+  const probe = create2dCanvas(1, 1)
+  if (!probe) {
+    cachedCanvasWebPSupport = false
+    return false
+  }
+  try {
+    const blob = await canvasToBlob(probe, 'image/webp', 0.8)
+    cachedCanvasWebPSupport = isBlobOfMimeType(blob, 'image/webp')
+  } catch {
+    cachedCanvasWebPSupport = false
+  } finally {
+    releaseCanvas(probe)
+  }
+  return cachedCanvasWebPSupport
+}
+
+/** Reinicia la caché de soporte WebP en Canvas (útil para tests unitarios). */
+export function resetCanvasWebPEncodingCache(): void {
+  cachedCanvasWebPSupport = null
+}
+
 function canvasToBlob(
   canvas: Any2dCanvas,
   mimeType: string,
@@ -335,7 +371,7 @@ export async function downscaleImageBlob(
       ctx.drawImage(decoded.source, 0, 0, targetWidth, targetHeight)
 
       let resized: Blob | null = null
-      if (preferWebP) {
+      if (preferWebP && (await supportsCanvasWebPEncoding())) {
         const webp = await canvasToBlob(canvas, 'image/webp', quality)
         // iOS Safari devuelve `image/png` al pedir `image/webp`; validar MIME estricto y tamaño > 0
         if (webp && isBlobOfMimeType(webp, 'image/webp')) {

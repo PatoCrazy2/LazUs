@@ -94,6 +94,7 @@ export {
 export {
   BAKED_BLOCK_HEIGHT,
   BAKED_BLOCK_JPEG_QUALITY,
+  BAKED_BLOCK_SLOW_INFERENCE_MS,
   BAKED_BLOCK_WEBP_QUALITY,
   BAKED_BLOCK_WIDTH,
   bakeOrLoadMuralBlock,
@@ -175,6 +176,7 @@ export {
   prioritizeMuralCutoutKeys,
   processCutoutMaskPixels,
   recordCutoutInferenceDuration,
+  resetCanvasWebPEncodingCache,
   resetSlowCutoutDeviceDetection,
   resetSubjectCutoutProvider,
   runWithBoundedConcurrency,
@@ -182,6 +184,7 @@ export {
   setSubjectCutoutProvider,
   SLOW_DEVICE_INFERENCE_MS,
   SLOW_DEVICE_MAX_AUTO_SILHOUETTES,
+  supportsCanvasWebPEncoding,
   supportsDedicatedCutoutWorker,
   UNIFORM_BG_COLOR_TOLERANCE,
   UNIFORM_BG_CORNER_MAX_STDDEV,

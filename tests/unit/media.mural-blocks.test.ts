@@ -5,6 +5,7 @@ import { clearLocalSessionData, db } from '../../src/db'
 import {
   BAKED_BLOCK_HEIGHT,
   BAKED_BLOCK_JPEG_QUALITY,
+  BAKED_BLOCK_SLOW_INFERENCE_MS,
   BAKED_BLOCK_WEBP_QUALITY,
   BAKED_BLOCK_WIDTH,
   COLLAGE_HEIGHT,
@@ -12,7 +13,6 @@ import {
   MAX_ACTIVE_MURAL_BLOCKS,
   MAX_BAKED_BLOCKS,
   PORTRAIT_BACKDROP_FOCAL_Y,
-  SLOW_DEVICE_INFERENCE_MS,
   bakeOrLoadMuralBlock,
   buildBakedBlockKey,
   clearInFlightMuralBakes,
@@ -27,6 +27,7 @@ import {
   partitionPhotosIntoMuralBlocks,
   pruneBakedMuralBlocks,
   renderMonthlyCollageCanvas,
+  resetCanvasWebPEncodingCache,
   resetSlowCutoutDeviceDetection,
   resetSubjectCutoutProvider,
   saveBakedMuralBlock,
@@ -155,6 +156,7 @@ function createFakeCutout(mediaKey: string, hasSilhouette = true): SubjectCutout
 describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización O(1)', () => {
   beforeEach(async () => {
     clearInFlightMuralBakes()
+    resetCanvasWebPEncodingCache()
     resetSlowCutoutDeviceDetection()
     resetSubjectCutoutProvider()
     await clearLocalSessionData()
@@ -162,6 +164,7 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
 
   afterEach(async () => {
     clearInFlightMuralBakes()
+    resetCanvasWebPEncodingCache()
     resetSlowCutoutDeviceDetection()
     resetSubjectCutoutProvider()
     await clearLocalSessionData()
@@ -698,11 +701,11 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
       { mime: 'image/jpeg', quality: BAKED_BLOCK_JPEG_QUALITY },
     ])
 
-    // 3. OffscreenCanvas también rechaza `image/png` silencioso y cae a `image/jpeg`
+    // 3. OffscreenCanvas prueba 1×1 una sola vez, detecta PNG silencioso de Safari y va directo a JPEG en 780×1300
     const originalOffscreen = globalThis.OffscreenCanvas
     const originalDocument = globalThis.document
     try {
-      const convertCalls: Array<{ type?: string; quality?: number }> = []
+      const convertCalls: Array<{ w: number; h: number; type?: string; quality?: number }> = []
       class FakeIosOffscreenCanvas {
         width: number
         height: number
@@ -714,7 +717,7 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
           return createFake2dContext()
         }
         async convertToBlob(opts?: { type?: string; quality?: number }) {
-          convertCalls.push(opts ?? {})
+          convertCalls.push({ w: this.width, h: this.height, ...opts })
           if (opts?.type === 'image/webp') {
             return new Blob([new Uint8Array(1024)], { type: 'image/png' })
           }
@@ -730,9 +733,10 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
 
       expect(encoded?.type).toBe('image/jpeg')
       expect(encoded?.size).toBe(180)
+      // Sonda única 1×1 para WebP y codificación directa a JPEG en el lienzo real 780×1300 (0 PNG desechable)
       expect(convertCalls).toEqual([
-        { type: 'image/webp', quality: BAKED_BLOCK_WEBP_QUALITY },
-        { type: 'image/jpeg', quality: BAKED_BLOCK_JPEG_QUALITY },
+        { w: 1, h: 1, type: 'image/webp', quality: 0.8 },
+        { w: BAKED_BLOCK_WIDTH, h: BAKED_BLOCK_HEIGHT, type: 'image/jpeg', quality: BAKED_BLOCK_JPEG_QUALITY },
       ])
     } finally {
       vi.stubGlobal('OffscreenCanvas', originalOffscreen)
@@ -856,7 +860,7 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
         coverage: 0.35,
         qualityScore: 0.88,
         touchesEdges: { top: false, right: false, bottom: false, left: false },
-        durationMs: SLOW_DEVICE_INFERENCE_MS + 1_200,
+        durationMs: BAKED_BLOCK_SLOW_INFERENCE_MS + 2_500,
       },
     }))
     const slowProvider: SubjectCutoutProvider = {
@@ -918,5 +922,87 @@ describe('Fase 3 — Partición en bloques fijos, Baking WebP y Virtualización 
     })
     expect(second.fromCache).toBe(true)
     expect(extractOutcome).not.toHaveBeenCalled()
+  })
+
+  it('Fase 3 iOS polish: inFlightBakes re-emite latestPreview a nuevos suscriptores y sobrevive si el primer suscriptor aborta', async () => {
+    const photos = makePhotosNewestFirst(4)
+    const fakeImg = {
+      width: 600,
+      height: 800,
+      naturalWidth: 600,
+      naturalHeight: 800,
+    } as HTMLImageElement
+
+    let releaseFirstCutout!: () => void
+    const gate = new Promise<void>((resolve) => {
+      releaseFirstCutout = resolve
+    })
+
+    const resolveCutout = vi.fn(async (mediaKey: string) => {
+      await gate
+      return createFakeCutout(mediaKey, true)
+    })
+
+    const controllerA = new AbortController()
+    const controllerB = new AbortController()
+    const previewA = vi.fn()
+    const previewB = vi.fn()
+
+    const flightA = bakeOrLoadMuralBlock({
+      monthKey: '2026-12',
+      blockId: 'block-shared-flight',
+      photos,
+      layoutPrefs: { shuffleSeed: 0, modeOverrides: {} },
+      surface: 'obsidian',
+      signal: controllerA.signal,
+      onPreviewReady: previewA,
+      deps: {
+        getCachedCutout: async () => null,
+        fetchSourceBlob: async (k) => new Blob([`src-${k}`], { type: 'image/jpeg' }),
+        resolveCutout,
+        loadImageFromBlob: async () => fakeImg,
+        createCanvas: () => createMockBakeCanvas().target,
+        now: () => 20_000,
+      },
+    })
+
+    // Esperar a que el preview rápido se haya emitido al suscriptor A
+    await vi.waitFor(() => {
+      expect(previewA).toHaveBeenCalledTimes(1)
+    })
+
+    // Suscriptor B se une al mismo vuelo en curso -> recibe `latestPreview` al instante
+    const flightB = bakeOrLoadMuralBlock({
+      monthKey: '2026-12',
+      blockId: 'block-shared-flight',
+      photos,
+      layoutPrefs: { shuffleSeed: 0, modeOverrides: {} },
+      surface: 'obsidian',
+      signal: controllerB.signal,
+      onPreviewReady: previewB,
+      deps: {
+        getCachedCutout: async () => null,
+        fetchSourceBlob: async (k) => new Blob([`src-${k}`], { type: 'image/jpeg' }),
+        resolveCutout,
+        loadImageFromBlob: async () => fakeImg,
+        createCanvas: () => createMockBakeCanvas().target,
+        now: () => 20_000,
+      },
+    })
+
+    await vi.waitFor(() => {
+      expect(previewB).toHaveBeenCalledTimes(1)
+    })
+
+    // Suscriptor A aborta (ej. refetch / cambio de pestaña), pero suscriptor B sigue activo
+    controllerA.abort()
+    await expect(flightA).rejects.toThrow()
+
+    // Liberar ONNX -> el vuelo compartido NO se abortó y completa limpio para suscriptor B
+    releaseFirstCutout()
+    const resB = await flightB
+    expect(resB.fromCache).toBe(false)
+    expect(resB.record.blockId).toBe('block-shared-flight')
+    expect(await db.mural_baked_blocks.count()).toBe(1)
   })
 })

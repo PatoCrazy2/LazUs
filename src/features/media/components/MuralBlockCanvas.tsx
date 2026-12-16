@@ -622,7 +622,12 @@ function MuralBlockBakedView({
   const [bakeFailed, setBakeFailed] = useState(false)
   const [retryNonce, setRetryNonce] = useState(0)
   const ownedObjectUrlRef = useRef<string | null>(null)
+  const photosRef = useRef(block.photos)
   const surface: MuralBlockSurface = isFullScreen ? 'obsidian' : 'light'
+
+  useEffect(() => {
+    photosRef.current = block.photos
+  }, [block.photos])
 
   const revokeOwnedUrl = useCallback(() => {
     if (ownedObjectUrlRef.current) {
@@ -650,7 +655,7 @@ function MuralBlockBakedView({
         const { record } = await bakeOrLoadMuralBlock({
           monthKey: storageKey,
           blockId: block.blockId,
-          photos: block.photos,
+          photos: photosRef.current,
           layoutPrefs: savedPrefs,
           surface,
           silkPalette,
@@ -673,8 +678,8 @@ function MuralBlockBakedView({
         ownedObjectUrlRef.current = nextUrl
         setBakedUrl(nextUrl)
         setIsBaking(false)
-      } catch (err) {
-        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) {
+      } catch {
+        if (cancelled || controller.signal.aborted) {
           return
         }
         setBakeFailed(true)
@@ -697,7 +702,6 @@ function MuralBlockBakedView({
     retryNonce,
     initialBakedImageUrl,
     revokeOwnedUrl,
-    block.photos,
   ])
 
   const editButtonClass = isFullScreen
