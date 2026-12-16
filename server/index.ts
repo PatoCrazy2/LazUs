@@ -92,6 +92,11 @@ app.use('*', async (c, next) => {
   })
 })
 app.use('/api/*', async (c, next) => {
+  if (c.req.path === '/api/health/live') {
+    await next()
+    return
+  }
+
   const dbUrl =
     c.env?.HYPERDRIVE?.connectionString ||
     c.env?.DATABASE_URL ||
@@ -180,6 +185,16 @@ app.onError((err, c) => {
     },
     500
   )
+})
+
+// Lightweight liveness endpoint sin conexión a PostgreSQL (compatible con Neon scale-to-zero)
+app.get('/api/health/live', (c) => {
+  return c.json({
+    status: 'alive',
+    timestamp: new Date().toISOString(),
+    runtime: 'Cloudflare Workers (Hono)',
+    environment: c.env?.ENVIRONMENT || 'development',
+  })
 })
 
 // Base API healthcheck endpoint con verificación real de PostgreSQL
