@@ -1,4 +1,5 @@
 import { db, type LocalMuralBakedBlock } from '../../../db'
+import { recordBakeMetric } from '../../../lib/perfDiagnostics'
 import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
 import { mediaApi } from '../api/media.api'
 import {
@@ -299,9 +300,21 @@ export async function bakeOrLoadMuralBlock(
     themeId: silkPalette.id,
   })
 
+  const bakeStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+
   // 1. Acierto de caché en Dexie -> 0 ONNX, 0 red, 0 Canvas
   const cached = await getBakedMuralBlock(params.monthKey, params.blockId, signatureHash, now)
   if (cached) {
+    recordBakeMetric({
+      durationMs: Math.max(
+        0,
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) - bakeStartedAt
+      ),
+      fromCache: true,
+      blobBytes: cached.blob.size,
+      mimeType: cached.blob.type,
+      photoCount: params.photos.length,
+    })
     return { record: cached, fromCache: true }
   }
 
@@ -563,6 +576,17 @@ export async function bakeOrLoadMuralBlock(
       },
       MAX_BAKED_BLOCKS
     )
+
+    recordBakeMetric({
+      durationMs: Math.max(
+        0,
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) - bakeStartedAt
+      ),
+      fromCache: false,
+      blobBytes: blob.size,
+      mimeType: blob.type,
+      photoCount: params.photos.length,
+    })
 
     return { record, fromCache: false }
   })()

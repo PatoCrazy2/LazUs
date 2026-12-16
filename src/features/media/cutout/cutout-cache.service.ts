@@ -1,4 +1,5 @@
 import { db } from '../../../db'
+import { recordCutoutMetric } from '../../../lib/perfDiagnostics'
 import { mediaApi } from '../api/media.api'
 import {
   createOrganicDieCutFallback,
@@ -197,6 +198,12 @@ export async function getOrCreateSubjectCutout(
   if (!forceRecompute) {
     const cached = await getCachedSubjectCutout(mediaKey)
     if (cached) {
+      recordCutoutMetric({
+        durationMs: 0,
+        mode: cached.mode,
+        fromCache: true,
+        deferred: false,
+      })
       return cached
     }
   }
@@ -229,6 +236,12 @@ export async function getOrCreateSubjectCutout(
       if (!forceRecompute) {
         const cachedWhileWaiting = await getCachedSubjectCutout(mediaKey)
         if (cachedWhileWaiting) {
+          recordCutoutMetric({
+            durationMs: 0,
+            mode: cachedWhileWaiting.mode,
+            fromCache: true,
+            deferred: false,
+          })
           return cachedWhileWaiting
         }
       }
@@ -236,6 +249,12 @@ export async function getOrCreateSubjectCutout(
       // Presupuesto adaptativo: si el dispositivo lento agotó su cupo automático, devolver foto
       // completa sin correr ONNX ni marcarla como paisaje permanente en Dexie.
       if (shouldDeferInference?.()) {
+        recordCutoutMetric({
+          durationMs: 0,
+          mode: 'organic_fallback',
+          fromCache: false,
+          deferred: true,
+        })
         return {
           mediaKey,
           blob: fullRender.blob,
@@ -249,6 +268,8 @@ export async function getOrCreateSubjectCutout(
           deferred: true,
         }
       }
+
+      const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
 
       const selectedProvider = provider ?? activeProvider
       const isWithinInferenceDim =
@@ -300,6 +321,15 @@ export async function getOrCreateSubjectCutout(
       // NO envenenar Dexie grabando `organic_fallback` permanente: devolver `deferred: true`
       // para permitir reintento al tocar la foto o al volver a abrir el mural.
       if (transientError) {
+        const elapsedMs =
+          outcomeDurationMs ??
+          Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
+        recordCutoutMetric({
+          durationMs: elapsedMs,
+          mode: 'organic_fallback',
+          fromCache: false,
+          deferred: true,
+        })
         return {
           mediaKey,
           blob: fullRender.blob,
@@ -376,6 +406,16 @@ export async function getOrCreateSubjectCutout(
       } catch {
         // Si IndexedDB está llena o en modo privado estricto, devolver igualmente el recorte en memoria
       }
+
+      const finalDurationMs =
+        inferenceDurationMs ??
+        Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
+      recordCutoutMetric({
+        durationMs: finalDurationMs,
+        mode,
+        fromCache: false,
+        deferred: false,
+      })
 
       return {
         mediaKey,

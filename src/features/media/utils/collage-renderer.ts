@@ -1,4 +1,5 @@
 import type { MonthlyCollageItem } from '../../../../shared'
+import { recordExportPngMetric } from '../../../lib/perfDiagnostics'
 import { silkThemeStore, type SilkThemePalette } from '../../../lib/silkThemeStore'
 import { mediaApi } from '../api/media.api'
 import {
@@ -205,6 +206,7 @@ export async function renderMonthlyCollageCanvas(
   collage: MonthlyCollageItem,
   options: CollageRenderOptions = {}
 ): Promise<Blob> {
+  const exportStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
   const palette = getCollagePalette(options.silkPalette ?? silkThemeStore.getPalette())
 
   const getCachedCutout = options.deps?.getCachedCutout ?? getCachedSubjectCutout
@@ -442,6 +444,14 @@ export async function renderMonthlyCollageCanvas(
   if (!blob) {
     throw new Error('No se pudo exportar la imagen PNG del collage mensual')
   }
+  recordExportPngMetric({
+    durationMs: Math.max(
+      0,
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - exportStartedAt
+    ),
+    blobBytes: blob.size,
+    photoCount: targetPhotos.length,
+  })
   return blob
 }
 

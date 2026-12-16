@@ -6,7 +6,9 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { ensureStoragePersistence } from './db'
+import { initPerfDiagnostics, recordStoragePersisted } from './lib/perfDiagnostics'
 import lazusChromeAtlasSrc from './assets/lazus-chrome-atlas.webp'
 import {
   AppShellContext,
@@ -487,12 +489,20 @@ function GlobalPairingCelebrationHost() {
   )
 }
 
+const LazyPerfDiagnosticsOverlay = lazy(
+  () => import('./components/ui/PerfDiagnosticsOverlay')
+)
+
 export default function App() {
+  const [perfEnabled, setPerfEnabled] = useState(() => initPerfDiagnostics())
+
   // Mobile resilience: request persistent storage for offline database integrity
   useEffect(() => {
-    if (typeof navigator !== 'undefined' && 'storage' in navigator && navigator.storage.persist) {
-      void navigator.storage.persist()
-    }
+    void ensureStoragePersistence()
+      .then((persisted) => {
+        recordStoragePersisted(persisted)
+      })
+      .catch(() => undefined)
   }, [])
 
   return (
@@ -503,6 +513,11 @@ export default function App() {
           <AuthBurstHost />
           <GlobalPairingCelebrationHost />
           <PwaUpdateToast />
+          {perfEnabled && (
+            <Suspense fallback={null}>
+              <LazyPerfDiagnosticsOverlay onClose={() => setPerfEnabled(false)} />
+            </Suspense>
+          )}
         </LiquidSilkBackdropHost>
       </RealtimeProvider>
     </QueryClientProvider>
